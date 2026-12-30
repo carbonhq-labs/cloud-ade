@@ -80,7 +80,8 @@ export const SCENARIOS: readonly Scenario[] = [
 /// Cost and funding assumptions: proposals, not commitments.
 export const ASSUMPTIONS = {
   openingCash: 20_000,
-  safe: { amount: 2_000_000, postMoneyCap: 12_000_000, closes: "Q1 2027" },
+  /// Outside money the plan assumes in 2027.
+  financing: 2_000_000,
   /// Card and tax-handling fees on every dollar billed.
   paymentFees: 0.03,
   /// Fully loaded yearly cost per person, a team based in France: gross salary
@@ -339,10 +340,10 @@ export function run(s: Scenario): YearResult[] {
         - (receivables - prev.receivables) - (cirDue - prev.cirDue);
       const cfo = netIncome + dWorkingCapital;
 
-      const safe = i === 0 ? A.safe.amount : 0;
-      const before = prev.cash + cfo + safe;
+      const financing = i === 0 ? A.financing : 0;
+      const before = prev.cash + cfo + financing;
       const nextRound = before < A.minCash ? Math.ceil((A.minCash - before) / 500_000) * 500_000 : 0;
-      const cff = safe + nextRound;
+      const cff = financing + nextRound;
       const cash = prev.cash + cfo + cff;
 
       const paidIn = prev.paidIn + cff;
@@ -387,46 +388,18 @@ export function run(s: Scenario): YearResult[] {
 
 export const RESULTS = Object.fromEntries(SCENARIOS.map((s) => [s.id, run(s)])) as Record<ScenarioId, YearResult[]>;
 
-/// Months the SAFE alone lasts at the 2027 floor team with no revenue at all.
-export function runwayWithoutRevenue(): number {
-  let cash = A.openingCash + A.safe.amount;
-  let heads: number = A.startHeadcount;
-  for (let month = 1; month <= 60; month++) {
-    const year = Math.min(2, Math.floor((month - 1) / 12));
-    const target = A.headcountFloor[year];
-    heads = Math.min(target, heads + target / 12);
-    const perHead = A.costPerHead + aiPlanPerHead() + A.otherSoftwarePerHead + A.gaPerHead + (A.rampPerUser + A.workspacePerUser) * 12;
-    const spend = (heads * perHead + A.marketingFixed + A.gaFixed + A.neon.fixed + A.cloudflare.fixed) / 12;
-    cash -= spend;
-    if (cash < 0) return month - 1;
-  }
-  return 60;
-}
-
 /// Lifetime gross profit of one account: price × margin ÷ monthly churn.
 export function lifetimeValue(price: number, margin: number, churn: number) {
   return (price * margin) / churn;
 }
 
-/// Ownership after the SAFE converts. Post-money SAFE: the investor's share is
-/// amount ÷ cap of the post-money capitalization, pool included.
-export const CAP_TABLE = (() => {
-  const founder = 9_000_000;
-  const pool = 1_000_000;
-  const pre = founder + pool;
-  const safeShare = A.safe.amount / A.safe.postMoneyCap;
-  const safeShares = Math.round((pre * safeShare) / (1 - safeShare));
-  const post = pre + safeShares;
-  return {
-    rows: [
-      { holder: "Matthieu Duchatellier, founder", pre: founder, post: founder },
-      { holder: "Option pool, future team", pre: pool, post: pool },
-      { holder: "SAFE investors", pre: 0, post: safeShares },
-    ],
-    pre,
-    post,
-  };
-})();
+export const CAP_TABLE = {
+  rows: [
+    { holder: "Matthieu Duchatellier, founder", shares: 9_000_000 },
+    { holder: "Option pool, future team", shares: 1_000_000 },
+  ],
+  total: 10_000_000,
+};
 
 /// Carbon's cloud plans. Margins are with AI credits fully used at a tenth of
 /// face value and 75% / 85% of machine minutes used (the report's planning range).

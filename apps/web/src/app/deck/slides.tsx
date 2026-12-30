@@ -3,7 +3,7 @@ import { REPO } from "@/lib/links";
 import { count, money, pct } from "./format";
 import { Molecule } from "./Molecule";
 import {
-  ASSUMPTIONS, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, lifetimeValue, runwayWithoutRevenue,
+  ASSUMPTIONS, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, lifetimeValue,
   type YearResult,
 } from "./model";
 import s from "./slides.module.css";
@@ -136,7 +136,7 @@ export const SLIDES: Slide[] = [
         <div className={s.coverText}>
           <p className={s.kicker}>Business plan · December 2026</p>
           <h1 className={s.coverTitle}>Carbon is code, design and every agent, in one workspace.</h1>
-          <p className={s.coverMeta}>Matthieu Duchatellier, founder · carbonhq.sh · Raising $2M on a SAFE</p>
+          <p className={s.coverMeta}>Matthieu Duchatellier, founder · carbonhq.sh</p>
         </div>
         <Molecule size={560} />
       </div>
@@ -665,7 +665,7 @@ export const SLIDES: Slide[] = [
             </div>
           </div>
           <div className={s.hires}>
-            <p className={s.cardKicker}>First hires the round pays for <Tag kind="placeholder" /></p>
+            <p className={s.cardKicker}>First hires <Tag kind="placeholder" /></p>
             {["Founding engineer, desktop and Rust", "Founding engineer, cloud and Boat infrastructure", "Design engineer, canvas", "Developer community lead"].map((role) => (
               <div key={role} className={s.slot}><span>Open</span>{role}</div>
             ))}
@@ -780,12 +780,12 @@ export const SLIDES: Slide[] = [
           { label: "Deferred revenue", get: (r) => money(r.deferred) },
           { label: "VAT and sales tax owed", get: (r) => money(r.vatOwed) },
           { label: "Total liabilities", get: (r) => money(r.totalLiabilities), strong: true },
-          { label: "Paid-in capital and SAFE", get: (r) => money(r.paidIn) },
+          { label: "Paid-in capital", get: (r) => money(r.paidIn) },
           { label: "Retained earnings", get: (r) => money(r.retained) },
           { label: "Total equity", get: (r) => money(r.totalEquity), strong: true },
           { label: "Liabilities and equity", get: (r) => money(r.totalLiabilities + r.totalEquity), sub: true },
         ]} />
-        <Source>Year-end. Monthly plans are paid upfront and enterprise pays yearly upfront, so deferred revenue grows with enterprise. France refunds each year&apos;s research credit the year after; VAT and sales tax are remitted quarterly. Enterprise invoices are paid within a month; suppliers are paid within a month. The SAFE sits in equity until it converts.</Source>
+        <Source>Year-end. Monthly plans are paid upfront and enterprise pays yearly upfront, so deferred revenue grows with enterprise. France refunds each year&apos;s research credit the year after; VAT and sales tax are remitted quarterly. Enterprise invoices are paid within a month; suppliers are paid within a month.</Source>
       </>
     ),
   },
@@ -793,19 +793,18 @@ export const SLIDES: Slide[] = [
     id: "cash", chapter: "Financials",
     render: () => (
       <>
-        <Title wide>Cash flow: the $2M SAFE is the only money the plan needs.</Title>
+        <Title wide>Cash flow: operations bring in cash every year, in every case.</Title>
         <Statement rows={[
           { label: "Net income", get: (r) => money(r.netIncome) },
           { label: "Change in working capital", get: (r) => money(r.dWorkingCapital) },
           { label: "Cash from operations", get: (r) => money(r.cfo), strong: true },
           { label: "Cash from investing", get: () => "$0", sub: true },
-          { label: "SAFE and other financing", get: (r) => money(r.cff) },
+          { label: "Cash from financing", get: (r) => money(r.cff) },
           { label: "Net change in cash", get: (r) => money(r.netCash), strong: true },
           { label: "Cash, year-end", get: (r) => money(r.cash), strong: true },
         ]} />
         <div className={s.callouts}>
-          <p><strong>{money(lowestCash.cash)}</strong> is the lowest year-end cash in any case ({lowestCash.name}, {lowestCash.year}). No further round is needed to reach any scenario.</p>
-          <p><strong>{runwayWithoutRevenue()} months</strong> is how long the SAFE lasts with no revenue at all, at the planned team.</p>
+          <p><strong>{money(lowestCash.cash)}</strong> is the lowest year-end cash in any case ({lowestCash.name}, {lowestCash.year}).</p>
           <p>A later round would fund Carbon&apos;s own infrastructure, gateway and models, which are not in these numbers.</p>
         </div>
       </>
@@ -818,60 +817,24 @@ export const SLIDES: Slide[] = [
         <Title>Cap table. <Tag /></Title>
         <div className={s.split}>
           <table className={s.table}>
-            <thead><tr><th>Holder</th><th>Shares today</th><th>Today</th><th>After the SAFE converts</th><th>Ownership</th></tr></thead>
+            <thead><tr><th>Holder</th><th>Shares</th><th>Ownership</th></tr></thead>
             <tbody>
               {CAP_TABLE.rows.map((row) => (
                 <tr key={row.holder}>
                   <th scope="row">{row.holder}</th>
-                  <td>{row.pre ? count(row.pre) : "—"}</td>
-                  <td>{row.pre ? pct(row.pre / CAP_TABLE.pre, 1) : "—"}</td>
-                  <td>{count(row.post)}</td>
-                  <td>{pct(row.post / CAP_TABLE.post, 1)}</td>
+                  <td>{count(row.shares)}</td>
+                  <td>{pct(row.shares / CAP_TABLE.total, 1)}</td>
                 </tr>
               ))}
-              <tr data-strong><th scope="row">Total</th><td>{count(CAP_TABLE.pre)}</td><td>100%</td><td>{count(CAP_TABLE.post)}</td><td>100%</td></tr>
+              <tr data-strong><th scope="row">Total</th><td>{count(CAP_TABLE.total)}</td><td>100%</td></tr>
             </tbody>
           </table>
           <div className={s.card}>
             <p className={s.cardKicker}>How it is built</p>
             <ul className={s.list}>
-              <li>The founder holds all common shares today; a 10% option pool is set aside before the round for the first hires</li>
-              <li>A post-money SAFE: ${count(ASSUMPTIONS.safe.amount / 1e6)}M at a ${count(ASSUMPTIONS.safe.postMoneyCap / 1e6)}M cap converts to {pct(ASSUMPTIONS.safe.amount / ASSUMPTIONS.safe.postMoneyCap, 1)} at the next priced round</li>
+              <li>The founder holds all common shares today; a 10% option pool is set aside for the first hires</li>
               <li>Share counts are illustrative; the founder&apos;s stake after a seed or Series A depends on that round&apos;s terms</li>
             </ul>
-          </div>
-        </div>
-      </>
-    ),
-  },
-  {
-    id: "deal", chapter: "Financials",
-    render: () => (
-      <>
-        <div className={s.deal}>
-          <div>
-            <p className={s.kicker}>The deal</p>
-            <p className={s.dealNum}>$2M</p>
-            <p className={s.dealTerms}>on a post-money SAFE · ${count(ASSUMPTIONS.safe.postMoneyCap / 1e6)}M cap <Tag /> · closing {ASSUMPTIONS.safe.closes}</p>
-            <div className={s.uses}>
-              {[["Team", 0.65, "Four founding hires, then the team grows with revenue"], ["Go-to-market", 0.2, "Launches, community, content, events"], ["Cloud ahead of revenue", 0.1, "Boat seats and AI credits before subscribers pay"], ["Legal, admin, reserve", 0.05, "Company, contracts, accounting"]].map(([name, share, note]) => (
-                <div key={name as string} className={s.use}>
-                  <div className={s.useBar}><i style={{ width: `${(share as number) * 100}%` }} /></div>
-                  <p><strong>{name as string}</strong> {money(ASSUMPTIONS.safe.amount * (share as number))} · {note as string}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className={s.milestones}>
-            <p className={s.cardKicker}>What it buys, by the end of 2028</p>
-            <ul className={s.list}>
-              <li>Windows and Linux out of beta, iPhone app stable</li>
-              <li>Cloud plans live, enterprise plans signed from mid 2027</li>
-              <li>{money(goal[1].arr)} ARR in the goal; {money(RESULTS.low[1].arr)} even in the low case</li>
-              <li>{count(SCENARIOS[3].years[1].subs)} paying subscribers and {count(SCENARIOS[3].years[1].accts)} enterprise accounts in the goal</li>
-              <li>The Carbon AI gateway designed and in testing</li>
-            </ul>
-            <Molecule size={190} presence="idle" />
           </div>
         </div>
       </>

@@ -60,6 +60,7 @@ const config: NextConfig = {
       // The ARD manifest's legacy name, which older consumers still read.
       { source: "/.well-known/ai-catalog.json", destination: "/.well-known/ard.json" },
       { source: "/figma-style", destination: "/design-proposals/carbon-for-designers/figma-style.html" },
+      { source: "/research", destination: "/research.html" },
     ];
     const afterFiles = [
       {
