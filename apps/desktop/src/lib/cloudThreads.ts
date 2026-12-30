@@ -1,3 +1,4 @@
+import { savedSignIns } from "./cloudAccounts";
 import { useSyncExternalStore } from "react";
 import type { Atom } from "@/components/atoms/types";
 import { pendingCloudSkills } from "@/hooks/useSkillSync";
@@ -179,10 +180,10 @@ export type CloudTerms = {
 };
 
 /// The terms for a start, or the one sentence saying what is missing.
-export function cloudTerms(overview: Overview, w: Workspace, projectId: string, sizeId: string | undefined, harness: string): CloudTerms | string {
+export function cloudTerms(overview: Overview, w: Workspace, projectId: string, sizeId: string | undefined, harness: string, model?: string | null): CloudTerms | string {
   const project = w.projects.find(p => p.id === projectId);
   if (!project || !w.owner || project.creator !== overview.user.id || project.audience !== "private") return "Choose your own Cloud project.";
-  return terms(overview, w, project, sizeId, harness);
+  return terms(overview, w, project, sizeId, harness, model);
 }
 
 /// The same for an Atom, which has a machine but no project.
@@ -191,21 +192,27 @@ export function atomTerms(overview: Overview | undefined, w: Workspace | undefin
   return terms(overview!, w, undefined, undefined, harness);
 }
 
-function terms(overview: Overview, w: Workspace, project: Workspace["projects"][number] | undefined, sizeId: string | undefined, harness: string): CloudTerms | string {
+/// Which saved sign-in runs this agent. pi has two, and the model says which.
+function signInFor(overview: Overview, harness: string, model?: string | null) {
+  const saved = savedSignIns(overview).filter(s => s.harness === harness);
+  return saved.find(s => s.agent === "pi_grok" && model?.startsWith("xai/")) ?? saved[0];
+}
+
+function terms(overview: Overview, w: Workspace, project: Workspace["projects"][number] | undefined, sizeId: string | undefined, harness: string, wanted?: string | null): CloudTerms | string {
   const sizes = overview.sizes.filter(s => sizeAllowed(w, s));
   const size = sizeId ? sizes.find(s => s.id === sizeId) :
     sizes.find(s => s.id === project?.size) ?? sizes.find(s => s.id === "large") ?? sizes[0];
   if (!canLaunchOnSize(overview, size)) return "Cloud machines are unavailable right now.";
   const { versions } = overview;
   const personal = w.modelSettings?.allowPersonal !== false;
-  const logins = personal && overview.macLogins;
-  const agent = logins && harness === "codex" && versions.chatgpt ? "codex" :
-    logins && harness === "claude_code" && overview.claudeSubscriptions && versions.claude_subscription ? "claude_subscription" :
-    personal && harness === "claude_code" && versions.anthropic ? undefined : null;
+  const signIn = personal ? signInFor(overview, harness, wanted) : undefined;
+  const agent = signIn ? signIn.agent : personal && harness === "claude_code" && versions.anthropic ? undefined : null;
   const route = agent === null ? w.modelSettings?.routes.find(r => r.harness === harness) : undefined;
   if (agent === null && !route) return "Connect this agent in Settings → Models to use it on Cloud.";
+  if (agent === "pi" && wanted && !/^(anthropic|openai|xai)\//.test(wanted)) return "Cloud runs pi on Anthropic, OpenAI and xAI models. Choose one of those.";
+  if (agent === "pi_grok" && wanted && !wanted.startsWith("xai/")) return "Choose a Grok model, or save your pi keys for Cloud in Settings → Models.";
   if (!versions.github) return "Connect GitHub in Settings → Models to use Cloud.";
-  const model = route?.pin ?? (agent === "codex" ? versions.chatgpt : agent ? versions.claude_subscription : versions.anthropic);
+  const model = route?.pin ?? signIn?.version ?? versions.anthropic;
   const move = project && w.modelSettings ? automaticMove(transferScope(overview.user.id, w.id)) : undefined;
   return { overview, workspace: w.id, project: project?.id ?? "", repo: project?.repo ?? "", branch: project?.branch ?? null,
     claude: agent === "claude_subscription" ? model! : null,

@@ -463,7 +463,7 @@ function App() {
     if (selectedSessionId || openDraftId || !taskAccess || !cloudTeam.machines.some(m => m.id === cloudTaskId)) selectCloudTask("");
   }, [selectedSessionId, openDraftId, cloudTeam, cloudTaskId, taskAccess]);
   const task = useComposerTask({
-    harness, onStarted: openCloudTask.emit,
+    harness, model: modelId, onStarted: openCloudTask.emit,
     projects: machineProjects, path: projectPath, branches, draft: openDraftId ? getDraft(openDraftId) : undefined,
     update: updateDraft, local: activeServer === LOCAL && !cloud.state, error: setError,
   });

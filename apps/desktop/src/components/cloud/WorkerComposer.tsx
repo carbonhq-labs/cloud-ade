@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { savedSignIns } from "@/lib/cloudAccounts";
 import { invoke, LOCAL } from "@/lib/transport";
 import { readLocalStorage } from "@/hooks/useLocalStorage";
 import { sizeAllowed } from "@/lib/taskOptions";
@@ -142,25 +143,25 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
   const size = sizes.find(s => s.id === (machine?.size ?? sizeId));
   const hosted = !!overview.hosted;
   const routes = atom ? [] : w?.modelSettings?.routes ?? [];
+  const signIns = hosted ? savedSignIns(overview) : [];
   const choices = [
     ...(w?.modelSettings?.allowPersonal === false ? [] : [
-      ...(hosted && overview.macLogins && overview.versions.chatgpt ? [{ value: "codex", label: "Codex · ChatGPT subscription", harness: "codex" }] : []),
-      ...(hosted && overview.macLogins && overview.claudeSubscriptions && overview.versions.claude_subscription ? [{ value: "claude_subscription", label: "Claude Code · Claude subscription", harness: "claude_code" }] : []),
+      ...signIns.map(s => ({ value: s.agent as string, label: s.label, harness: s.harness as string })),
       ...(overview.versions.anthropic ? [{ value: "claude_code", label: "Claude Code · Anthropic API key", harness: "claude_code" }] : []),
     ]),
     ...routes.map(r => ({ value: r.pin, label: r.model + " · Cloud", harness: r.harness })),
   ];
   const [agent, setAgent] = useState("");
   const connection = choices.find(c => c.value === agent) ?? choices[0];
-  const selectedAgent = machine ? machine.modelProvider === "claude_subscription" || machine.modelProvider?.startsWith("route:") ?
-    machine.modelProvider : machine.harness ?? "claude_code" : connection?.value;
+  const running = machine && signIns.find(s => s.harness === machine.harness && s.connection === machine.modelProvider);
+  const selectedAgent = !machine ? connection?.value : running?.agent ??
+    (machine.modelProvider?.startsWith("route:") ? machine.modelProvider : machine.harness ?? "claude_code");
   const route = routes.find(r => r.pin === selectedAgent);
   const moves = useCloudMoves(w?.modelSettings ? transferScope(overview.user.id, workspace) : "",
     !machine && !atom && project?.audience === "private" && project.creator === overview.user.id ? project.repo : undefined, connection?.harness);
   const claude = selectedAgent === "claude_subscription";
-  const subscription = selectedAgent === "codex" || claude;
-  const model = route?.pin ?? (claude ? overview.versions.claude_subscription :
-    subscription ? overview.versions.chatgpt : selectedAgent === "claude_code" ? overview.versions.anthropic : undefined);
+  const signIn = signIns.find(s => s.agent === selectedAgent);
+  const model = route?.pin ?? signIn?.version ?? (selectedAgent === "claude_code" ? overview.versions.anthropic : undefined);
   const resume = hosted && machine?.kind === "atom" && machine.state === "stopped";
   const action = machine ? "reply" : "create";
 
@@ -263,7 +264,7 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
       await request(`desktop/${action}`, { ...item, workspace, id: machine?.id, prompt: prompt, size: size.id, ...(atom && { kind: "atom" }),
         move: moves.move,
         delivery: machine && (working || queue) ? queue ? "queue" : "steer" : undefined,
-        ...((subscription || route) && { agent: selectedAgent }),
+        ...((signIn || route) && { agent: selectedAgent }),
         ...(route && !machine && { model: route.model }),
         consent: { model, github: overview.versions.github ?? null, weight: size.weight,
           setup: project.setupVersion ?? 0, copy: project.copyVersion ?? null, branch: project.branch ?? "" } });
@@ -305,7 +306,8 @@ function OwnerComposer({ overview, workspace, machine, disabled, working, atom, 
         {plan && size && <p className="text-xs text-pretty wrap-anywhere text-muted-foreground">
           Private Boat machine · Each minute uses {size.weight} {size.weight === 1 ? "minute" : "minutes"} from {w?.name}’s {plan.name} allowance.
           {" "}{route ? "Uses your connected plans and keys." : claude ? "Claude Code uses your subscription. Keep this window open during setup. Only run trusted projects. Code on this machine can read your login."
-            : subscription ? "Codex uses your ChatGPT subscription. Only run trusted projects. Code on this machine can read your login."
+            : signIn && signIn.agent !== "codex" ? "Uses the sign-in you saved for Cloud. Only run trusted projects."
+            : signIn ? "Codex uses your ChatGPT subscription. Only run trusted projects. Code on this machine can read your login."
             : "Anthropic bills model usage separately to the account behind your API key."}
         </p>}
         {atom && <p>Give your Atom a name. Send its first message after creation, then return to the same conversation later.</p>}

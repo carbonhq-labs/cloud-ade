@@ -30,7 +30,7 @@ export async function privateBoatWorker(config, transport) {
     requireThat(config.delivery === true, "Supervised compute needs task delivery.", 503);
     config = { ...config, boatWindow: boatWindow(config.boatWindow, config.deployment) };
   }
-  return runWorker(config, (guard, syncSkills) => privateTaskDriver(guard, transport, { ...config, syncSkills }));
+  return runWorker(config, (guard, syncSkills) => privateTaskDriver(guard, transport, { ...config, syncSkills }), transport?.renewLogin);
 }
 
 export async function cleanupBoatMachine(config, { teamId, workspace, machine, provider, verified, confirm }, boat) {
@@ -125,7 +125,7 @@ export async function cleanupBoatMachine(config, { teamId, workspace, machine, p
   }
 }
 
-async function runWorker(config, connect) {
+async function runWorker(config, connect, renewLogin) {
   requireThat(config.role === "worker" && !config.identitySecret && !config.polar?.api && !config.polar?.secret,
     "Keep sign-in and billing credentials off workers.", 503);
   const app = await deployment(config);
@@ -173,7 +173,7 @@ async function runWorker(config, connect) {
         return w;
       },
     };
-    const models = await connections(store, authSecret);
+    const models = await connections(store, authSecret, renewLogin);
     if (hosted && !driver.simulated) models.gateway = modelGateway(guarded, authSecret);
     const recipe = recipes(guarded, models, authSecret, driver.github);
     const builds = setupBuilds(guarded, driver, recipe, false);
@@ -188,7 +188,7 @@ async function runWorker(config, connect) {
       onReserved: workspace => pendingStarts.delete(workspace),
       checkout: config.publisher ? (...args) => workflows.delivery.checkout(...args) : undefined,
       shared: id => app.team?.shared(id), pendingCompletion, workerCapacity: app.workflowSecret ? owner.capacity : undefined });
-    const catalog = { apiAccess: true, modelSettings: !!models.gateway, privateCheckouts: hosted && !driver.simulated, claudeSubscriptions: config.claudeSubscriptions === true, macLogins: config.profile === "boat" && !driver.simulated, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
+    const catalog = { apiAccess: true, modelSettings: !!models.gateway, privateCheckouts: hosted && !driver.simulated, claudeSubscriptions: config.claudeSubscriptions === true, agentLogins: config.agentLogins ?? [], macLogins: config.profile === "boat" && !driver.simulated, agents: driver.simulated ? { claude_code: agents.claude_code } : agents,
       sizes: driver.sizes ?? sizes, local: !!driver.simulated };
     workflows = app.workflowSecret && await workerWorkflows(app, guarded, fleet, models,
       { ...catalog, agents: { claude_code: agents.claude_code } }, config, driver.github, owner, { driver, activity, environment });

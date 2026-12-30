@@ -222,6 +222,23 @@ it("never calls an account Cloud only before this computer has answered", async 
   expect(document.body.textContent).not.toContain("Checking connections…");
 });
 
+it("offers a Cloud sign-in only for the agents this service runs", async () => {
+  const cloud = (agentLogins?: string[]) => ({ workspace: "one", overview: { user: { id: "sam" }, versions: { devin: "v1", pi_keys: "v1" }, agentLogins } as unknown as Overview });
+  await render({ cloud: cloud() });
+  expect(row("Devin")).toBeNull();
+  expect(row("pi")?.textContent).toContain("only");
+  await render({ cloud: cloud(["devin", "pi_keys"]) });
+  expect(row("Devin")?.textContent).toContain("Cloud only");
+  expect(row("pi")?.textContent).toContain("and Cloud");
+  const headings = () => [...document.querySelectorAll("[role=dialog] h3")].map(h => h.textContent);
+  await click("Manage Devin");
+  expect(headings()).toContain("Cloud");
+  await click("Close");
+  await click("Add a connection");
+  await click("Grok Build");
+  expect(headings()).not.toContain("Cloud");
+});
+
 it("puts focus back and leaves a managed account with no picker behind it", async () => {
   await render();
   button("Manage Codex").focus();

@@ -5,10 +5,13 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+#[path = "hosted/browser.rs"]
+mod browser;
 #[path = "hosted/device.rs"]
 mod device;
 #[path = "hosted/thread.rs"]
@@ -38,8 +41,31 @@ async fn login(provider: &str) -> Option<Value> {
     match provider {
         "github" => Some(Value::String(logins::github(true).await?)),
         "chatgpt" => subscription(&logins::codex().await?),
+        "pi_keys" => {
+            let keys = crate::accounts::pi_cloud_keys();
+            (!keys.is_empty()).then(|| Value::String(Value::Object(keys).to_string()))
+        }
+        "devin" => devin().map(Value::String),
         _ => None,
     }
+}
+
+/// Devin keeps one long-lived credential file, the same on every system.
+fn devin() -> Option<String> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(std::env::home_dir()?.join(".local/share")))?;
+    let file = std::fs::read_to_string(data.join("devin/credentials.toml")).ok()?;
+    (file.len() <= 16 * 1024 && file.contains("windsurf_api_key")).then_some(file)
+}
+
+/// The providers a set of pi keys covers, which is all the reader needs to recognize it.
+fn pi_label(value: &Value) -> Option<String> {
+    let keys: Value = serde_json::from_str(value.as_str()?).ok()?;
+    let names = [("anthropic", "Anthropic"), ("openai", "OpenAI"), ("xai", "xAI")];
+    let held: Vec<_> = names.iter().filter(|(id, _)| keys[id].is_string()).map(|(_, name)| *name).collect();
+    Some(held.join(", "))
 }
 
 fn revision(value: &Value) -> String {
@@ -83,15 +109,31 @@ pub async fn start_hosted_codex_login(owner: String, workspace: String) -> Resul
     device::start(crate::binpath::codex().await, home, owner, workspace).await
 }
 
+/// Signs in to Grok Build or Antigravity apart from the Mac's own sign-in, for Cloud alone.
+#[tauri::command]
+pub async fn start_hosted_agent_login(provider: String, owner: String, workspace: String) -> Result<Value, String> {
+    browser::start(&provider, owner, workspace).await
+}
+
+/// Passes on the code the sign-in page showed the reader.
+#[tauri::command]
+pub fn answer_hosted_login(id: String, code: String) -> Result<(), String> {
+    let code = code.trim();
+    if code.is_empty() || code.len() > 4096 || !code.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err("Paste the whole code from the page.".into());
+    }
+    device::answer(&id, code.to_owned())
+}
+
 /// Only the label and an opaque confirmation pin leave the native process.
 #[tauri::command]
-pub fn poll_hosted_codex_login(id: String) -> Result<Option<Value>, String> {
+pub fn poll_hosted_login(id: String) -> Result<Option<Value>, String> {
     device::poll(&id)
 }
 
 /// Closing the drawer discards the pending code or the verified account.
 #[tauri::command]
-pub fn cancel_hosted_codex_login(id: String) {
+pub fn cancel_hosted_login(id: String) {
     device::cancel(&id);
 }
 
@@ -99,24 +141,29 @@ pub fn cancel_hosted_codex_login(id: String) {
 #[tauri::command]
 pub async fn hosted_login(provider: String) -> Option<Value> {
     let value = login(&provider).await?;
-    let label = if provider == "github" {
-        let user = client()
-            .ok()?
-            .get("https://api.github.com/user")
-            .bearer_auth(value.as_str()?)
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json::<Value>()
-            .await
-            .ok()?;
-        format!("@{}", user["login"].as_str()?)
-    } else {
-        codex_label(&value)?
+    let label = match provider.as_str() {
+        "pi_keys" => pi_label(&value)?,
+        "devin" => "Devin sign-in on this Mac".into(),
+        "chatgpt" => codex_label(&value)?,
+        _ => github_label(&value).await?,
     };
     Some(json!({"pin": revision(&value), "label": label}))
+}
+
+async fn github_label(value: &Value) -> Option<String> {
+    let user = client()
+        .ok()?
+        .get("https://api.github.com/user")
+        .bearer_auth(value.as_str()?)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json::<Value>()
+        .await
+        .ok()?;
+    Some(format!("@{}", user["login"].as_str()?))
 }
 
 fn origin(endpoint: &str, configured: Option<&str>) -> Result<String, String> {
@@ -172,13 +219,14 @@ pub async fn save_hosted_login(
             return Err(RECHECK.into());
         }
     } else {
-        if !matches!(provider.as_str(), "github" | "chatgpt") || token.is_some() {
+        if !matches!(provider.as_str(), "github" | "chatgpt" | "grok_subscription" | "pi_keys" | "antigravity" | "devin") || token.is_some() {
             return Err(RECHECK.into());
         }
         match checked {
-            Some(pin) if provider == "chatgpt" && pin.starts_with("device:") => {
-                let (id, value) = device::checked(&pin, &owner, &workspace).ok_or(RECHECK)?;
-                if login(&provider).await.as_ref() != Some(&value) {
+            Some(pin) if pin.starts_with("device:") => {
+                let (id, value) = device::checked(&provider, &pin, &owner, &workspace).ok_or(RECHECK)?;
+                // Codex signs in as the Mac's own account, which may have changed since. The others exist here alone.
+                if provider == "chatgpt" && (codex_label(&value).is_none() || login(&provider).await.as_ref() != Some(&value)) {
                     return Err(RECHECK.into());
                 }
                 device_id = Some(id);
@@ -231,6 +279,14 @@ pub async fn save_hosted_login(
                 device::cancel(&id);
             }
             Ok(())
+        }
+        // It names the key a provider turned down, which nothing on this Mac can know.
+        400 if provider == "pi_keys" => {
+            let reason = result.json::<Value>().await.unwrap_or_default();
+            Err(reason["message"].as_str().filter(|m| m.len() < 150).unwrap_or("Check the API keys saved in pi.").into())
+        }
+        400 if !matches!(provider.as_str(), "github" | "chatgpt" | "claude_subscription") => {
+            Err("Cloud couldn’t use this sign-in. Sign in again and retry.".into())
         }
         400 => Err("Sign in again in Terminal and check your account.".into()),
         409 => Err("Your connection changed. Refresh and check your sign-in again.".into()),

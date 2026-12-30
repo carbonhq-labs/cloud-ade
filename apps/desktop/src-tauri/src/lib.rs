@@ -1209,9 +1209,13 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             cloud::hosted::start_hosted_codex_login,
             #[cfg(target_os = "macos")]
-            cloud::hosted::poll_hosted_codex_login,
+            cloud::hosted::start_hosted_agent_login,
             #[cfg(target_os = "macos")]
-            cloud::hosted::cancel_hosted_codex_login,
+            cloud::hosted::answer_hosted_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::poll_hosted_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::cancel_hosted_login,
             #[cfg(target_os = "macos")]
             cloud::hosted::save_hosted_login,
             #[cfg(target_os = "macos")]

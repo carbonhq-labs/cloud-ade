@@ -1,5 +1,6 @@
 import { requireThat } from "./plans.mjs";
 import { hash } from "./store.mjs";
+import { optionalLogins } from "./hostedLogins.mjs";
 
 const quote = value => `"${value.replaceAll('"', '""')}"`;
 export const login = (name, role) => `carbon_${name.replaceAll("-", "_")}_${role}`;
@@ -94,6 +95,7 @@ function runtimePolicies(hosted, workflows, delivery) {
   for (const op of ["select","insert","update","delete"]) worker[op] += " workspace_threads";
   api.columns.select.workspace_models = "workspace member scope version catalog";
   worker.insert += " hosted_machine_logins";
+  for (const op of ["select","insert","update"]) worker[op] += " agent_tokens";
   api.columns.update.hosted_login_requests = "envelope";
   for (const op of ["select","insert","delete"]) worker[op] += " hosted_login_requests";
   if (workflows) {
@@ -242,7 +244,7 @@ export async function installRoles(store, deployment, hosted = false, workflows 
       await store.run("CREATE POLICY split_read ON provider_connections FOR SELECT USING (true)");
       await store.run(`CREATE POLICY setup_add ON provider_connections FOR INSERT TO ${setupRole} WITH CHECK (true)`);
       await store.run(`CREATE POLICY setup_remove ON provider_connections FOR DELETE TO ${setupRole}
-        USING (provider IN ('chatgpt','github','claude_subscription') AND EXISTS (SELECT 1 FROM split_setup_tickets t
+        USING (provider IN (${["chatgpt","github","claude_subscription",...optionalLogins].map(name => `'${name}'`).join(",")}) AND EXISTS (SELECT 1 FROM split_setup_tickets t
           WHERE t.digest=current_setting('carbon.setup_ticket',true) AND t.used AND t.member=provider_connections.owner
             AND t.expires>extract(epoch FROM now())))`);
       await store.run("DROP POLICY IF EXISTS setup_add ON project_config");

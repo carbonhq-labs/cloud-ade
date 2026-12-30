@@ -19,8 +19,8 @@ function checkoutRepo(projects: MachineProject[], path: string | null) {
   return repo && repo.length <= 180 ? repo : undefined;
 }
 
-export function useComposerTask({ projects, path, branches, draft, update, local, error, onStarted, harness }: {
-  harness?: string; onStarted?: (id: string) => void; projects: MachineProject[]; path: string | null; branches: BranchList | null; draft?: Draft;
+export function useComposerTask({ projects, path, branches, draft, update, local, error, onStarted, harness, model }: {
+  harness?: string; model?: string | null; onStarted?: (id: string) => void; projects: MachineProject[]; path: string | null; branches: BranchList | null; draft?: Draft;
   update: (id: string, value: Partial<Draft>) => void; local: boolean; error: (message: string) => void;
 }) {
   const { w, overview, plan, ready, privateCloud, projectsInScope } = useComposerAccount();
@@ -145,7 +145,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
   const configuring = setupBusy && privateSetup?.repo
     ? { repo: privateSetup.repo, cancel: privateSetup.cancel } : undefined;
   const terms = privateTask && !mismatch && team && overview && project && harness
-    ? cloudTerms(overview, team, project.id, size, harness) : undefined;
+    ? cloudTerms(overview, team, project.id, size, harness, model) : undefined;
   const problem = options.cloud && !ready ? "This destination is unavailable. Choose a local machine to continue." :
     mismatch ? "Switch back to this task’s workspace or reset its destination." :
     privateTask && !project ? repo ? "Finish Cloud setup before sending." : "Choose a GitHub project." :

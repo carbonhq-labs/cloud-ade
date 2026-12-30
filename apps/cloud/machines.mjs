@@ -38,6 +38,11 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     if (driver.requiresVerifiedLease && ["starting","running"].includes(m.state)) await lease.confirm(w, m, await lease.read(m.id));
     return m;
   }
+  async function connected(m, review) {
+    // Reading a renewed sign-in can call its provider, which must never happen inside a transaction.
+    return personalAgent(m.harness, m.modelProvider)
+      ? (await models.versions(m.creator))[m.modelProvider] : modelAccess(m, review);
+  }
   function modelAccess(m, review = m.kind === "review") {
     if (review && !driver.simulated) return reviewGatewayKey();
     return routeProvider(m.modelProvider)
@@ -91,12 +96,12 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     const kind = data.kind;
     requireThat(kind === "atom" || kind === "task", "Choose a machine or an Atom.");
     const harness = data.harness ?? "claude_code";
-    requireThat(typeof harness === "string" && Object.hasOwn(agents, harness) && (!driver.simulated || harness === "claude_code"), "Choose an agent.");
-    const modelProvider = data.modelProvider ?? agents[harness][0];
+    const modelProvider = data.modelProvider ?? agents[harness]?.[0];
+    requireThat(typeof harness === "string" && (Object.hasOwn(agents, harness) || personalAgent(harness, modelProvider)) && (!driver.simulated || harness === "claude_code"), "Choose an agent.");
     const subscription = workerGuard && personalAgent(harness, modelProvider) &&
       data.audience === "private" && w.owner === uid;
     const routed = models.gateway && (kind === "task" || !data.project) && data.audience === "private" && agentFor[routeProvider(modelProvider)] === harness;
-    requireThat(routed || subscription || agents[harness].includes(modelProvider), "Choose a supported provider.");
+    requireThat(routed || subscription || agents[harness]?.includes(modelProvider), "Choose a supported provider.");
     const size = (driver.sizes ?? sizes).find(s => s.id === data.size);
     requireThat(size, "Choose a size.");
     const id = randomUUID();
@@ -260,7 +265,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
         "Subscription tasks must stay private.", 403);
       requireThat(m.kind !== "review", "Review machines are disposable.", 409);
       requireThat(m.state === "stopped" && !busy.has(id), "Machine already started.", 409);
-      if (driver.requiresModel) requireThat(await modelAccess(m, review), review ? "Carbon's review model is unavailable on this server."
+      if (driver.requiresModel) requireThat(await connected(m, review), review ? "Carbon's review model is unavailable on this server."
         : "The owner must connect this provider in Connections.", review ? 503 : 409);
       if (fresh && m.kind === "task") {
         m.prompt = data.name.trim();
@@ -329,7 +334,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
         await m.beforeResume?.();
         if (!fresh) await lease.restoreQueue(m);
         await access(w.id, uid, m.id);
-        if (driver.requiresModel) requireThat(await modelAccess(m), "The provider was disconnected.", 409);
+        if (driver.requiresModel) requireThat(await connected(m), "The provider was disconnected.", 409);
         requireThat(m.deadline > clock(), "Machine setup timed out.", 502);
         await atomic(async () => {
           await workerGuard?.();
@@ -500,7 +505,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     if (m.project) await project(w.id, m.creator, m.project);
     if (m.project && await configApi.invalid(m.id)) return "Environment changed or expired. Resume to load the current variables.";
     if (w.period !== l.period || await lease.available(w, m) < 0) return "Workspace allowance changed or exhausted.";
-    if (driver.requiresModel && !await modelAccess(m)) return "Reconnect the model provider before resuming.";
+    if (driver.requiresModel && !await connected(m)) return "Reconnect the model provider before resuming.";
     if (shutdown && !driver.reconnect) return "Service stopped. Resume to continue from disk.";
     const lost = driver.connected && !driver.connected(m.id);
     if (!lost && !shutdown && !l.extending && at - l.heartbeat < 15 && m.deadline - at > 180) return;

@@ -23,7 +23,16 @@ Press **+** in **Your connections** and pick one:
 
 Without a workspace, the panel offers Kimi Code and OpenCode Go alone, through pi.
 
-With Carbon Cloud, each account says where it works. Codex, Claude Code and GitHub can be saved for Cloud. The others work on your Mac only.
+With Carbon Cloud, each account says where it works. Codex, Claude Code and GitHub can be saved for Cloud. Grok Build, pi, Google Antigravity and Devin can too where your Cloud offers it: press **Manage** and look for **Cloud**.
+
+| Agent | What Cloud saves |
+|---|---|
+| Grok Build | A second sign-in to your Grok account, made for Cloud. Approve it in your browser. |
+| pi | The Anthropic, OpenAI and xAI API keys saved in pi. pi can also run Grok models on your Grok Build sign-in. Subscriptions you signed in to in pi stay on your Mac. |
+| Google Antigravity | A second sign-in to your Google account, made for Cloud. Paste the code Google shows you. Needs the Antigravity CLI on your Mac. |
+| Devin | A copy of your Mac's Devin sign-in. |
+
+Cloud stores these encrypted and uses them for your own private threads only. The Antigravity and Devin sign-ins are placed on the machine that runs the thread, so code you run there can read them. **Disconnect from Cloud** removes the saved copy.
 
 ## On a server
 
@@ -121,6 +130,6 @@ The switch beside each agent's name decides whether the composer's agent picker 
 
 ## Limits
 
-- Carbon cannot sign you in without a terminal or a pasted key. Every browser login runs in Terminal.
+- On your Mac, Carbon cannot sign you in without a terminal or a pasted key. Every browser login runs in Terminal.
 - Nothing polls. After a sign-in in Terminal, come back to the window or press Refresh to see it.
 - On the selected session's machine, accounts are checked in its folder. A different machine is checked in its home directory, since a CLI can read project-specific settings.

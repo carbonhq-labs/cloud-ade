@@ -35,9 +35,69 @@ export function readCodexFile(value) {
   catch { return null; }
 }
 
+/** What the app calls each personal sign-in when it starts a thread, with the agent and connection it runs on. */
+export const signIns = {
+  codex: ["codex", "chatgpt"],
+  claude_subscription: ["claude_code", "claude_subscription"],
+  grok: ["grok", "grok_subscription"],
+  pi: ["pi", "pi_keys"],
+  pi_grok: ["pi", "grok_subscription"],
+  antigravity: ["acp:antigravity-acp", "antigravity"],
+  devin: ["acp:devin", "devin"],
+};
+
 export function personalAgent(harness, provider) {
-  return (harness === "codex" && provider === "chatgpt") ||
-    (harness === "claude_code" && provider === "claude_subscription");
+  return Object.values(signIns).some(([agent, connection]) => agent === harness && connection === provider);
+}
+
+const text = (value, pattern) => typeof value === "string" && pattern.test(value);
+const piKeys = { anthropic: /^sk-ant-api[!-~]{8,500}$/, openai: /^sk-(?!ant-)[!-~]{12,500}$/, xai: /^xai-[!-~]{12,500}$/ };
+
+function parse(value) {
+  try { return JSON.parse(value); }
+  catch { return null; }
+}
+
+// Each reader returns the form to store, or null. Values reach a shell or a home folder later, so shapes are strict.
+const readers = {
+  grok_subscription(value) {
+    const login = parse(value);
+    return fields(login, ["refresh_token", "client_id", "principal_type", "principal_id"]) &&
+      text(login.refresh_token, /^[!-~]{16,4096}$/) && text(login.client_id, /^[a-f0-9-]{36}$/) &&
+      ["principal_type", "principal_id"].every(key => login[key] === undefined || text(login[key], /^[\w:-]{1,128}$/))
+      ? JSON.stringify(login) : null;
+  },
+  pi_keys(value) {
+    const keys = parse(value);
+    return fields(keys, Object.keys(piKeys)) && Object.keys(keys).length > 0 &&
+      Object.entries(keys).every(([name, key]) => text(key, piKeys[name])) ? JSON.stringify(keys) : null;
+  },
+  antigravity(value) {
+    const files = parse(value);
+    const names = files && typeof files === "object" && !Array.isArray(files) ? Object.keys(files) : [];
+    // Two processes refreshing at once can leave a file holding only {"token":null}, which signs nobody in.
+    return names.length > 0 && names.length <= 4 && names.some(name => name.startsWith("antigravity-oauth-token")) &&
+      names.every(name => /^antigravity-(oauth|unified)[a-z0-9._-]{0,48}$/.test(name) &&
+        typeof files[name] === "string" && files[name].length <= 16384 && parse(files[name])?.token !== null &&
+        fields(parse(files[name]), Object.keys(parse(files[name]) ?? {}))) ? JSON.stringify(files) : null;
+  },
+  devin(value) {
+    return typeof value === "string" && value.length <= 16384 && !/[^\P{Cc}\n\r\t]/u.test(value) &&
+      /^windsurf_api_key\s*=\s*"[^"\n]{8,}"\s*$/m.test(value) ? value : null;
+  },
+};
+
+/** The sign-ins a deployment has to switch on by name before anybody can save or use them. */
+export const optionalLogins = Object.keys(readers);
+
+export function readLogin(connection, value) {
+  return Object.hasOwn(readers, connection) ? readers[connection](value) : null;
+}
+
+export function enabledLogins(value = "") {
+  const names = value.split(",").filter(Boolean);
+  requireThat(names.every(name => optionalLogins.includes(name)), "Unknown agent sign-in.", 503);
+  return names;
 }
 
 export const loginSchema = `CREATE TABLE IF NOT EXISTS hosted_login_requests(
@@ -48,6 +108,11 @@ export const loginSchema = `CREATE TABLE IF NOT EXISTS hosted_login_requests(
 CREATE TABLE IF NOT EXISTS hosted_machine_logins(
   machine TEXT PRIMARY KEY REFERENCES machines ON DELETE CASCADE,
   model TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_tokens(
+  owner TEXT NOT NULL, provider TEXT NOT NULL, version TEXT NOT NULL, sealed TEXT NOT NULL,
+  PRIMARY KEY(owner,provider),
+  FOREIGN KEY(owner,provider) REFERENCES provider_connections(owner,provider) ON DELETE CASCADE
 )`;
 
 export const createGuestKey = `import os, pathlib, subprocess
@@ -75,6 +140,33 @@ try:
 finally:
     key.unlink(missing_ok=True)
     source.unlink(missing_ok=True)`;
+
+/** Writes a sign-in into the home folder as its CLI would, `{path: content}`, never through a link. */
+export const installFiles = `import json, os, pathlib, sys
+os.umask(0o077)
+home = pathlib.Path.home()
+source = home / sys.argv[1]
+try:
+    for name, content in json.loads(source.read_text()).items():
+        folder = home
+        for part in pathlib.PurePosixPath(name).parent.parts:
+            folder = folder / part
+            if folder.is_symlink():
+                raise SystemExit(1)
+            folder.mkdir(mode=0o700, exist_ok=True)
+        draft = folder / (".carbon-" + os.urandom(8).hex())
+        with draft.open("x") as f:
+            f.write(content)
+        os.replace(draft, home / name)
+finally:
+    source.unlink(missing_ok=True)`;
+
+/** The files a sign-in needs on its machine, or null where the machine never holds one. */
+export function loginFiles(provider, value) {
+  if (provider === "devin") return { ".local/share/devin/credentials.toml": value };
+  if (provider !== "antigravity") return null;
+  return Object.fromEntries(Object.entries(JSON.parse(value)).map(([name, content]) => [".gemini/antigravity-cli/" + name, content]));
+}
 
 export async function exchangeLogin(store, job, binding, publicKey, check) {
   const challenge = randomUUID();

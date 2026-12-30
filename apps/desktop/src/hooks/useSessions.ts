@@ -3765,7 +3765,7 @@ const handoffToCloud = async (source: string, workspace: string, project: string
   try {
     const overview = await loadOverview();
     const w = overview.workspaces.find(w => w.id === workspace);
-    const terms = w ? cloudTerms(overview, w, project, undefined, item.harness) : "This Cloud workspace is unavailable.";
+    const terms = w ? cloudTerms(overview, w, project, undefined, item.harness, item.model) : "This Cloud workspace is unavailable.";
     if (typeof terms === "string") throw new Error(terms);
     await moveToCloud(source, item.title, session, terms);
     const server = cloudServer(session);

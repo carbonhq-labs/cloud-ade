@@ -3,6 +3,7 @@ use crate::{binpath, harness, local_servers::ProcessTree};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs::Permissions;
+use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -16,20 +17,32 @@ use zeroize::Zeroizing;
 
 const URL: &str = "https://auth.openai.com/codex/device";
 const FAILED: &str = "Couldn’t start device sign-in. Update Codex and try again.";
-const EXPIRED: &str = "Codex sign-in ended. Request a new code and try again.";
+const EXPIRED: &str = "This sign-in ended. Start it again.";
 const LIFETIME: Duration = Duration::from_secs(15 * 60);
 
-struct Account {
+pub(super) struct Account {
     pin: String,
     label: String,
     auth: Zeroizing<String>,
 }
 
+impl Account {
+    pub(super) fn new(label: String, auth: &Value) -> Self {
+        Self {
+            pin: format!("device:{}", Uuid::new_v4()),
+            label,
+            auth: Zeroizing::new(auth.to_string()),
+        }
+    }
+}
+
 struct Login {
+    provider: &'static str,
     owner: String,
     workspace: String,
     expires: Instant,
     account: Option<Account>,
+    answer: Option<oneshot::Sender<String>>,
     _cancel: oneshot::Sender<()>,
 }
 
@@ -53,17 +66,24 @@ pub(super) fn cancel(id: &str) {
     }
 }
 
-/// A device pin is valid for one Carbon account and workspace, even across drawer switches.
-pub(super) fn checked(pin: &str, owner: &str, workspace: &str) -> Option<(String, Value)> {
+/// Hands over the code a sign-in page gave the reader. Each sign-in takes one.
+pub(super) fn answer(id: &str, code: String) -> Result<(), String> {
+    let mut logins = LOGINS.lock().map_err(|_| EXPIRED)?;
+    let sender = logins.get_mut(id).and_then(|l| l.answer.take());
+    sender.ok_or(EXPIRED)?.send(code).map_err(|_| EXPIRED.into())
+}
+
+/// A pin is valid for one connection, Carbon account and workspace, even across drawer switches.
+pub(super) fn checked(provider: &str, pin: &str, owner: &str, workspace: &str) -> Option<(String, Value)> {
     let logins = LOGINS.lock().ok()?;
     let (id, login) = logins.iter().find(|(_, l)| {
-        l.owner == owner
+        l.provider == provider
+            && l.owner == owner
             && l.workspace == workspace
             && l.expires > Instant::now()
             && l.account.as_ref().is_some_and(|a| a.pin == pin)
     })?;
     let value = serde_json::from_str(&login.account.as_ref()?.auth).ok()?;
-    codex_label(&value)?;
     Some((id.clone(), value))
 }
 
@@ -73,11 +93,7 @@ fn account(bytes: &[u8]) -> Option<Account> {
         auth["tokens"]["refresh_token"] = json!("");
     }
     let value = subscription(&auth)?;
-    Some(Account {
-        pin: format!("device:{}", Uuid::new_v4()),
-        label: codex_label(&value)?,
-        auth: Zeroizing::new(value.to_string()),
-    })
+    Some(Account::new(codex_label(&value)?, &value))
 }
 
 pub(super) async fn start(
@@ -89,24 +105,46 @@ pub(super) async fn start(
     if !bin.is_absolute() || !codex_home.is_absolute() || owner.is_empty() || workspace.is_empty() {
         return Err(FAILED.into());
     }
+    let (id, code) = begin("chatgpt", owner, workspace, |tx, _| {
+        authorize(bin, codex_home, tx)
+    })
+    .await
+    .ok_or(FAILED)?;
+    Ok(json!({"id":id, "userCode":code, "verificationUri":URL}))
+}
+
+/// Runs one sign-in until it is saved, cancelled or expires, and answers with its id and what to show the reader.
+pub(super) async fn begin<P, F>(
+    provider: &'static str,
+    owner: String,
+    workspace: String,
+    authorize: impl FnOnce(oneshot::Sender<P>, oneshot::Receiver<String>) -> F,
+) -> Option<(String, P)>
+where
+    F: Future<Output = Option<Account>> + Send + 'static,
+{
     let id = Uuid::new_v4().to_string();
     let (tx, rx) = oneshot::channel();
     let (cancelled, mut stop) = oneshot::channel();
+    let (answer, answered) = oneshot::channel();
+    let work = authorize(tx, answered);
     let expires = Instant::now() + LIFETIME;
-    LOGINS.lock().map_err(|_| FAILED)?.insert(
+    LOGINS.lock().ok()?.insert(
         id.clone(),
         Login {
+            provider,
             owner,
             workspace,
             expires,
             account: None,
+            answer: Some(answer),
             _cancel: cancelled,
         },
     );
     let key = id.clone();
     tokio::spawn(async move {
         let run = async {
-            if let Some(account) = authorize(bin, codex_home, tx).await {
+            if let Some(account) = work.await {
                 if let Ok(mut logins) = LOGINS.lock() {
                     if let Some(login) = logins.get_mut(&key) {
                         login.account = Some(account);
@@ -122,11 +160,11 @@ pub(super) async fn start(
         }
         cancel(&key);
     });
-    let Ok(Ok(code)) = timeout(Duration::from_secs(30), rx).await else {
+    let Ok(Ok(prompt)) = timeout(Duration::from_secs(30), rx).await else {
         cancel(&id);
-        return Err(FAILED.into());
+        return None;
     };
-    Ok(json!({"id":id, "userCode":code, "verificationUri":URL}))
+    Some((id, prompt))
 }
 
 /// Keep project hooks out of sign-in. Codex stores the result in its normal local account store.
@@ -279,12 +317,13 @@ read -r wait
         let result = poll(id).unwrap().unwrap();
         let pin = result["pin"].as_str().unwrap();
         assert_eq!(result, json!({"pin":pin,"label":"test@example.invalid"}));
-        assert!(checked(pin, "other", "workspace").is_none());
-        assert!(checked(pin, "owner", "other").is_none());
-        let (_, auth) = checked(pin, "owner", "workspace").unwrap();
+        assert!(checked("grok_subscription", pin, "owner", "workspace").is_none());
+        assert!(checked("chatgpt", pin, "other", "workspace").is_none());
+        assert!(checked("chatgpt", pin, "owner", "other").is_none());
+        let (_, auth) = checked("chatgpt", pin, "owner", "workspace").unwrap();
         assert_eq!(auth["tokens"]["refresh_token"], "");
         cancel(id);
-        assert!(checked(pin, "owner", "workspace").is_none());
+        assert!(checked("chatgpt", pin, "owner", "workspace").is_none());
     }
 
     #[tokio::test]
