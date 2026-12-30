@@ -3,6 +3,7 @@ import { checklistHistory, type Todo } from "@/lib/todos";
 import { toolSummary } from "@/lib/tools";
 import { stampTime } from "@/lib/format";
 import { activeMessageEvents } from "@/lib/messageEdit";
+import { crewResult } from "@/lib/relay";
 import { oncePer } from "@/lib/oncePer";
 import type { AgentEvent, AgentEventPayload, FileEdit, ImageRef, ToolResult, Usage } from "@/types/events";
 import type { JsonValue } from "@/types/serde_json/JsonValue";
@@ -564,6 +565,51 @@ export type Turn = {
   rows: number;
   key: string;
 };
+
+// Codex and fx can report a stop as success. Match tasks.rs's interruption reasons.
+function finishedNormally(turn: Turn): boolean {
+  const end = turn.completed?.payload;
+  if (end?.type !== "turn_completed" || end.status !== "success") return false;
+  return !end.stopReason || !/^(?:interrupted$|cancelled$|canceled$|aborted(?:$|_)|process_exited$)/.test(end.stopReason);
+}
+
+function canFoldCrewReply(turn: Turn): boolean {
+  if (!finishedNormally(turn) || turn.finalText?.includes("```carbon-issue")) return false;
+  return turn.work.every(item => {
+    if (isToolGroup(item)) return false;
+    const p = item.payload;
+    if (p.type === "assistant_text") return !p.text.includes("```carbon-issue");
+    return p.type === "reasoning" || !rendersRow(item);
+  });
+}
+
+/// Group before windowing so even a large crew can't push the answer out of the chat.
+export function chatTurns(source: Turn[], view: TranscriptView) {
+  const updates = new Map<string, Turn[]>();
+  if (view === "messages") return { turns: source, updates, needsEarlierAnswer: false };
+  let needsEarlierAnswer = source.length > 0;
+  const turns: Turn[] = [];
+  for (const turn of source) {
+    const result = turn.prompt && crewResult(turn.prompt);
+    if (!result) {
+      needsEarlierAnswer = false;
+      turns.push(turn);
+      continue;
+    }
+    const previous = turns.at(-1);
+    if (!result.succeeded || !previous?.finalText || !finishedNormally(previous)) {
+      turns.push({ ...turn, prompt: result.prompt });
+    } else if (canFoldCrewReply(turn)) {
+      const group = updates.get(previous.key) ?? [];
+      group.push({ ...turn, prompt: result.prompt });
+      updates.set(previous.key, group);
+    } else {
+      // New work, user input, errors and live turns stay on screen.
+      turns.push({ ...turn, prompt: null });
+    }
+  }
+  return { turns, updates, needsEarlierAnswer };
+}
 
 /// Payload types that put something on screen — the complement of the
 /// `return null` arms in [EventRow](../components/chat/EventRow.tsx). Keep the

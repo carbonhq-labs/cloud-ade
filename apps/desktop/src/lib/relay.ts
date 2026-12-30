@@ -1,4 +1,5 @@
-import type { MessageSender } from "@/types/events";
+import { oncePer } from "@/lib/oncePer";
+import type { AgentEvent, MessageSender } from "@/types/events";
 
 /// The line `attribute` in `orchestration.rs` puts in front of a relayed
 /// prompt, rebuilt verbatim from the sender the event already names.
@@ -30,3 +31,23 @@ export function stripSenderPrefix(text: string, from: MessageSender | null | und
   }
   return text;
 }
+
+// A remote completion carries the child's actual title instead of "Task <id>".
+// Check the envelope from tasks.rs against the sender before folding any reply.
+export const crewResult = oncePer((event: AgentEvent) => {
+  const p = event.payload;
+  if (p.type !== "user_message" || !p.from) return null;
+  const body = stripSenderPrefix(p.text, p.from);
+  const header = /^Delegated task ([\w-]+) completed\. This is an immutable result; later child work has a separate identity\.\n/.exec(body);
+  if (!header || (!p.from.machine && p.from.title !== `Task ${header[1]}`)) return null;
+  try {
+    const result = JSON.parse(body.slice(header[0].length));
+    if (result?.sourceSessionId !== p.from.sessionId || typeof result.text !== "string" ||
+        typeof result.outcome !== "string") return null;
+    const succeeded = result.outcome === "succeeded";
+    const text = succeeded ? result.text : `Task ${result.outcome}. ${result.text}`;
+    return { succeeded, prompt: { ...event, payload: { ...p, text } } };
+  } catch {
+    return null;
+  }
+});

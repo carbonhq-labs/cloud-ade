@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { surfaceView } from "@/lib/surfaceCard";
-import { buildTranscript, drawsSameTurn, hasFinalMessage, foldedMedia, isToolGroup, messageView, newestRow, rendersRow, segmentMedia, segmentWork, sessionMedia, surfaceKind, turnStartedAt, type ToolGroup, type Turn, type WorkItem } from "@/lib/transcript";
+import { buildTranscript, chatTurns, drawsSameTurn, hasFinalMessage, foldedMedia, isToolGroup, messageView, newestRow, rendersRow, segmentMedia, segmentWork, sessionMedia, surfaceKind, turnStartedAt, type ToolGroup, type Turn, type WorkItem } from "@/lib/transcript";
 import type { AgentEvent, AgentEventPayload, ToolResult } from "@/types/events";
 
 /// Only the envelope fields `buildTranscript` orders and keys by are filled;
@@ -1529,8 +1529,100 @@ describe("messageView", () => {
 
   const greeting = "Read ATOM.md and AGENTS.md in your folder. Greet the user in one line and ask what they want you to do.";
   const fromSession = '[message from the Carbon session "Scout" (sender)]\n\nThe review is done.';
-  const taskResult = '[message from the Carbon session "Task t1" (sender)]\n\nDelegated task t1 completed. This is an immutable result; later child work has a separate identity.\n{}';
+  const taskResult = '[message from the Carbon session "Task t1" (sender)]\n\nDelegated task t1 completed. This is an immutable result; later child work has a separate identity.\n{"outcome":"succeeded","sourceSessionId":"sender","text":"Done."}';
   const routine = "[Routine: Briefing]\n\nSummarize the inbox.";
+
+  it("keeps the combined answer in view when several crew results arrive after it", () => {
+    const log = [
+      prompt(0, "Compare both.", false), text(1, "Combined answer."), completed(2, "Combined answer."),
+      relayed(3, taskResult, "Task t1"), text(4, "First follow-up."), completed(5),
+      relayed(6, taskResult.replaceAll("t1", "t2"), "Task t2"), text(7, "Second follow-up."), completed(8),
+    ];
+    const transcript = buildTranscript(log);
+    const { turns, updates } = chatTurns(transcript.turns, "work");
+    expect(turns.map(t => t.finalText)).toEqual(["Combined answer."]);
+    const group = updates.get(turns[0].key);
+    expect(group?.map(t => t.finalText)).toEqual(["First follow-up.", "Second follow-up."]);
+    expect(group?.[0].prompt?.payload).toMatchObject({ text: "Done.", from: { sessionId: "sender" } });
+    expect(log[3].payload).toMatchObject({ text: taskResult });
+    expect(chatTurns(transcript.turns, "messages").turns).toEqual(transcript.turns);
+    expect(transcript.events).toEqual(log);
+  });
+
+  it.each([
+    ["a live turn", []],
+    ["a failure", [failed(4, "Failure")]],
+    ["a user follow-up", [prompt(4, "Another question.", true), text(5, "Sure."), completed(6)]],
+    ["new tool work", [callStarted(4, "a"), result(5, "a"), completed(6)]],
+  ] as const)("keeps %s visible without the automatic prompt", (_, work) => {
+    const log = [
+      prompt(0, "Compare both.", false), text(1, "Combined answer."), completed(2),
+      relayed(3, taskResult, "Task t1"), ...work,
+    ];
+    const transcript = buildTranscript(log, !work.length);
+    const { turns, updates } = chatTurns(transcript.turns, "work");
+    expect(turns).toEqual([transcript.turns[0], { ...transcript.turns[1], prompt: null }]);
+    expect(updates.size).toBe(0);
+  });
+
+  it("requests the preceding answer if the loaded page contains only crew results", () => {
+    const reports = Array.from({ length: 8 }, (_, i) => [
+      relayed(2 + 2 * i, taskResult, "Task t1"), completed(3 + 2 * i, "Included."),
+    ]).flat();
+    const page = buildTranscript(reports).turns;
+    expect(chatTurns(page, "work").needsEarlierAnswer).toBe(true);
+    const full = buildTranscript([prompt(0, "Compare all.", false), completed(1, "Combined answer."), ...reports]);
+    const { turns, updates, needsEarlierAnswer } = chatTurns(full.turns, "work");
+    expect(needsEarlierAnswer).toBe(false);
+    expect(turns.map(t => t.finalText)).toEqual(["Combined answer."]);
+    expect(updates.get(turns[0].key)).toHaveLength(8);
+  });
+
+  it.each(["interrupted", "cancelled"])("keeps a %s reply and the answer after a failed or stopped turn visible", reason => {
+    const stopped = completed(5);
+    if (stopped.payload.type === "turn_completed") stopped.payload.stopReason = reason;
+    const log = [
+      prompt(0, "Compare both.", false), completed(1, "Combined answer."),
+      relayed(3, taskResult, "Task t1"), text(4, "Checking."), stopped,
+      relayed(6, taskResult, "Task t1"), completed(7, "After stop."),
+      prompt(8, "Try again.", false), failed(9, "Could not finish."),
+      relayed(10, taskResult, "Task t1"), completed(11, "After failure."),
+    ];
+    const { turns, updates } = chatTurns(buildTranscript(log).turns, "work");
+    expect(turns.map(t => t.completed?.seq)).toEqual([1, 5, 7, 9, 11]);
+    expect(updates.size).toBe(0);
+  });
+
+  it("leaves typed and ordinary relayed messages alone and surfaces a failed task", () => {
+    const log = [
+      prompt(0, taskResult, false), completed(1, "Answer."),
+      relayed(2, fromSession, "Scout"), completed(3, "Thanks."),
+      relayed(4, taskResult.replace("succeeded", "failed").replace("Done.", "Timed out."), "Task t1"),
+      completed(5, "Retry?"),
+    ];
+    const { turns, updates } = chatTurns(buildTranscript(log).turns, "work");
+    expect(turns[0].prompt).toBe(log[0]);
+    expect(turns[1].prompt).toBe(log[2]);
+    expect(turns[2].prompt?.payload).toMatchObject({ text: "Task failed. Timed out." });
+    expect(updates.size).toBe(0);
+  });
+
+  it("folds a remote result only when its source matches the sending session", () => {
+    const remote = (seq: number, body: string) => {
+      const row = relayed(seq, body.replace('"Task t1" (sender)]', '"Scout" (sender) on Mac]'), "Scout");
+      if (row.payload.type === "user_message" && row.payload.from) row.payload.from.machine = "Mac";
+      return row;
+    };
+    const log = [
+      prompt(0, "Compare both.", false), completed(1, "Combined answer."),
+      remote(2, taskResult), completed(3, "Included."),
+      remote(4, taskResult.replace('"sender"', '"other"')), completed(5, "Other."),
+      remote(6, taskResult.slice(0, -1)), completed(7, "Malformed."),
+    ];
+    const { turns, updates } = chatTurns(buildTranscript(log).turns, "work");
+    expect(turns.map(t => t.prompt?.seq)).toEqual([0, 4, 6]);
+    expect(updates.get(turns[0].key)).toHaveLength(1);
+  });
 
   it("hides every prompt the user did not type and keeps the replies in order", () => {
     const log = [
