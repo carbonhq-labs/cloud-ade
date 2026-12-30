@@ -1,33 +1,6 @@
-//! Anonymous usage analytics over PostHog.
-//!
-//! Five events of its own — a launch, a day the app was used, a session
-//! starting, a feature being reached for, and something breaking — plus what
-//! the frontend reports through [`track_event`], all carrying no content and no
-//! identity beyond a random id minted on this machine. What they answer is how many people run Carbon, on which version,
-//! whether they come back, which of the things built here anybody actually
-//! uses, and whether the build is failing under them in a way nothing else
-//! would ever tell us.
-//!
-//! **`CARBON_NO_ANALYTICS` is the only opt-out.** Settings has no switch, and a
-//! stored `analytics_enabled: false` from a build that had one is ignored. The
-//! install id is minted on first use by [`settings::ensure_install_id`] and
-//! never cleared. A uuid v4 rather than the v7 used for session ids elsewhere:
-//! v7 embeds the moment it was minted, which for an identifier meant to say
-//! nothing is one more thing it says.
-//!
-//! **No transport plugin.** `reqwest` is already here for Linear, and PostHog's
-//! capture API is one POST, so an event is a request rather than a queue with a
-//! flush interval. Batching would
-//! buy nothing and cost a background task and a drain on the quit path.
-//!
-//! **Nothing is stamped for us.** Aptabase's plugin put `appVersion`, `osName`
-//! and friends on every envelope itself; PostHog does not, so
-//! [`base_properties`] builds that set once. Without it version adoption — the
-//! one question the old single-event setup could answer — would be lost.
-//!
-//! The project key is compiled in from `POSTHOG_KEY`. An absent key is the
-//! ordinary case rather than a failure: every local build compiles with none
-//! and sends nothing, which is what keeps `pnpm tauri dev` out of the numbers.
+//! PostHog reporting shares one preference across the app and background server.
+//! Read it at delivery time. Only basic activity is eligible for Minimal.
+//! A browser can further restrict events raised by its own calls.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
@@ -37,7 +10,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use ts_rs::TS;
 
-use crate::settings;
+use crate::settings::{self, AnalyticsLevel};
 use crate::store::SessionIndexItem;
 
 /// Set at build time by the release workflow. `option_env!` resolves at compile
@@ -77,10 +50,51 @@ fn api_key() -> Option<&'static str> {
 /// is a task outliving the thing it was reporting about.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Whether the environment has turned reporting off for this run — the only
-/// opt-out there is.
 fn env_opt_out() -> bool {
     std::env::var_os("CARBON_NO_ANALYTICS").is_some()
+}
+
+#[derive(Serialize)]
+pub struct AnalyticsPreference {
+    level: AnalyticsLevel,
+    locked: bool,
+}
+
+/// The environment takes precedence without changing the saved preference.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn analytics_preference() -> Result<AnalyticsPreference, crate::Fail> {
+    if env_opt_out() {
+        return Ok(AnalyticsPreference { level: AnalyticsLevel::Off, locked: true });
+    }
+    let level = settings::analytics_settings().await?.reporting_level();
+    Ok(AnalyticsPreference { level, locked: false })
+}
+
+/// The background server reads this same file, even when the app is closed.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn set_analytics_level(level: AnalyticsLevel) -> Result<(), crate::Fail> {
+    if env_opt_out() {
+        return Err(anyhow::anyhow!("CARBON_NO_ANALYTICS is set").into());
+    }
+    settings::update(|settings| settings.set_reporting_level(level)).await?;
+    Ok(())
+}
+
+tokio::task_local! {
+    pub static CLIENT_LEVEL: AnalyticsLevel;
+}
+
+/// Capture the caller's limit before spawning, since task locals do not propagate.
+fn client_level() -> AnalyticsLevel {
+    CLIENT_LEVEL.try_with(|level| *level).unwrap_or_default()
+}
+
+fn event_limit(event: &str) -> AnalyticsLevel {
+    match event {
+        "app_started" | "active_day" | "session_started" => AnalyticsLevel::Minimal,
+        _ => AnalyticsLevel::Full,
+    }
 }
 
 /// What the webview needs to speak to PostHog for itself.
@@ -107,23 +121,14 @@ pub struct SurveyIdentity {
     pub person_properties: Map<String, Value>,
 }
 
-/// Who the webview may report as, or `None` where it may not report at all.
-///
-/// The SDK on the other side exists for **surveys**, which are drawn by
-/// `posthog-js` and by nothing else — there is no way to render one from here.
-/// It captures no events of its own. `None` on exactly the grounds [`send`]
-/// refuses on — no key compiled in, or `CARBON_NO_ANALYTICS` — plus an install id
-/// that could not be persisted.
+/// Only Full may start the survey SDK or share survey targeting properties.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn analytics_identity() -> Option<SurveyIdentity> {
-    // Same order as `send`: no key compiled in is the ordinary case for a local
-    // build, and checking it first keeps a build that sends nothing from
-    // reading the settings file to find that out.
     let key = api_key()?;
-
-    if env_opt_out() {
+    if env_opt_out() || client_level() != AnalyticsLevel::Full {
         return None;
     }
+    let (_, distinct_id) = settings::analytics_identity(AnalyticsLevel::Full).await?;
 
     let mut person_properties = base_properties().clone();
 
@@ -144,12 +149,12 @@ pub async fn analytics_identity() -> Option<SurveyIdentity> {
     Some(SurveyIdentity {
         key: key.to_string(),
         host: host().to_string(),
-        distinct_id: settings::ensure_install_id().await?,
+        distinct_id,
         person_properties,
     })
 }
 
-/// Enqueues one event, or drops it under `CARBON_NO_ANALYTICS`.
+/// Enqueues one event subject to the current reporting level.
 ///
 /// Deliberately **not** `async` and takes no `AppHandle`: an event is
 /// fire-and-forget, and a call that had to be awaited would put a file read and
@@ -163,7 +168,7 @@ pub async fn analytics_identity() -> Option<SurveyIdentity> {
 /// `event` is `&'static str` because every one is a literal, and taking it by
 /// value is what keeps the spawned future `'static` without an allocation.
 pub fn track(event: &'static str, properties: Value) {
-    crate::spawn(send(event, None, properties));
+    crate::spawn(send(event, None, properties, client_level()));
 }
 
 /// Reports `event` at most once per local day per `key`, for the life of this
@@ -184,7 +189,7 @@ pub fn track(event: &'static str, properties: Value) {
 /// disagrees with PostHog's project timezone at the edges for anyone outside
 /// it.
 pub fn track_daily(event: &'static str, key: String, properties: Value) {
-    crate::spawn(send(event, Some(key), properties));
+    crate::spawn(send(event, Some(key), properties, client_level()));
 }
 
 /// Whether `key` still owes a report for `day`, marking it reported if so.
@@ -279,49 +284,92 @@ impl AppEvent {
     }
 }
 
-/// Reports an event the frontend saw: a view, a shortcut, a setting, a prompt
-/// sent, or an action command that succeeded.
-///
-/// The webview chooses the properties, so this is where the privacy rule is
-/// enforced rather than trusted: [`closed_properties`] keeps only booleans,
-/// numbers and short identifier strings, which no prompt, path or title can
-/// pass for.
+/// Frontend reports pass through the same filter as native events.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn track_event(event: AppEvent, properties: Option<Map<String, Value>>) {
-    track(event.name(), Value::Object(closed_properties(properties.unwrap_or_default())))
+    track(event.name(), Value::Object(properties.unwrap_or_default()))
 }
 
-/// What every event already carries, which a frontend property must not
-/// overwrite.
-const RESERVED: [&str; 5] = ["app_version", "os", "arch", "is_debug", "source"];
+/// Never consult a live model list, which can include private deployment names.
+fn catalog_model(name: &str) -> &str {
+    static MODELS: OnceLock<Vec<String>> = OnceLock::new();
+    let models = MODELS.get_or_init(|| {
+        crate::models::claude_models()
+            .into_iter()
+            .chain(crate::models::codex_models())
+            .flat_map(|m| [m.id.as_str().to_owned(), m.arg])
+            .collect()
+    });
+    if models.iter().any(|id| id == name) { name } else { "unknown" }
+}
 
-/// Keeps a property only where it is a fixed name, a number or a yes/no.
-///
-/// A string must be 64 characters or fewer of `[A-Za-z0-9_.:-]`: a space, a
-/// slash or an `@` drops it, which is what rules out prompt text, paths,
-/// titles and email addresses. Keys are lowercase identifiers, never `$`
-/// PostHog keys. Capped at 16 so a bug cannot send a map whole.
 fn closed_properties(properties: Map<String, Value>) -> Map<String, Value> {
-    let closed_key = |k: &str| {
-        (1..=40).contains(&k.len())
-            && k.starts_with(|c: char| c.is_ascii_lowercase())
-            && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-            && !RESERVED.contains(&k)
-    };
-    let closed_value = |v: &Value| match v {
-        Value::Bool(_) => true,
-        Value::Number(n) => n.as_f64().is_some_and(f64::is_finite),
-        Value::String(s) => {
-            (1..=64).contains(&s.len())
-                && s.chars().all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c))
-        }
+    properties.into_iter().filter_map(|(key, value)| {
+        let value = match (&*key, &value) {
+            ("model" | "model_id", Value::String(name)) => catalog_model(name).into(),
+            ("harness", Value::String(name)) => match name.as_str() {
+                "claude_code" | "codex" | "pi" | "fx" | "vibe" | "grok" => value,
+                _ => "unknown".into(),
+            },
+            ("fast" | "worktree" | "spawned" | "slash" | "steer" | "value", Value::Bool(_)) => value,
+            ("images" | "files" | "mentions" | "value" | "react_code" | "line" | "duration_ms",
+             Value::Number(_)) => value,
+            ("feature" | "via" | "target" | "kind" | "stage" | "location" | "remote_os" |
+             "effort" | "permission_mode" | "view" | "shortcut" | "setting" | "delivery" |
+             "slash_command" | "length" | "outcome" | "status" | "reason" | "result",
+             Value::String(s)) if (1..=64).contains(&s.len())
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c)) => value,
+            _ => return None,
+        };
+        Some((key, value))
+    }).take(32).collect()
+}
+
+/// The request reporter sends ranges, never raw times, tool names or failure messages.
+fn request_property(key: &str, value: &Value) -> bool {
+    if key == "queued" {
+        return value.is_boolean();
+    }
+    let Some(tag) = value.as_str() else { return false };
+    match key {
+        "harness" => matches!(tag, "claude_code" | "codex" | "pi" | "fx" | "vibe" | "grok" | "acp" | "other"),
+        "outcome" => matches!(tag, "success" | "interrupted" | "error"),
+        "failure" => matches!(tag, "none" | "prepare" | "launch" | "delivery" | "stranded" | "process_exit" | "auth" | "agent"),
+        "first_output" | "elapsed" => matches!(tag, "none" | "lt_1s" | "1_5s" | "5_15s" | "15_60s" | "1_5m" | "5_15m" | "15m_plus"),
+        "tools" => matches!(tag, "0" | "1" | "2_5" | "6_20" | "21_plus"),
         _ => false,
-    };
-    properties
-        .into_iter()
-        .filter(|(k, v)| closed_key(k) && closed_value(v))
-        .take(16)
-        .collect()
+    }
+}
+
+fn event_fields(event: &str) -> Option<&'static [String]> {
+    static FIELDS: OnceLock<BTreeMap<String, Vec<String>>> = OnceLock::new();
+    FIELDS.get_or_init(|| serde_json::from_str(include_str!("analytics-events.json")).unwrap_or_default())
+        .get(event).map(Vec::as_slice)
+}
+
+fn event_properties(event: &str, level: AnalyticsLevel, properties: Value) -> Map<String, Value> {
+    if level != AnalyticsLevel::Full {
+        return Map::new();
+    }
+    let Value::Object(mut props) = properties else { return Map::new() };
+    let Some(fields) = event_fields(event) else { return Map::new() };
+    props.retain(|key, _| fields.contains(key));
+    if event == "human_request_finished" {
+        props.retain(|key, value| request_property(key, value));
+        return props;
+    }
+    let frames = props.remove("frames");
+    let mut result = closed_properties(props);
+    if event == "error" {
+        if let Some(Value::Array(frames)) = frames {
+            let frames = frames.into_iter().filter(|v| v.as_str().is_some_and(|f| {
+                f.len() <= 120 && f.contains(".js:")
+                    && f.chars().all(|c| c.is_ascii_alphanumeric() || "_$.@:-".contains(c))
+            })).take(8).collect();
+            result.insert("frames".into(), Value::Array(frames));
+        }
+    }
+    result
 }
 
 tokio::task_local! {
@@ -411,59 +459,13 @@ fn error_properties(kind: &'static str, properties: Value) -> Value {
     Value::Object(props)
 }
 
-/// Reports panics by location, and leaves what a panic *does* alone.
-///
-/// Two closed things go out: `file:line` from the panic's own `Location`, and
-/// the thread's name, which is one this app or tokio chose. **The payload never
-/// does** — a panic message is arbitrary text, and `expect` is routinely handed
-/// a path to explain itself with.
-///
-/// Chained to the previous hook rather than replacing it, so the default
-/// printing and whatever the profile does about aborting are unchanged.
-/// Fire-and-forget like every other event: a panic on the main thread takes the
-/// process before the request could land, which is a dropped event and not a
-/// reason to hold a dying app open.
+/// Panic payloads, source paths and thread names can all contain private data.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
-
     std::panic::set_hook(Box::new(move |info| {
-        error(
-            "panic",
-            json!({
-                "location": info
-                    .location()
-                    .map(|at| format!("{}:{}", trim_source_path(at.file()), at.line())),
-                "thread": std::thread::current().name().map(str::to_string),
-            }),
-        );
-
+        error("panic", json!({ "line": info.location().map(|at| at.line()) }));
         previous(info);
     }));
-}
-
-/// Cuts the build machine out of a panic's source path.
-///
-/// A `Location` is baked in at compile time, so it names wherever this was
-/// built and never the reader's disk — this crate's own code reports
-/// `src/session.rs`, but a dependency reports the release runner's home
-/// directory on the way to the cargo registry, and the app's own path on a
-/// local build. Cargo's `trim-paths` is the proper cure and is not stable on
-/// the toolchain the release workflow pins, so the report trims instead: a
-/// registry or git checkout keeps the part naming the crate, and anything else
-/// still absolute is cut to its file name, since an absolute path arriving here
-/// came from a build directory.
-fn trim_source_path(file: &str) -> &str {
-    for marker in ["/registry/src/", "/git/checkouts/"] {
-        if let Some((_, crate_path)) = file.split_once(marker) {
-            return crate_path;
-        }
-    }
-
-    if file.starts_with('/') {
-        return file.rsplit('/').next().unwrap_or(file);
-    }
-
-    file
 }
 
 /// The body of [`track`], split out so the spawn site stays one line.
@@ -472,22 +474,14 @@ fn trim_source_path(file: &str) -> &str {
 /// surfaced an error would be worse than analytics that went missing. A
 /// non-success status is logged rather than dropped, since the two ways this
 /// silently reports nothing — a wrong key and a wrong region — both land there.
-async fn send(event: &'static str, daily_key: Option<String>, properties: Value) {
-    let Some(key) = api_key() else {
-        // A dev build has no key, so this is the only way to see what it would send.
-        if cfg!(debug_assertions) && !env_opt_out() {
-            eprintln!("[analytics] would send {event} {properties}");
-        }
-        return;
-    };
-
-    if env_opt_out() {
+async fn send(event: &'static str, daily_key: Option<String>, properties: Value, client: AnalyticsLevel) {
+    let Some(key) = api_key() else { return };
+    let limit = event_limit(event);
+    if env_opt_out() || client > limit || event_fields(event).is_none() {
         return;
     }
-
-    let Some(distinct_id) = settings::ensure_install_id().await else {
-        return;
-    };
+    let Some((saved, distinct_id)) = settings::analytics_identity(limit).await else { return };
+    let extra = event_properties(event, saved.max(client), properties);
 
     // After the id, never before it: see `track_daily`.
     if let Some(daily_key) = daily_key {
@@ -512,9 +506,7 @@ async fn send(event: &'static str, daily_key: Option<String>, properties: Value)
         )
         .into(),
     );
-    if let Value::Object(extra) = properties {
-        props.extend(extra);
-    }
+    props.extend(extra);
 
     let body = json!({
         "api_key": key,
@@ -610,7 +602,7 @@ mod tests {
             "feature": "fork_session",
             "images": 2,
             "steer": true,
-            "model": "claude-opus-5-5",
+            "model": "opus",
             "prompt": "fix the bug in main.rs",
             "path": "/Users/me/project",
             "email": "me@example.com",
@@ -628,7 +620,7 @@ mod tests {
 
         assert_eq!(
             Value::Object(kept),
-            json!({ "feature": "fork_session", "images": 2, "steer": true, "model": "claude-opus-5-5" }),
+            json!({ "feature": "fork_session", "images": 2, "steer": true, "model": "opus" }),
         );
     }
 
@@ -667,23 +659,68 @@ mod tests {
         assert!(props.contains_key("arch"));
     }
 
-    /// What a panic report may carry. A dependency's path names the machine it
-    /// was built on, and a local build's names this checkout — both are cut
-    /// back to something that identifies the *code*, which is the whole of what
-    /// the report is for.
     #[test]
-    fn a_panic_location_names_code_and_not_a_machine() {
-        assert_eq!(
-            trim_source_path(
-                "/Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.47.1/src/task.rs"
-            ),
-            "index.crates.io-1949cf8c6b5b557f/tokio-1.47.1/src/task.rs"
-        );
-        assert_eq!(trim_source_path("src/session.rs"), "src/session.rs");
-        assert_eq!(
-            trim_source_path("/Users/yogesh/Documents/ade/apps/desktop/src-tauri/src/lib.rs"),
-            "lib.rs"
-        );
+    fn only_basic_activity_is_eligible_for_minimal() {
+        use AnalyticsLevel::*;
+        for event in ["app_started", "active_day", "session_started"] {
+            assert_eq!(event_limit(event), Minimal);
+            assert!(event_properties(event, Minimal, session_properties(&item(), None)).is_empty());
+        }
+        for event in ["error", "message_sent", "feature_used", "request_completed", "new_metric"] {
+            assert_eq!(event_limit(event), Full);
+        }
+    }
+
+    #[test]
+    fn human_request_finished_only_sends_the_seven_closed_fields_on_full() {
+        use AnalyticsLevel::*;
+        let event = "human_request_finished";
+        let sample = json!({
+            "harness": "codex", "queued": false, "outcome": "success", "failure": "none",
+            "first_output": "1_5s", "elapsed": "15_60s", "tools": "2_5"
+        });
+        let mut input = sample.clone();
+        input["private_key"] = json!(42);
+        input["model"] = json!("opus");
+        assert_eq!(event_limit(event), Full);
+        assert_eq!(Value::Object(event_properties(event, Full, input.clone())), sample);
+        for level in [Minimal, Off] {
+            assert!(event_properties(event, level, input.clone()).is_empty());
+        }
+        let invalid = json!({
+            "harness": "acp:secret", "queued": "yes", "failure": "private",
+            "first_output": 10, "elapsed": "9999s", "tools": "shell", "outcome": "custom"
+        });
+        assert!(event_properties(event, Full, invalid).is_empty());
+        for family in ["acp", "other"] {
+            assert!(request_property("harness", &json!(family)));
+        }
+    }
+
+    #[test]
+    fn manifest_rejects_unknown_events_and_cross_event_fields() {
+        let properties = json!({"view":"settings", "model":"opus", "images":1});
+        assert!(event_fields("new_metric").is_none());
+        let result = event_properties("view_opened", AnalyticsLevel::Full, properties);
+        assert_eq!(Value::Object(result), json!({"view":"settings"}));
+        for name in ["app_started", "active_day", "session_started", "feature_used", "message_sent",
+            "view_opened", "shortcut_used", "setting_changed", "error", "human_request_finished"] {
+            assert!(event_fields(name).is_some());
+        }
+    }
+
+    #[test]
+    fn product_metrics_cannot_forward_custom_names_or_content() {
+        let props = event_properties("session_started", AnalyticsLevel::Full, json!({
+            "model": "customer-test", "harness": "acp:private", "prompt": "hello",
+            "path": "main.rs", "content": "secret", "value": "custom", "duration_ms": 24,
+            "result": "success", "nested": { "model": "private" }, "private_key": 42, "user_label": true
+        }));
+        assert_eq!(Value::Object(props), json!({
+            "model": "unknown", "harness": "unknown"
+        }));
+        assert_eq!(catalog_model("gpt-6-sol"), "gpt-6-sol");
+        assert_eq!(catalog_model("provider/secret"), "unknown");
     }
 
     /// The throttle itself: a day is claimed once, keys do not throttle each

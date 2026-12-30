@@ -12,6 +12,7 @@ import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
 import { isAbsolutePath, isRemotePath, isWindowsPath, REMOTE_SCHEME, splitMachinePath, stripVerbatim, WINDOWS_REMOTE_SCHEME } from "@/lib/paths";
 import { IS_WINDOWS } from "@/lib/platform";
+import { webAnalyticsLevel } from "@/lib/analyticsPreference";
 import { wellFormed } from "@/lib/wellFormed";
 
 /// `"local"` for the in-process core, an id from `servers.json` for a remote one.
@@ -166,7 +167,13 @@ export const APP_COMMANDS = new Set([
   "show_snap_layouts",
   "list_font_families",
   "set_window_fill",
+  "analytics_preference",
+  "set_analytics_level",
+  "analytics_identity",
+  "track_active_day",
   "track_event",
+  "track_render_error",
+  "track_feature",
   "list_servers",
   "simulator_watch",
   "simulator_input",
@@ -510,7 +517,7 @@ async function remoteInvoke<T>(server: Remote, cmd: string, args: Rec): Promise<
   const id = ++nextId;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
-    ws.send(JSON.stringify({ id, cmd, args }));
+    ws.send(JSON.stringify({ id, cmd, args, analyticsLevel: webAnalyticsLevel() }));
   });
 }
 

@@ -19,6 +19,9 @@ impl Sink {
     /// `emit` reported the same way.
     pub fn emit<S: serde::Serialize>(&self, event: &str, payload: S) -> anyhow::Result<()> {
         let value = serde_json::to_value(payload)?;
+        if event == "agent_event" {
+            crate::request_usage::observe_card(&value);
+        }
         crate::orchestration::tasks::live_event(event, &value);
         crate::orchestration::questions::observe(event, &value);
         crate::atoms::asks::observe(event, &value);

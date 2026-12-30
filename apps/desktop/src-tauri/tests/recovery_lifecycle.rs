@@ -116,7 +116,11 @@ async fn each_harness_retains_process_exit_and_stale_resolution_does_not_write()
         mcp_servers: vec![],
         annotations: vec![],
         steer: false,
+        human: true,
+        enqueued_at: None,
     }]));
+    let wire = serde_json::to_value(&queued.lock().await[0]).unwrap();
+    assert!(wire.get("human").is_none());
     settle_dead_child(
         &removed,
         Harness::ClaudeCode,

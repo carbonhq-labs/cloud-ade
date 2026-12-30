@@ -1,0 +1,12 @@
+{
+  "app_started": [],
+  "active_day": [],
+  "session_started": ["harness", "model", "effort", "permission_mode", "fast", "worktree", "spawned", "location", "remote_os"],
+  "feature_used": ["feature", "target", "via", "model"],
+  "message_sent": ["harness", "delivery", "images", "files", "slash", "slash_command", "mentions", "length"],
+  "view_opened": ["view"],
+  "shortcut_used": ["shortcut"],
+  "setting_changed": ["setting", "value"],
+  "error": ["kind", "line", "stage", "harness", "react_code", "frames"],
+  "human_request_finished": ["harness", "queued", "outcome", "failure", "first_output", "elapsed", "tools"]
+}

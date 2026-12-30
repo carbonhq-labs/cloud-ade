@@ -286,6 +286,10 @@ pub(crate) struct TabKey<'a> {
     pub id: Uuid,
 }
 
+pub(crate) fn has_session(id: &str) -> bool {
+    TABS.lock().unwrap().iter().any(|tab| tab.session == id)
+}
+
 pub(crate) fn has_running() -> bool {
     TABS.lock()
         .unwrap()

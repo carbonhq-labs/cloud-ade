@@ -381,9 +381,9 @@ fn read_pasteboard() -> Pasted {
     }
 }
 
-/// How long a pasted image or an uploaded file outlives its arrival. The send
+/// How long a pasted image outlives its arrival. The send
 /// archives its own copy of an image, so this only has to cover a draft left
-/// unsent — and, for an uploaded file, the turn that reads it.
+/// unsent.
 const PASTE_RETAIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Writes a pasted image where it can sit until the send copies it into the
@@ -445,15 +445,10 @@ async fn sweep_stale(root: &Path) {
 /// forty seconds of waiting.
 pub const MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
 
-/// Where a file uploaded from another machine lands:
-/// `attachments/uploads/<uuid>/<name>`, so it keeps its name. Uploaded at
-/// attach time, before any session may exist, so it belongs to none — swept
-/// like a pasted image instead, once a send has long since read it. The name
-/// comes off the wire, so only its last component is kept.
+/// A completed upload may still be named by a draft or a file mention at any age.
 pub async fn upload_path(name: &str) -> Result<PathBuf> {
     let name = Path::new(name).file_name().context("not a file name")?;
     let root = uploads_dir().await?;
-    sweep_stale(&root).await;
     let dir = root.join(Uuid::now_v7().to_string());
     fs::create_dir_all(&dir).await?;
     Ok(dir.join(name))

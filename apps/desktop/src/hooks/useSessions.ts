@@ -19,12 +19,12 @@ import { mergeFrom, remoteServers, serverConnected, serverName, useServers } fro
 import { useState, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { ProjectEdit } from "@/components/sidebar/EditProjectDialog";
-import { restoreAttachments } from "@/hooks/useAttachments";
-import { restoreAnnotations, toInputs, type PendingAnnotation } from "@/hooks/useAnnotations";
+import { readAttachments, restoreAttachments } from "@/hooks/useAttachments";
+import { readAnnotations, restoreAnnotations, toInputs, type PendingAnnotation } from "@/hooks/useAnnotations";
 import { appendStreamingText, peekStreamingBlock, retireStreamingBlock, startStreamingBlock, type StreamingBlock } from "@/hooks/useStreamingBlock";
 import { hasPendingTask } from "@/lib/newTaskProject";
 import { useComposerPrefs, type EffortByModel } from "@/hooks/useComposerPrefs";
-import { forgetDocs } from "@/hooks/useDocs";
+import { docsFor, forgetDocs, isDirty } from "@/hooks/useDocs";
 import { forgetIssues } from "@/hooks/useIssues";
 import { flushIssueReview, hasPendingIssueReview, prepareIssueConversation } from "@/lib/issueDraft";
 import { useDockBadge } from "@/hooks/useDockBadge";
@@ -2126,6 +2126,11 @@ const deleteSession = async (sessionId: string) => {
   // Read before the row goes. A hidden child has no row of its own to be
   // deleted from, so it goes with its parent.
   const children = hiddenChildren(sessionIndexItems, sessionId);
+  forgetDeletedSession(sessionId);
+  await Promise.all(children.map((c) => deleteSession(c.sessionId)));
+};
+
+const forgetDeletedSession = (sessionId: string) => {
   setSessionIndexItems((prev) => prev.filter((i) => i.sessionId !== sessionId));
   setSessions((prev) => prev.filter((s) => s.sessionId !== sessionId));
   retireStreamingBlock(sessionId);
@@ -2143,8 +2148,15 @@ const deleteSession = async (sessionId: string) => {
   if (selectedSessionId === sessionId) {
     handleNewSession();
   }
-  await Promise.all(children.map((c) => deleteSession(c.sessionId)));
 };
+
+const onExpired = useEffectEvent(forgetDeletedSession);
+useEffect(() => {
+  const off = listen<string>("session_expired", ({ payload, server }) => {
+    if (serverOfSession(payload) === server) onExpired(payload);
+  });
+  return () => { void off.then(remove => remove()); };
+}, []);
 
 // Refetched on every toggle rather than filtered from one cached list: the two
 // views are disjoint, so holding both would mean tracking which of them a flag
@@ -2303,6 +2315,7 @@ const readServer = (server: ServerId) => {
   invoke<SessionIndexItem[]>("list_session_index_items", { archived }, server)
     .then((items) => {
       if (removed(server)) return;
+      items = items.filter(item => !deletedRef.current.has(item.sessionId));
       lastIndex.set(`${server}:${archived}`, items);
       // A read outlived by a toggle is the side just left.
       if (archived !== showArchivedRef.current) return;
@@ -2955,6 +2968,7 @@ useEffect(() => {
         void applyQueue(id, queued);
       }
     }
+    markDrafts(ours);
     void sendHeldFlags(server).finally(() => readServer(server));
 
     // What Cloud kept of a sleeping thread gives way to its machine's own log.
@@ -3362,8 +3376,17 @@ const markSeen = (sessionId: string) => {
   // A server from before the command archives nothing by itself.
   void invoke("mark_session_seen", { sessionId }).catch(() => seenAtRef.current.delete(sessionId));
 };
+// Unsent edits live in the window, so keep their sessions recent even off screen.
+const markDrafts = (ours: (id: string) => boolean = () => true) => {
+  for (const id of new Set([...lastViewedRef.current.keys(), ...seenAtRef.current.keys()])) {
+    if (ours(id) && (readDraft(id) || readAttachments(id).length || readAnnotations(id).length || docsFor(id).docs.some(isDirty))) {
+      markSeen(id);
+    }
+  }
+};
 useEffect(() => {
   const markShown = () => {
+    markDrafts();
     for (const id of new Set([selectedSessionIdRef.current, ...onScreenRef.current])) if (id) markSeen(id);
   };
   const timer = setInterval(markShown, SEEN_EVERY_MS);

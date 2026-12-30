@@ -3,7 +3,7 @@ import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Shield, Gift, FlaskConical, PanelsTopLeft, MonitorSmartphone, Import, NotebookPen, GitBranch, ListFilter, ShieldCheck, Container, History, GitPullRequest, Activity, CircleUser, ListChecks, Bell, Building2, ChartColumn, Cloud, CreditCard, FolderGit2, Users, Blocks, Boxes, Info, Cpu, Keyboard, MessageSquareText,
-  Mic, Newspaper, Paintbrush, Plug, Search, X,
+  ChartNoAxesCombined, Gauge, HardDrive, Mic, Newspaper, Paintbrush, Plug, Search, X,
 } from "lucide-react";
 
 import { useRovingGroup } from "@/components/ThemeSwatches";
@@ -57,6 +57,9 @@ export const SETTINGS_TABS = [
   { id: "workspaceActivity", label: "Activity", Icon: Activity, group: "Organization", rows: ["Contribution", "Issues detected", "PRs contributed to", "Pull requests merged with Carbon vs without", "Feedback loops", "Agent hours", "Agent hours by weekday and hour"] },
   { id: "workspaceAudit", label: "Audit log", Icon: History, group: "Organization", rows: ["Search by person or subject", "Filter and order"] },
   { id: "agents", label: "Agents", Icon: Cpu, group: "Carbon", rows: ["Filter agents", "Add agent"] },
+  { id: "requests", label: "Requests", Icon: ChartNoAxesCombined, group: "Carbon", rows: ["Agent and model comparisons", "Tool reliability", "Pull request outcomes"] },
+  { id: "resources", label: "Resources", Icon: Gauge, group: "Carbon", rows: ["Resource usage"] },
+  { id: "dataPrivacy", label: "Data & privacy", Icon: HardDrive, group: "Carbon", rows: ["Analytics", "Storage usage", "Cleanup", "Session expiry"] },
   { id: "transcription", label: "Transcription", Icon: Mic, group: "Carbon", rows: ["Model", "Input", "Microphone", "Mute while recording"] },
   { id: "workspaceMachines", label: "Cloud machines", Icon: Cloud, group: "Carbon", rows: [] },
   { id: "workspaceReviews", label: "PR reviews", Icon: GitPullRequest, group: "Carbon", rows: ["Automatic reviews", "Review history"] },

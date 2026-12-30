@@ -1,17 +1,18 @@
 ---
 title: Privacy
-description: What Carbon sends through analytics, agents, Page sync and secret hand-offs, where dictation runs, and how to turn analytics off.
-sidebar:
-  order: 4
----
+description: What Open **Settings → Data & privacy → Analytics** to choose what Carbon shares with PostHog. The desktop app and its background server share a preference. Local request reports, storage management and resource monitoring work at every level.
 
-Carbon sends a small set of anonymous usage events, so we can see which builds are in use, which features get used and where the app breaks. Your prompts, code, conversations, file paths, session titles and error messages never leave your machine through analytics. Analytics is on, and Settings has no switch for it.
+- **Full** is the default for new installs. It includes activity, feature use, request outcomes and diagnostics. Surveys are optional.
+- **Minimal** sends launches, active days and session starts with the install and build details below. It omits event-specific properties.
+- **Off** stops analytics, error reports and surveys. Carbon honors a saved opt-out from the old **Share basic analytics** switch.
 
 ## Turn analytics off
 
-Set `CARBON_NO_ANALYTICS` to any value in the environment Carbon starts from. This stops analytics from the app and its Mac background server. Use Quit → **Quit completely** before relaunching with the variable so the existing server stops too. See [Environment variables](/reference/data#environment-variables).
+Choose **Off** in Settings. This affects future reports. It does not erase events already received, change what agents send to providers or disable the local transcript.
 
-Older versions had a **Share basic analytics** switch in Settings. A choice saved there is no longer read.
+A browser connected to Carbon has its own setting in that browser’s storage. The stricter of the browser and server settings applies. A configured browser sends its own random ID, Carbon version, browser user agent and the source `web_client`.
+
+Set `CARBON_NO_ANALYTICS` to any value in the environment Carbon starts from. This stops analytics from the app and its Mac background server. Use Quit → **Quit completely** before relaunching with the variable so the existing server stops too. See [Environment variables](/reference/data#environment-variables).
 
 ## The install id
 
@@ -19,7 +20,7 @@ Events are tied to a random id for this install, not to you. It is created with 
 
 ## What is sent
 
-Every event carries the same few facts about the build:
+Desktop events include these build details and a user agent built from the same fields.
 
 | Property | Example |
 |---|---|
@@ -28,7 +29,7 @@ Every event carries the same few facts about the build:
 | `is_debug` | `false` |
 | `source` | `app` |
 
-Then each event adds its own:
+Full enables the following events and details. Agent families and built-in models use a limited vocabulary. Custom names are omitted or grouped as unknown.
 
 | Event | When | Adds |
 |---|---|---|
@@ -36,9 +37,16 @@ Then each event adds its own:
 | `active_day` | At most once a day: on launch, when Carbon comes to the front, or when you send a message | Nothing more. Messages agents send each other do not count. |
 | `session_started` | You create a session | Agent, model, effort, permission mode, whether fast mode is on, whether it uses a worktree, whether another session started it, and where it runs: `local` or `remote` (below). |
 | `feature_used` | A feature works | Which feature, from a fixed list (below). |
+| `message_sent` | You send a prompt | Agent family, delivery mode, length range, attachment and mention counts, slash command category. |
+| `view_opened` | You open a view | View identifier. |
+| `shortcut_used` | You use a shortcut | Shortcut identifier. |
+| `setting_changed` | You change a setting | Setting identifier and, where available, a switch or numeric choice. |
+| `human_request_finished` | A local composer request ends or fails to start | Agent family, queue flag, outcome, failure category, time ranges for first output and total duration, and a range for tool count. |
 | `error` | Something breaks | Where it broke, never what it said (below). |
 
-`feature_used` names one of: `dictation` (with the dictation model's id, and where you dictated: `app` or `phone`), `fork`, `pr_merged`, `linear_connected`, `worktree_deleted`, `settle`, `unsettle`, `pin`, `unpin`, `set_aside`, `unset_aside`, `handoff_commit`, `handoff_pr`, `handoff_runServer`, `handoff_custom`, `browser_open`, `remote_access`, `share`, `server_added` and `server_connected`.
+A steer joins the current request. Retries and subagents do not start a new measurement. Queued work is timed from dispatch. Remote requests that the app cannot follow to completion are excluded. PostHog receives no transcript, project name, custom agent name or tool arguments from this event.
+
+Examples of `feature_used` include `dictation` (with the dictation model's id, and where you dictated: `app` or `phone`), `fork`, `pr_merged`, `linear_connected`, `worktree_deleted`, `settle`, `unsettle`, `pin`, `unpin`, `set_aside`, `unset_aside`, `handoff_commit`, `handoff_pr`, `handoff_runServer`, `handoff_custom`, `browser_open`, `remote_access`, `share`, `server_added` and `server_connected`.
 
 `browser_open` reports only `localhost` for a local or private-network page, or `site` for another website. It never carries the URL or hostname. It counts pages you open through the interface, not an agent's browser commands or every navigation. A share adds `app` or `cli`; a server event adds `ssh` or `address`. Never the port, the address or the server's name. `server_connected` is sent at most once a day per kind.
 
@@ -55,7 +63,7 @@ Then each event adds its own:
 
 When Carbon breaks, the `error` event says where, in a form that cannot carry your data:
 
-- **A crash in the app's core:** the file and line in Carbon's own source code, and the thread's name. Not the crash message, since that can contain a path.
+- **A crash in the app's core:** the line number in Carbon’s source code, when available.
 - **An agent line Carbon could not read:** which agent, and at which step. Not the line itself. Sent once per agent and step per run. The full line stays on your machine in `~/.carbon/parse_failures.jsonl`.
 - **A failed update install:** which step failed.
 - **A screen that crashed:** React's error code and up to eight locations in Carbon's own code. Not the message.
@@ -64,13 +72,13 @@ Other errors in the app's interface are not reported.
 
 ## Surveys
 
-Now and then Carbon may show a short survey card from PostHog, the analytics service it uses. With `CARBON_NO_ANALYTICS` set, no survey is loaded. A survey can be aimed at installs by the facts above and by how many sessions this install has. Answering is optional, and your answer goes to PostHog. Dismiss the card to skip it.
+Now and then Carbon may show a short survey card from PostHog, the analytics service it uses. Surveys load only with Full analytics and no environment override. A survey can be aimed at installs by the facts above and by how many sessions this install has. Answering is optional, and your answer goes to PostHog. Dismiss the card to skip it.
 
 ## Linux servers
 
 A Carbon server you install on Linux sends no analytics. The Mac app counts `server_added` and `server_connected` when you add or connect one, as described above.
 
-When you start a session on another machine from the Mac app, the app sends that `session_started`, under your own install id, with `location` set to `remote` and `remote_os` set to `macos`, `linux`, `other`, or `unknown` for a server too old to report its system. The server's name, address and hostname are never sent. A Carbon app on that other Mac does not count the session a second time. Sessions an agent starts there on its own are counted by that machine, or not at all on Linux.
+With Full analytics, when you start a session on another machine from the Mac app, the app sends that `session_started`, under your own install id, with `location` set to `remote` and `remote_os` set to `macos`, `linux`, `other`, or `unknown` for a server too old to report its system. The server's name, address and hostname are never sent. A Carbon app on that other Mac does not count the session a second time. Sessions an agent starts there on its own are counted by that machine, or not at all on Linux.
 
 ## The website and these docs
 
@@ -105,5 +113,5 @@ The approved command, kept file or website can still expose the secret. This fea
 
 ## Limits
 
-- There is no switch in Settings. `CARBON_NO_ANALYTICS` is the only way to turn analytics off.
+- The app preference does not apply to the marketing site or these docs.
 - Surveys are drawn by PostHog and look like PostHog's, not like Carbon.

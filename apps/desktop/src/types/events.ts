@@ -433,6 +433,11 @@ current: string | null, };
 export type AgentUpdate = { harness: Harness, label: string, current: string, latest: string, };
 
 /**
+ * Ordered from least to most restrictive so the stricter preference wins.
+ */
+export type AnalyticsLevel = "full" | "minimal" | "off";
+
+/**
  * A browser annotation as the transcript keeps it.
  */
 export type Annotation = { note: string, url: string, title: string, target: AnnotationTarget, rect: AnnotationRect, source?: AnnotationSource, 
@@ -476,15 +481,12 @@ export type AnnotationTarget = { "kind": "element", selector: string, tag: strin
  */
 export type AppSettings = { 
 /**
- * The old in-app analytics switch, **read by nothing**: Settings offers no
- * opt-out any more, so a stored `false` is ignored and `CARBON_NO_ANALYTICS`
- * is the only way off. Kept so an older build sharing `~/.carbon` still finds
- * the field it reads, and so a rewrite here carries its value through.
+ * A legacy opt-out still takes precedence over the default level.
  */
-analyticsEnabled: boolean, 
+analyticsEnabled: boolean, analyticsLevel: AnalyticsLevel, 
 /**
  * A random id for this install, or `None` where nothing has ever been
- * reported from it. Minted lazily by [`ensure_install_id`] on the first
+ * reported from it. Minted lazily by [`analytics_identity`] on the first
  * event.
  */
 installId: string | null, 

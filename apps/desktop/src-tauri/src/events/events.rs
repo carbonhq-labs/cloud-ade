@@ -46,6 +46,21 @@ pub struct AgentEvent {
     /// `None` = main conversation, `Some` = the subagent that produced this.
     pub subagent: Option<Subagent>,
     pub payload: AgentEventPayload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub(crate) prompt_info: Option<PromptInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub(crate) permission_ms: Option<i64>,
+}
+
+/// The transcript's queued flag describes the bubble, not whether this opened a request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct PromptInfo {
+    pub steer: bool,
+    pub model: Option<String>,
+    #[serde(default, rename = "queueMs", skip_serializing_if = "Option::is_none")]
+    pub queue_ms: Option<u64>,
 }
 
 /// A running subagent, whose events interleave with the main conversation's on
@@ -1157,6 +1172,8 @@ impl AgentEvent {
             turn_id,
             subagent,
             payload,
+            prompt_info: None,
+            permission_ms: None,
         }
     }
 }

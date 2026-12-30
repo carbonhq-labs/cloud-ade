@@ -6,10 +6,11 @@ import { tabKind, viewName } from "@/lib/viewName";
 import { closedProperties } from "@/lib/webAnalytics";
 
 describe("closedProperties", () => {
-  it("keeps fixed names, numbers and booleans and drops free text", () => {
+  it("keeps allowed names, counts and flags and drops free text and unknown flags", () => {
     expect(closedProperties({
       feature: "fork_session",
       images: 2,
+      slash: true,
       steer: true,
       prompt: "fix the bug in main.rs",
       path: "/Users/me/project",
@@ -19,7 +20,7 @@ describe("closedProperties", () => {
       source: "app",
       $set: "x",
       gone: undefined,
-    })).toEqual({ feature: "fork_session", images: 2, steer: true });
+    })).toEqual({ feature: "fork_session", images: 2, slash: true });
   });
 });
 

@@ -39,6 +39,7 @@ use std::{
         Arc,
     },
 };
+use crate::product_metrics;
 use crate::sink::Sink;
 use tokio::{
     io::AsyncWriteExt,
@@ -122,6 +123,12 @@ pub struct QueuedMessage {
     /// together as the turn after the stop.
     #[serde(default)]
     pub steer: bool,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub human: bool,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub enqueued_at: Option<std::time::Instant>,
 }
 
 /// Held prompts, oldest first. Shared with the stdout task, which is where the
@@ -227,6 +234,7 @@ fn respawn_needed(
 /// (a promptless `init`) to do so, while a `local_bash` task may never end.
 #[derive(Debug, Default)]
 pub struct StatusTracker {
+    metrics: product_metrics::Turn,
     status: SessionStatus,
     /// An `init` opened a model call that no `result` has closed yet.
     model_call_open: bool,
@@ -393,6 +401,7 @@ impl StatusTracker {
 
     /// Only the main thread controls prompt injection and the opening automation turn's retry policy.
     pub fn note_main_event(&mut self, payload: &AgentEventPayload) {
+        self.metrics.observe(payload);
         match payload {
             AgentEventPayload::ToolCallStarted { .. } => self.open_tool_calls += 1,
             AgentEventPayload::ToolCallCompleted { .. } => {
@@ -791,19 +800,23 @@ impl Drop for Sending {
 static SENDS_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Every send waiting, so what was just read about a thread stays true while it
-/// is archived. One holder at a time: the idle sweep is the only caller.
+/// is archived. The idle and expiry sweeps must never release one another’s hold.
 pub(crate) struct SendsHeld;
 
 impl SendsHeld {
+    /// Expiry can skip a busy server instead of delaying new work.
+    pub(crate) fn try_quiet() -> Option<Self> {
+        SENDS_HELD.compare_exchange(false, true, SeqCst, SeqCst).ok()?;
+        let held = Self;
+        (SENDS.load(SeqCst) == 0).then_some(held)
+    }
+
     /// `None` where some send is still under way after two seconds.
     pub(crate) async fn once_quiet() -> Option<Self> {
         for _ in 0..20 {
-            SENDS_HELD.store(true, SeqCst);
-            let held = Self;
-            if SENDS.load(SeqCst) == 0 {
+            if let Some(held) = Self::try_quiet() {
                 return Some(held);
             }
-            drop(held);
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         None
@@ -937,6 +950,12 @@ impl SessionManager {
     /// the child that send puts back.
     async fn slot(&self, id: &str) -> Slot {
         self.sessions.lock().await.entry(id.to_string()).or_default().clone()
+    }
+
+    /// Expiry must skip a child or send in progress and exclude new sends until deletion finishes.
+    pub(crate) async fn vacant_slot(&self, id: &str) -> Option<tokio::sync::OwnedMutexGuard<Option<Session>>> {
+        let guard = self.slot(id).await.try_lock_owned().ok()?;
+        guard.is_none().then_some(guard)
     }
 
     /// The slot only where one exists, so a read of a session never touched
@@ -1228,6 +1247,7 @@ impl SessionManager {
             // holds the text under the new-task key, and retry is pressing send
             // again once the CLI is installed.
             if !crate::binpath::agent_available(harness).await {
+                product_metrics::launch_failed();
                 bail!(
                     "{} isn't installed. Install it with `{}`, then send again.",
                     harness.label(),
@@ -1413,7 +1433,7 @@ impl SessionManager {
                 None,
                 app,
             )
-            .await?;
+            .await.inspect_err(|_| product_metrics::launch_failed())?;
             if target == PromptTarget::Automation {
                 session.status.lock().await.skip_limit_retry = true;
             }
@@ -1715,6 +1735,8 @@ impl SessionManager {
                 // it at their next gap inside the turn. Nothing is held, so
                 // there is no window to cancel in.
                 if steer && !one_per_turn {
+                    // A live steer has no separate result.
+                    let _ = product_metrics::Turn::claim();
                     s.steer(prompt, attachment_paths, issues, mcp_servers, canvas_target, annotations, from, app).await?;
                     return Ok(SendOutcome {
                         issues: linked,
@@ -1877,7 +1899,7 @@ impl SessionManager {
             cli_fork,
             app,
         )
-        .await?;
+        .await.inspect_err(|_| product_metrics::launch_failed())?;
 
         // After the spawn, so a child that fails to start leaves the instruction
         // standing and the next send forks again. Cleared before the prompt goes
@@ -2115,6 +2137,7 @@ impl SessionManager {
         fork_id: &str,
         worktree: bool,
     ) -> Result<SessionSnapshot> {
+        let _sending = Sending::enter().await;
         let parent = get_session_index_item(session_id)
             .await?
             .with_context(|| format!("unknown session {session_id}"))?;
@@ -2820,12 +2843,8 @@ impl SessionManager {
         // Best-effort: the images are a convenience for the transcript that is
         // about to stop existing, so failing to remove them must not fail the
         // delete the user asked for.
-        crate::surfaces::forget(session_id);
         if let Err(e) = attachments::delete_session_attachments(session_id).await {
             eprintln!("could not delete attachments for {session_id}: {e}");
-        }
-        if let Err(e) = crate::chat_artifacts::delete(session_id).await {
-            eprintln!("could not delete artifacts for {session_id}: {e}");
         }
         // Files on this disk whichever browser made them, so both are swept
         // whether or not the app that filmed one is open.
@@ -2834,14 +2853,7 @@ impl SessionManager {
         #[cfg(any(feature = "serve", feature = "desktop"))]
         crate::headless::automation::delete_recordings(session_id);
 
-        // pi keeps its own transcript beside Carbon's, because the *file* is its
-        // resume handle. Left behind it is a whole conversation on disk that
-        // nothing can ever reach again, the index entry naming it having just
-        // gone. Best-effort and unconditional: a non-pi session has no such
-        // file, and a missing one reads as done.
-        if let Err(e) = crate::store::delete_pi_session_file(session_id).await {
-            eprintln!("could not delete pi's session file for {session_id}: {e}");
-        }
+        Self::delete_session_data(session_id).await;
 
         // Best-effort: usage that could not be kept must not keep the session.
         if let Err(e) = crate::session_usage::keep_deleted(session_id).await {
@@ -2868,6 +2880,22 @@ impl SessionManager {
         }
         closed?;
         Ok(removed)
+    }
+
+    /// The files owned by one transcript, shared by manual deletion and expiry.
+    pub(crate) async fn delete_session_data(session_id: &str) {
+        crate::surfaces::forget(session_id);
+        if let Err(e) = crate::chat_artifacts::delete(session_id).await {
+            eprintln!("could not delete artifacts for {session_id}: {e}");
+        }
+        // pi keeps its own transcript beside Carbon's, because the *file* is its
+        // resume handle. Left behind it is a whole conversation on disk that
+        // nothing can ever reach again, the index entry naming it having just
+        // gone. Best-effort and unconditional: a non-pi session has no such
+        // file, and a missing one reads as done.
+        if let Err(e) = crate::store::delete_pi_session_file(session_id).await {
+            eprintln!("could not delete pi's session file for {session_id}: {e}");
+        }
     }
 
     /// Moves a session's unread mark: `Completed` → `Idle` on a read, `Idle` →
@@ -3257,7 +3285,12 @@ impl Session {
         mut dispatch: Option<&mut crate::orchestration::inbox::Dispatch>,
         app: &Sink,
     ) -> Result<()> {
-        let (_, runs, interruption_id) = deliver_prompt(
+        // A fast child can finish before its write is acknowledged.
+        let metrics = product_metrics::Turn::claim();
+        if metrics.is_human() {
+            self.status.lock().await.metrics = metrics;
+        }
+        let delivered = deliver_prompt(
             &self.id,
             self.harness,
             prompt,
@@ -3267,16 +3300,21 @@ impl Session {
             canvas_target,
             annotations,
             baseline.clone(),
-            false,
-            crate::harness::pi::Delivery::WhenIdle,
-            true,
+            Delivery::New,
             from,
             &self.seq,
             &self.stdin,
             dispatch.as_deref_mut(),
             app,
         )
-        .await?;
+        .await;
+        let (_, runs, interruption_id) = match delivered {
+            Ok(delivery) => delivery,
+            Err(error) => {
+                self.status.lock().await.metrics.delivery_failed();
+                return Err(error);
+            }
+        };
 
         // After the write: a prompt that never reached the child starts
         // nothing, and the command's error is what the frontend acts on.
@@ -3308,7 +3346,11 @@ impl Session {
             if let Err(err) = app.emit("agent_event", &closed) {
                 eprintln!("[emit err] {err}");
             }
-            next = self.status.lock().await.on_event(&closed.payload).or(next);
+            {
+                let mut tracker = self.status.lock().await;
+                tracker.metrics.completed();
+                next = tracker.on_event(&closed.payload).or(next);
+            }
             append_session_event(&self.id, closed).await?;
         }
 
@@ -3354,6 +3396,8 @@ impl Session {
             issues: issues.to_vec(),
             mcp_servers: mcp_servers.to_vec(),
             steer,
+            human: product_metrics::Turn::claim().is_human(),
+            enqueued_at: Some(std::time::Instant::now()),
         };
         hold(&mut *self.queued.lock().await, message.clone());
         publish_queue(&self.id, &self.queued, app).await;
@@ -3504,9 +3548,7 @@ impl Session {
             // turn's range in two and credit it with only the work that
             // followed this prompt.
             None,
-            false,
-            crate::harness::pi::Delivery::Steer,
-            true,
+            Delivery::Steer,
             from,
             &self.seq,
             &self.stdin,
@@ -4151,6 +4193,13 @@ async fn annotations_cwd(session_id: &str, annotations: &[AnnotationInput]) -> O
     Some(item.cwd.into())
 }
 
+enum Delivery {
+    New,
+    Steer,
+    // fx and ACP log each held bubble before opening one turn with the batch.
+    Held { steer: bool, batch: bool, queue_ms: Option<u64> },
+}
+
 /// Persists the user's own prompt event, emits it, then writes it to the
 /// child's stdin — the CLI never echoes a prompt back, so this is the only
 /// place it enters the transcript.
@@ -4175,15 +4224,7 @@ async fn deliver_prompt(
     canvas_target: Option<&str>,
     annotations: &[AnnotationInput],
     baseline: Option<String>,
-    queued: bool,
-    // Where this lands on a harness that can take a prompt into a turn already
-    // running. Ignored by every other transport, which has one way in.
-    delivery: crate::harness::pi::Delivery,
-    // `false` logs the prompt and hands its prepared text back without sending
-    // it — [`flush_queued`] on fx and ACP alone, which logs every held steer as
-    // its own bubble and then opens **one** turn with the lot.
-    // No other transport is written to answer it, and none passes it.
-    send: bool,
+    mode: Delivery,
     from: Option<MessageSender>,
     seq: &Arc<AtomicU64>,
     transport: &Transport,
@@ -4232,6 +4273,7 @@ async fn deliver_prompt(
     // irreversible: the event is emitted and appended to a log
     // that only grows. Failing after it leaves a bubble with no turn behind it,
     // and the retry the error invites draws the reader's sentence twice.
+    let send = !matches!(mode, Delivery::Held { batch: true, .. });
     let codex = match transport {
         Transport::Rpc(thread) if send => {
             Some((
@@ -4242,6 +4284,15 @@ async fn deliver_prompt(
         _ => None,
     };
 
+    let queued = matches!(mode, Delivery::Held { .. });
+    let prompt_info = crate::events::PromptInfo {
+        queue_ms: match mode {
+            Delivery::Held { queue_ms, .. } => queue_ms,
+            _ => None,
+        },
+        steer: matches!(mode, Delivery::Steer | Delivery::Held { steer: true, .. }),
+        model: indexed.as_ref().map(|item| item.model.as_str().to_owned()).filter(|id| !id.is_empty()),
+    };
     // A child dying after this write can create a newer interruption before the send returns.
     let interruption_id = indexed.and_then(|item| item.interruption)
         .filter(|interruption| interruption.resumed_at.is_none()).map(|interruption| interruption.id);
@@ -4267,7 +4318,8 @@ async fn deliver_prompt(
         cwd: None,
     };
     // Nothing tracks turns yet; Claude Code opens one per `init`.
-    let agent_event = AgentEvent::mint(session_id.to_string(), harness, seq, None, None, payload);
+    let mut agent_event = AgentEvent::mint(session_id.to_string(), harness, seq, None, None, payload);
+    agent_event.prompt_info = Some(prompt_info);
 
     // The frontend clears aside and any scheduled continue on the event below,
     // so the index has to agree —
@@ -4296,6 +4348,10 @@ async fn deliver_prompt(
         return Ok((sent, true, interruption_id));
     }
 
+    let delivery = match mode {
+        Delivery::Steer => crate::harness::pi::Delivery::Steer,
+        _ => crate::harness::pi::Delivery::WhenIdle,
+    };
     let submitted: Result<bool> = async {
         // Codex takes a prompt as a request that opens a turn, so the write is the
         // send rather than a line the child picks up on its own schedule. Its
@@ -4463,6 +4519,9 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     // subagent's writes land after this, but its report-back turn closes
     // with its own, fresher snapshot.
     if let AgentEventPayload::TurnCompleted { ref mut head, .. } = agent_event.payload {
+        if agent_event.subagent.is_none() {
+            agent_event.permission_ms = crate::request_usage::finish_wait(ctx.session_id, &agent_event.ts);
+        }
         *head = crate::git::snapshot_tree(ctx.session_cwd).await;
         crate::simulator::turn_ended(ctx.session_id, head.clone());
     }
@@ -4910,6 +4969,7 @@ pub async fn flush_queued(
                 Transport::Fx(fx) => fx.take_deferred(),
                 _ => None,
             };
+            tracker.metrics = product_metrics::Turn::queued(harness, batch.iter().any(|m| m.human));
             (batch, deferred)
         };
 
@@ -4942,9 +5002,11 @@ pub async fn flush_queued(
                 // the newest head after it, and `None` makes `changeRange` walk
                 // past this prompt to the one that opened the reader's work.
                 None,
-                true,
-                crate::harness::pi::Delivery::WhenIdle,
-                !one_per_turn,
+                Delivery::Held {
+                    steer: message.steer,
+                    batch: one_per_turn,
+                    queue_ms: message.enqueued_at.map(|t| t.elapsed().as_millis() as u64),
+                },
                 message.from,
                 seq,
                 transport,
@@ -4954,7 +5016,12 @@ pub async fn flush_queued(
             .await
             {
                 Ok((text, _, _)) if one_per_turn => texts.push(text),
-                Ok(_) => delivered = true,
+                Ok((_, runs, _)) => {
+                    delivered = true;
+                    if !runs {
+                        status.lock().await.metrics.completed();
+                    }
+                }
                 Err(err) => {
                     eprintln!("[queued flush err] {err}");
                     // Drawn, not only logged: the prompt is already on screen and
@@ -4999,6 +5066,7 @@ pub async fn flush_queued(
             retire_interruption(session_id, interruption_id.as_deref(), app).await;
             return;
         }
+        status.lock().await.metrics.delivery_failed();
     }
 }
 
@@ -5077,6 +5145,9 @@ pub async fn strand_queue_on_exit(
 ) {
     let stranded: Vec<QueuedMessage> = std::mem::take(&mut *queued.lock().await);
     for message in stranded {
+        if message.human {
+            product_metrics::stranded(harness);
+        }
         // The same preparation delivery does, so the bubble carries exactly what
         // would have been sent: images resolved to `ImageRef`, non-image
         // attachments folded into the text as `@path` mentions. Without it the
@@ -5369,6 +5440,8 @@ mod tests {
             mcp_servers: vec![],
             annotations: vec![],
             steer,
+            human: false,
+            enqueued_at: None,
         };
         let mut queue = vec![];
         hold(&mut queue, message("later 1", false));
