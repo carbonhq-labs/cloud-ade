@@ -310,7 +310,8 @@ export function wakeCloudThread(server: ServerId): Promise<void> {
     if (!thread.running) {
       const { size } = thread.machine;
       const rate = overview.sizes.find(s => s.id === size);
-      if (!rate) throw new Error("Cloud machines are unavailable right now.");
+      if (!rate || !overview.sizes.some(s => s.available !== false)) throw new Error("Cloud machines are unavailable right now.");
+      if (rate.available === false) throw new Error("This thread’s machine size is unavailable right now. Try again later.");
       await order(thread, "taskResume", { confirm: true, size, weight: rate.weight }, "The Cloud machine couldn’t wake. Try again.");
       await syncCloudThreads(await loadOverview());
     }

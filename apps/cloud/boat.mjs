@@ -269,6 +269,7 @@ export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(bo
     } else {
       requireThat(m.session && !config?.build, "Machine setup is incomplete.", 409);
       disconnect(m.id);
+      allocation?.expectSize(m);
       await boat("resume", machineId(m), "--ttl", ttl);
       await m.beforeResume?.();
       const raw = await boat("exec", vm, "--json", "--", "python3", "-c", probeServer);
@@ -397,6 +398,7 @@ print(json.dumps([int(p) for p in sys.argv[1:] if missing(p)]))`;
       await boat("snapshot", "rm", name);
     },
     async renew(m, deadline) {
+      allocation?.expectSize(m);
       await boat("extend", machineId(m), "--ttl", remaining(deadline));
       connections.get(m.id)?.gateway.renew(deadline);
     },

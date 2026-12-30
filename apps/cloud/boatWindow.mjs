@@ -23,7 +23,10 @@ export function coversSize(limits, window, size) {
     .every(left => Number.isSafeInteger(left) && left >= reserve);
 }
 
-export function checkIncluded(limits, window, extending = false, size = sizes[0]) {
+const smallestOn = limits => sizes.find(s => s.available !== false &&
+  limits?.machineTypes?.some(m => m.type === s.id && m.available === true)) ?? sizes[0];
+
+export function checkIncluded(limits, window, extending = false, size = smallestOn(limits)) {
   checkTime(window);
   requireThat(limits?.teamId === window.teamId, "Boat organization mismatch.", 503);
   requireThat(limits.keepGoing?.mode === "fail" && limits.keepGoing.enabled === false,
@@ -72,7 +75,8 @@ export function supervisedBoat(boat, guard, allocation, window, onLimit) {
       const ttl = args.indexOf("--ttl") + 1;
       const deadline = at + Number(args[ttl]);
       requireThat(ttl && Number.isSafeInteger(deadline) && deadline <= window.end &&
-        (op === "new" ? args[0] === "--type" : !args.includes("--type")), "Unapproved Boat allocation.", 503);
+        (op !== "new" || args[0] === "--type") &&
+        args.filter(arg => arg?.startsWith("--type")).length === (op === "new" ? 1 : 0), "Unapproved Boat allocation.", 503);
       const type = await allocation.verifyFleet(op, op === "new" ? undefined : args[0]);
       const size = sizes.find(s => s.id === (op === "new" ? args[1] : type) && s.available !== false);
       requireThat(size, "Unknown Boat machine size.", 503);

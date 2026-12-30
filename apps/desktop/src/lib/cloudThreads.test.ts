@@ -109,6 +109,17 @@ it("wakes a sleeping machine once however many messages wait on it", async () =>
   expect(synced().at(-1)[0].running).toBe(true);
 });
 
+it("says when the size of a sleeping machine is gone, and asks for no start", async () => {
+  const overview = account([machine({ state: "stopped" })]);
+  const [small] = overview.sizes;
+  const gone = { ...small, available: false };
+  state.overview = { ...overview, sizes: [gone, { ...small, id: "default", weight: 2 }] };
+  await expect(lib.wakeCloudThread("cloud-s1")).rejects.toThrow("machine size is unavailable");
+  state.overview = { ...overview, sizes: [gone] };
+  await expect(lib.wakeCloudThread("cloud-s1")).rejects.toThrow("Cloud machines are unavailable");
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("waits for a machine on its way to sleep, then wakes it on a new connection", async () => {
   vi.useFakeTimers();
   state.overview = account([machine({ state: "stopping" })]);

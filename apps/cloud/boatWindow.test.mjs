@@ -113,6 +113,9 @@ test("a worker offers the sizes Boat has, while included time covers them for th
   assert.deepEqual(await offered(reserve * 12 - 1), ["small", "default"]);
   assert.deepEqual(await offered(reserve * 2 - 1), ["small"]);
   await assert.rejects(offered(reserve - 1), /Insufficient/);
+  machineTypes[0].available = false;
+  assert.deepEqual(await offered(reserve * 2), ["default"]);
+  await assert.rejects(offered(reserve * 2 - 1), /Insufficient/);
 });
 
 test("each start, resume and extension is checked against the size it runs on", async () => {
@@ -134,18 +137,51 @@ test("each start, resume and extension is checked against the size it runs on", 
   for (const type of ["huge", "xxlarge", undefined]) await assert.rejects(start(type), /Unknown/);
   policy = limits;
   await start("default");
-  const labels = { carbon_cloud: machine, carbon_allocation: allocation.label(machine).split("=")[1] };
-  fleet = [{ id: vm, access: "owner", state: "stopped", labels, type: "default" }];
+  for (const extra of [["--type", "small"], ["--type=xlarge"]]) {
+    await assert.rejects(send("new", "--type", "small", "--ttl", "120", ...extra), /Unapproved/);
+  }
+  const row = (id, provider, type) => ({ id: provider, access: "owner", state: "stopped", type,
+    labels: { carbon_cloud: id, carbon_allocation: allocation.label(id).split("=")[1] } });
+  const other = "bx_other";
+  fleet = [row(randomUUID(), other, "small"), row(machine, vm, "default")];
   await send("resume", vm, "--ttl", "120");
-  await assert.rejects(send("resume", vm, "--ttl", "120", "--type", "xlarge"), /Unapproved/);
+  for (const extra of [["--type", "xlarge"], ["--type=xlarge"]]) {
+    await assert.rejects(send("resume", vm, "--ttl", "120", ...extra), /Unapproved/);
+  }
   policy = { ...limits, creditBalanceSeconds: 1500 };
   await assert.rejects(send("resume", vm, "--ttl", "120"), /Insufficient/);
-  fleet[0].state = "running";
+  await send("resume", other, "--ttl", "120");
+  const [, target] = fleet;
+  target.state = "running";
   policy.activeSandboxes = 1;
   await assert.rejects(send("extend", vm, "--ttl", "120"), /Insufficient/);
-  delete fleet[0].type;
+  delete target.type;
   await assert.rejects(send("extend", vm, "--ttl", "120"), /Unknown/);
-  assert.deepEqual(commands, [["new", "small"], ["new", "default"], ["resume", vm]]);
+  assert.deepEqual(commands, [["new", "small"], ["new", "default"], ["resume", vm], ["resume", other]]);
+});
+
+test("a machine whose Boat size is not the one Carbon charges for never wakes or runs on", async () => {
+  const config = { deployment, workerSecret: randomUUID(), boatWindow: window };
+  const row = { id: vm, access: "owner", state: "running", type: "default",
+    labels: { carbon_cloud: machine, carbon_allocation: hostedAllocation(null, config).label(machine).split("=")[1] } };
+  const commands = [];
+  const boat = async (op, ...args) => {
+    if (op === "list") return JSON.stringify({ ...page, sandboxes: [row] });
+    if (op === "limits") return JSON.stringify({ ...limits, activeSandboxes: row.state === "running" ? 1 : 0 });
+    commands.push([op, ...args.slice(0, 2)]);
+    throw new Error("Reached Boat");
+  };
+  const driver = await privateTaskDriver(async () => {}, { boat }, config);
+  const m = size => ({ id: machine, provider: vm, session: randomUUID(), size, harness: "claude_code" });
+  const deadline = () => now() + 120;
+  await assert.rejects(driver.renew(m("small"), deadline()), /mismatch/);
+  await assert.rejects(driver.renew(m("default"), deadline()), /Reached Boat/);
+  row.state = "stopped";
+  const wake = size => driver.start(m(size), null, deadline(), async () => "sk-ant-api-test");
+  await assert.rejects(wake("small"), /mismatch/);
+  await assert.rejects(wake("default"), /Reached Boat/);
+  assert.deepEqual(commands, [["extend", vm, "--ttl"], ["resume", vm, "--ttl"]]);
+  await driver.close();
 });
 
 test("spending rechecks ownership, inventory, policy and remaining TTL; expiry still allows verified cleanup", async t => {

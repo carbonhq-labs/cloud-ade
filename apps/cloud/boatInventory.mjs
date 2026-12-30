@@ -46,8 +46,11 @@ export function hostedAllocation(boat, { deployment, workerSecret }) {
     await boat("delete", provider, "--yes");
     requireThat(!(await fleet()).some(vm => vm.id === provider || vm.labels?.carbon_cloud === id), "Boat cleanup still pending.", 503);
   }
+  const charged = new Map();
   return {
     label: id => "carbon_allocation=" + proof(id),
+    /** Records the size Carbon charges for, so verifyFleet can refuse a Boat machine of another one. */
+    expectSize({ provider, size }) { charged.set(provider, size); },
     /** Checks the whole fleet and answers with the size of the machine being resumed or extended. */
     async verifyFleet(op, provider) {
       const rows = await fleet();
@@ -63,6 +66,7 @@ export function hostedAllocation(boat, { deployment, workerSecret }) {
       }
       const target = rows.find(row => row.id === provider);
       requireThat(op === "new" || target, "Missing supervised machine.", 503);
+      requireThat(!charged.has(provider) || charged.get(provider) === target?.type, "Boat machine size mismatch.", 503);
       return target?.type;
     },
     async verifyStop(id, provider, stopped) {
