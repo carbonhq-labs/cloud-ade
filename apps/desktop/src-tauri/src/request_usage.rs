@@ -5,6 +5,7 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
     path::Path,
+    sync::{LazyLock, Mutex},
 };
 
 use anyhow::Context;
@@ -54,10 +55,6 @@ struct Request {
     queued: bool,
     queue_ms: Option<u64>,
     permission_ms: Option<i64>,
-    #[serde(skip)]
-    pending: HashSet<String>,
-    #[serde(skip)]
-    wait_start: i64,
     outcome: &'static str,
     elapsed: Option<i64>,
     first: Option<i64>,
@@ -90,6 +87,7 @@ struct Line {
     turn_id: Option<String>,
     subagent: Option<Agent>,
     prompt_info: Option<PromptInfo>,
+    permission_ms: Option<i64>,
     payload: Payload,
 }
 
@@ -114,12 +112,13 @@ struct Payload {
     cwd: Option<serde::de::IgnoredAny>,
     model: Option<String>,
     started_at: Option<String>,
-    request_id: Option<String>,
     call_id: Option<String>,
     name: Option<String>,
     result: Option<ToolResult>,
     status: Option<serde_json::Value>,
     stop_reason: Option<String>,
+    #[serde(default, rename = "finalText", deserialize_with = "pi_abort")]
+    pi_abort: bool,
     usage: Option<Usage>,
     fatal: Option<bool>,
 }
@@ -136,12 +135,62 @@ fn timestamp(s: &str) -> Option<i64> {
     Some(DateTime::parse_from_rfc3339(s).ok()?.timestamp_millis())
 }
 
-fn outcome(p: &Payload) -> &'static str {
+#[derive(Default)]
+struct Wait {
+    pending: HashSet<String>,
+    start: i64,
+    elapsed: i64,
+}
+
+static WAITS: LazyLock<Mutex<HashMap<String, Wait>>> = LazyLock::new(Mutex::default);
+
+/// Replies can bypass ingest. Only the time spent with at least one open card goes on disk.
+pub(crate) fn observe_card(event: &serde_json::Value) {
+    let payload = &event["payload"];
+    let opening = match payload["type"].as_str() {
+        Some("permission_requested" | "questions_asked") => true,
+        Some("permission_decided") => false,
+        _ => return,
+    };
+    if !event["subagent"].is_null() || payload["replyAsMessage"] == true {
+        return;
+    }
+    let (Some(session), Some(id), Some(at)) = (
+        event["sessionId"].as_str(),
+        payload["requestId"].as_str(),
+        event["ts"].as_str().and_then(timestamp),
+    ) else { return };
+    let mut waits = WAITS.lock().unwrap_or_else(|e| e.into_inner());
+    if opening {
+        let wait = waits.entry(session.to_owned()).or_default();
+        if wait.pending.is_empty() {
+            wait.start = at;
+        }
+        wait.pending.insert(id.to_owned());
+    } else if let Some(wait) = waits.get_mut(session) {
+        if wait.pending.remove(id) && wait.pending.is_empty() {
+            wait.elapsed += (at - wait.start).max(0);
+        }
+    }
+}
+
+pub(crate) fn finish_wait(session: &str, end: &str) -> Option<i64> {
+    let wait = WAITS.lock().unwrap_or_else(|e| e.into_inner()).remove(session)?;
+    let open = if wait.pending.is_empty() { 0 } else { (timestamp(end)? - wait.start).max(0) };
+    Some(wait.elapsed + open)
+}
+
+fn pi_abort<'de, D: serde::Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
+    Ok(Option::<String>::deserialize(input)?.as_deref() == Some(crate::product_metrics::PI_ABORT))
+}
+
+fn outcome(p: &Payload, harness: &str) -> &'static str {
     let reason = p.stop_reason.as_deref().unwrap_or_default();
-    if reason.starts_with("aborted") || matches!(reason, "interrupted" | "cancelled" | "canceled" | "stopped") {
+    let status = p.status.as_ref().and_then(|s| s.as_str());
+    if crate::product_metrics::stopped(reason, harness, status == Some("error"), p.pi_abort) {
         return "Stopped";
     }
-    match p.status.as_ref().and_then(|s| s.as_str()) {
+    match status {
         Some("success") => "Completed",
         Some("error") => "Failed",
         _ => "Unknown",
@@ -184,7 +233,7 @@ impl Log {
                 },
                 |info| info.steer,
             );
-            if steer {
+            if steer && (!queued || active) {
                 if let Some(i) = self.current {
                     requests[i].steers += 1;
                 } else {
@@ -214,19 +263,22 @@ impl Log {
                 return;
             }
             self.before_window = false;
-            if let Some(i) = self.current {
+            // A later wake-up without a prompt must only advance cumulative usage.
+            let request = self.current.take();
+            if let Some(i) = request {
                 let row = &mut requests[i];
+                row.permission_ms = line.permission_ms;
                 row.turns += 1;
-                row.outcome = outcome(&p);
+                row.outcome = outcome(&p, &line.harness);
                 row.elapsed = (at >= row.at).then_some(at - row.at);
             } else if at >= since {
                 report.unmatched += 1;
             }
             if let Some(mut usage) = p.usage {
                 if usage.model.is_none() {
-                    usage.model = self.current.map(|i| requests[i].model.clone()).filter(|s| !s.is_empty());
+                    usage.model = request.map(|i| requests[i].model.clone()).filter(|s| !s.is_empty());
                 }
-                self.session.readings.push(Reading { request: self.current, harness: line.harness, usage });
+                self.session.readings.push(Reading { request, harness: line.harness, usage });
             }
             return;
         }
@@ -266,20 +318,6 @@ impl Log {
             }
         }
         match p.kind.as_str() {
-            "permission_requested" | "questions_asked" if child.is_none() => {
-                if let Some(id) = p.request_id {
-                    if row.pending.is_empty() {
-                        row.wait_start = at;
-                    }
-                    row.pending.insert(id);
-                }
-            }
-            "permission_decided" if child.is_none() => {
-                // Overlapping cards share one interval of wall time.
-                if p.request_id.is_some_and(|id| row.pending.remove(&id)) && row.pending.is_empty() && at >= row.wait_start {
-                    *row.permission_ms.get_or_insert(0) += at - row.wait_start;
-                }
-            }
             "turn_started" if child.is_none() => {
                 row.outcome = "Incomplete";
                 row.elapsed = None;
@@ -457,17 +495,43 @@ mod tests {
     }
 
     #[test]
+    fn pi_abort_is_stopped_without_exposing_final_text_or_masking_other_errors() {
+        let mut stop = event(3, json!({"type":"turn_completed","status":"error","stopReason":"error",
+            "finalText":"This operation was aborted"}));
+        stop["harness"] = json!("pi");
+        let mut error = event(5, stop["payload"].clone());
+        error["harness"] = json!("pi");
+        error["payload"]["finalText"] = json!("private failure");
+        let report = read(vec![
+            event(2, json!({"type":"user_message"})), stop,
+            event(4, json!({"type":"user_message"})), error,
+        ]);
+        let requests = &report.sessions[0].requests;
+        assert_eq!((requests[0].outcome, requests[1].outcome), ("Stopped", "Failed"));
+        let body = serde_json::to_string(&report).unwrap();
+        assert!(!body.contains("private failure") && !body.contains("aborted"));
+    }
+
+    #[test]
     fn queue_and_permission_wait_are_separate_from_elapsed_time() {
         let mut held = event(2, json!({"type":"user_message","queued":true}));
         held["promptInfo"] = json!({"steer":false,"queueMs":7200});
-        let report = read(vec![
-            held,
-            event(3, json!({"type":"permission_requested","requestId":"x"})),
-            event(4, json!({"type":"questions_asked","requestId":"y"})),
-            event(6, json!({"type":"permission_decided","requestId":"y"})),
-            event(7, json!({"type":"permission_decided","requestId":"x"})),
-            event(8, json!({"type":"turn_completed","status":"success"})),
-        ]);
+        let sink = crate::sink::Sink::new(|_, _| {});
+        let send = |id, payload| {
+            let mut line = event(id, payload);
+            line["sessionId"] = json!("wait-test");
+            sink.emit("agent_event", line).unwrap();
+        };
+        send(3, json!({"type":"permission_requested","requestId":"x"}));
+        send(4, json!({"type":"questions_asked","requestId":"y"}));
+        send(6, json!({"type":"permission_decided","requestId":"y"}));
+        send(7, json!({"type":"permission_decided","requestId":"x"}));
+        let mut close = event(8, json!({"type":"turn_completed","status":"success"}));
+        let end = close["ts"].as_str().unwrap();
+        let wait = finish_wait("wait-test", end);
+        assert!(finish_wait("wait-test", end).is_none());
+        close["permissionMs"] = json!(wait);
+        let report = read(vec![held, close]);
         let request = &report.sessions[0].requests[0];
         assert_eq!((request.queue_ms, request.permission_ms, request.elapsed), (Some(7200), Some(4000), Some(6000)));
     }
@@ -549,7 +613,8 @@ mod tests {
         let session = &report.sessions[0];
         assert!(session.readings.is_empty());
         let a = &session.requests[0];
-        assert_eq!((a.turns, a.outcome, a.subagents, a.first), (2, "Stopped", 1, None));
+        assert_eq!((a.turns, a.outcome, a.subagents, a.first), (1, "Completed", 1, None));
+        assert_eq!(a.elapsed, Some(4000));
         assert_eq!((a.tools[0].failed, a.tools[0].duration), (Some(true), Some(123)));
         let b = &session.requests[1];
         assert_eq!((b.errors, b.outcome, b.tools[0].failed), (1, "Failed", None));

@@ -49,6 +49,9 @@ pub struct AgentEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(skip)]
     pub(crate) prompt_info: Option<PromptInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub(crate) permission_ms: Option<i64>,
 }
 
 /// The transcript's queued flag describes the bubble, not whether this opened a request.
@@ -1170,6 +1173,7 @@ impl AgentEvent {
             subagent,
             payload,
             prompt_info: None,
+            permission_ms: None,
         }
     }
 }

@@ -4519,6 +4519,9 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     // subagent's writes land after this, but its report-back turn closes
     // with its own, fresher snapshot.
     if let AgentEventPayload::TurnCompleted { ref mut head, .. } = agent_event.payload {
+        if agent_event.subagent.is_none() {
+            agent_event.permission_ms = crate::request_usage::finish_wait(ctx.session_id, &agent_event.ts);
+        }
         *head = crate::git::snapshot_tree(ctx.session_cwd).await;
         crate::simulator::turn_ended(ctx.session_id, head.clone());
     }

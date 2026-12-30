@@ -4321,6 +4321,7 @@ mod tests {
             subagent: None,
             payload,
             prompt_info: None,
+            permission_ms: None,
         };
 
         let mut events = vec![

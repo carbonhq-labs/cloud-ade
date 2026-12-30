@@ -399,26 +399,10 @@ struct Dir(File);
 #[cfg(unix)]
 impl Dir {
     fn open(path: &Path) -> io::Result<Self> {
-        use rustix::fs::{open, openat, Mode, OFlags};
-        use std::path::Component;
-        let path = std::path::absolute(path)?;
-        // macOS exposes both system temporary directories through root-level aliases.
-        #[cfg(target_os = "macos")]
-        let path = if path.starts_with("/tmp") || path.starts_with("/var") {
-            Path::new("/private").join(path.strip_prefix("/").unwrap())
-        } else {
-            path
-        };
+        use rustix::fs::{open, Mode, OFlags};
+        // The configured home can be an alias. Only its children must stay beneath it.
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let mut dir = open("/", flags, Mode::empty())?;
-        for component in path.components() {
-            match component {
-                Component::RootDir | Component::CurDir => continue,
-                Component::Normal(name) => dir = openat(&dir, name, flags, Mode::empty())?,
-                _ => return Err(io::Error::other("Invalid Carbon home")),
-            }
-        }
-        Ok(Self(dir.into()))
+        Ok(Self(open(path.canonicalize()?, flags, Mode::empty())?.into()))
     }
 
     fn clone_dir(&self) -> io::Result<Self> {
@@ -518,7 +502,7 @@ struct Dir(crate::atoms::windows_fs::Directory);
 #[cfg(windows)]
 impl Dir {
     fn open(path: &Path) -> io::Result<Self> {
-        crate::atoms::windows_fs::Directory::open(path, false).map(Self)
+        crate::atoms::windows_fs::Directory::open(&path.canonicalize()?, false).map(Self)
     }
 
     fn clone_dir(&self) -> io::Result<Self> {
@@ -759,8 +743,28 @@ mod tests {
         symlink(&outside.0, home.0.join(STAGING)).unwrap();
         assert!(clean(&home.0, &usage.cleanup.token, true).is_err());
         assert_eq!(fs::read(file).unwrap(), b"secret");
-        assert!(measure(&home.0.join(STAGING)).is_err());
-        outside.put("nested/sessions/other.jsonl", b"private");
-        assert!(measure(&home.0.join(STAGING).join("nested")).is_err());
+        assert!(Upload::start(&home.0).is_err());
+        assert_eq!(home.scan().cleanup.uploads, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn storage_accepts_an_aliased_home_under_a_search_only_parent() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let base = Home::new();
+        let parent = base.0.join("private");
+        let target = parent.join("data");
+        fs::create_dir_all(&target).unwrap();
+        let alias = base.0.join("alias");
+        symlink(&target, &alias).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o311)).unwrap();
+        let (upload, mut writer) = Upload::start(&alias).unwrap();
+        writer.write_all(b"ok").unwrap();
+        let path = upload.finish(&alias, "test").unwrap();
+        append_failure(&alias, "error").unwrap();
+        let usage = measure(&alias).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"ok");
+        assert_eq!((usage.attachments, usage.diagnostics), (2, 5));
     }
 }

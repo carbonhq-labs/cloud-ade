@@ -121,7 +121,7 @@ export default function RequestUsage() {
             <tbody>{groups(rows, row => by === "Agent" ? row.agent : row.model).map(([name, group]) =>
               <Comparison key={name} name={name} rows={group} />)}</tbody>
           </table></div>
-          <p className={note}>Elapsed time starts at delivery. First output measures the first recorded reply or tool call.
+          <p className={note}>Elapsed time runs from delivery through the first turn, including waits for your input. Later background turns are excluded. First output measures the first recorded reply or tool call.
             Tokens include cache reads. Older threads may use the current model. A + marks partial value. {missing > 0 && missing + " requests lack some usage."}</p>
           <div className="settings-card settings-rows">
             {rows.slice(0, limit).map((row, i) => <Details key={source + row.at + "-" + i} row={row} />)}

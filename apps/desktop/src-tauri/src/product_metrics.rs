@@ -67,6 +67,15 @@ enum Outcome {
     Agent,
 }
 
+// Pi's abort_and_queue fixture reports Stop as an ordinary error.
+pub(crate) const PI_ABORT: &str = "This operation was aborted";
+
+pub(crate) fn stopped(reason: &str, family: &str, failed: bool, pi_abort: bool) -> bool {
+    reason.starts_with("aborted")
+        || matches!(reason, "cancelled" | "canceled" | "interrupted" | "stopped")
+        || (family == "pi" && failed && reason == "error" && pi_abort)
+}
+
 impl Turn {
     /// A second claim is empty, even if a snapshot read fails after submission.
     pub(crate) fn claim() -> Self {
@@ -110,15 +119,12 @@ impl Turn {
                 ..
             } => {
                 let reason = stop_reason.as_deref().unwrap_or_default();
-                // pi's abort_and_queue fixture reports Stop as an ordinary error.
-                let pi_stop = request.family == "pi"
-                    && *status == TurnStatus::Error
-                    && reason == "error"
-                    && final_text.as_deref() == Some("This operation was aborted");
-                let outcome = if reason.starts_with("aborted")
-                    || matches!(reason, "cancelled" | "canceled" | "interrupted")
-                    || pi_stop
-                {
+                let outcome = if stopped(
+                    reason,
+                    request.family,
+                    *status == TurnStatus::Error,
+                    final_text.as_deref() == Some(PI_ABORT),
+                ) {
                     Outcome::Interrupted
                 } else if reason == "process_exited" {
                     Outcome::ProcessExit
