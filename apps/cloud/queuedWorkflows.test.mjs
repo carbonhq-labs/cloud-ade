@@ -9,6 +9,7 @@ import { rpc } from "./carbon.mjs";
 import { deliveryGithub } from "./fixture-delivery-github.mjs";
 import { hostedFixture } from "./fixture-hosted.mjs";
 import { checkHostedRestore } from "./fixture-hosted-restore.mjs";
+import { reviewModel } from "./reviewModel.mjs";
 import { deployment } from "./splitDeployment.mjs";
 import { skillLibrary } from "./skillLibrary.mjs";
 import { now, secret } from "./store.mjs";
@@ -869,6 +870,8 @@ test("a private review round queues an exact checkout without publishing or copy
   assert.equal(f.launches.length, 1);
   assert.deepEqual(f.launches[0].variables, {});
   assert.equal(f.launches[0].setup, undefined);
+  assert.equal(f.launches[0].model, reviewModel.model);
+  assert.equal(f.launches[0].effort, reviewModel.effort);
   for (let n = 0; n < 30; n++) {
     await f.worker.maintain();
     if ((await store.one("SELECT state FROM review_rounds")).state !== "Reviewing") break;

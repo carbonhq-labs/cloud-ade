@@ -8,6 +8,7 @@ import pg from "pg";
 import { boatPolarFixture } from "./boatPolarFixture.mjs";
 import { runStep } from "./boatSetupGuest.mjs";
 import { local } from "./local.mjs";
+import { simulatedReviewModel } from "./reviewModel.mjs";
 import { checkGateway, probeServer } from "./runtime.mjs";
 import { hostedApi } from "./splitApi.mjs";
 import { deployment } from "./splitDeployment.mjs";
@@ -96,6 +97,12 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
     }), setupConfig);
     const guest = await (delivery?.createGuest ?? createGuest)();
     services.push(guest);
+    // Keep the worker's hosted model selection intact. The local guest only ships fake Claude.
+    function guestMachine(m) {
+      if (!guest.simulated || m.kind !== "review") return m;
+      const { harness, provider, model, effort } = simulatedReviewModel;
+      return { ...m, harness, modelProvider: provider, model, effort };
+    }
     const machines = new Map();
     let nextMachine = 0;
     const github = [];
@@ -184,10 +191,10 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
           const [checkout] = m.config?.repositories ?? [];
           launches.push({ repo: checkout?.repo, branch: m.branch, setup: checkout?.scripts?.initialize,
             variables: m.config?.variables, model: m.model, effort: m.effort });
-          return guest.start(delivery ? { ...m, onCheckout: undefined } : m, null, m.deadline, null, async () => {});
+          return guest.start(guestMachine(delivery ? { ...m, onCheckout: undefined } : m), null, m.deadline, null, async () => {});
         },
         async chat(_, m, ...args) {
-          const result = await guest.chat(m, ...args);
+          const result = await guest.chat(guestMachine(m), ...args);
           if (m.kind === "review" && result.messages.at(-1)?.role === "assistant") {
             result.messages.at(-1).text = JSON.stringify({ findings: [{ path: "demo.js", line: 1, side: "RIGHT",
               severity: "high", confidence: "confirmed", category: "bug", body: "Example regression in the changed line." }] });
