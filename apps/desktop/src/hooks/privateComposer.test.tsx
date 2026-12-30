@@ -60,8 +60,12 @@ it("offers a Cloud start only once Cloud is picked and everything it needs is th
       consent: { model: "sub", github: "git", setup: 3, weight: 1, branch: "main", copy: null } } },
   });
   overview.sizes.push({ id: "default", weight: 2, cpu: 2, ram: 8, plan: "plus", available: true });
-  await act(() => task.change({ size: "default" }));
+  overview.workspaces[0].machineSize = "default";
+  await act(() => root.render(<Composer harness="codex" />));
   expect(start()).toMatchObject({ terms: { body: { size: "default", consent: { weight: 2 } } } });
+  await act(() => task.change({ size: "small" }));
+  expect(start()).toMatchObject({ terms: { body: { size: "small", consent: { weight: 1 } } } });
+  await act(() => task.change({ size: "default" }));
   overview.sizes[1].available = false;
   await act(() => root.render(<Composer harness="codex" />));
   expect(task.held).toMatch(/Choose another/);

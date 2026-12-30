@@ -38,6 +38,12 @@ export function sizeAllowed(w: Pick<Workspace, "plan">, size: Overview["sizes"][
   return size.available !== false && ranks.indexOf(w.plan ?? "") >= ranks.indexOf(size.plan ?? "plus");
 }
 
+/// The size new Cloud work starts on when nobody picked one: the project's, then the workspace's, then the smallest.
+/// `sizes` are the ones the workspace can start now, smallest first.
+export function defaultSize(sizes: Overview["sizes"], w: Pick<Workspace, "machineSize">, project?: { size?: string | null }) {
+  return sizes.find(s => s.id === project?.size) ?? sizes.find(s => s.id === w.machineSize) ?? sizes[0];
+}
+
 export function canLaunchOnSize(overview: Overview, size: Overview["sizes"][number] | undefined) {
   // The hosted API keeps general compute off and publishes leased private worker sizes separately.
   if (overview.hosted && overview.privateTasks && overview.macLogins) return size?.available === true;

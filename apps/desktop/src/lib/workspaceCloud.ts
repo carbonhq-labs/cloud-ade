@@ -100,6 +100,8 @@ export type Workspace = {
   logo?: string | null;
   /// Off means nothing in the workspace can be shared with named people only.
   privateWork?: boolean;
+  /// The size new Cloud work starts on, or null until the owner picks one. Absent on a service from before it.
+  machineSize?: string | null;
   invites: { email?: string; id: string; expires: number }[];
   period?: number; capacity?: { running: number; starts: number };
   expires: number | null; used: number; reserved: number; members: (Person & { role?: string; joined?: number; email: string; owner: boolean })[]; projects: Project[]; machines: Machine[];

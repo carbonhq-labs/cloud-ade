@@ -19,9 +19,10 @@ import Activity from "./activity/Activity";
 import IdentitySettings from "./IdentitySettings";
 import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
+import { defaultSize, sizeAllowed } from "@/lib/taskOptions";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
-  | "workspaceUsage" | "workspaceActivity" | "workspaceDocks";
+  | "workspaceUsage" | "workspaceActivity" | "workspaceDocks" | "workspaceCloud";
 type Props = { overview: Overview; w: Workspace };
 type Run = (action: () => Promise<void>) => void;
 const row = "flex flex-wrap items-center justify-between gap-3";
@@ -62,7 +63,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
   const role = w.owner ? "Owner" : w.admin ? "Admin" : shared ? "Shared tasks only" : "Member";
   const identity = section === "workspaceIdentity";
   return <fieldset disabled={busy} className="settings-stack min-w-0 text-ui wrap-anywhere">
-    {(!["workspace", "workspaceIdentity"].includes(section) || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
+    {(!["workspace", "workspaceIdentity", "workspaceCloud"].includes(section) || overview.workspaces.length > 1) && <div className="flex flex-wrap items-center gap-2 px-4">
       {overview.workspaces.length > 1 ?
         <SelectField label="Workspace" value={w.id} className="max-w-60" size="sm" onChange={selectWorkspace}
           options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} /> :
@@ -74,6 +75,7 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     </div>}
     {error && <p role="alert" className="px-4 text-destructive">{error}</p>}
     {section === "workspace" && <General w={w} overview={overview} run={run} />}
+    {section === "workspaceCloud" && w.plan && <CloudDefaults w={w} overview={overview} run={run} />}
     {identity && <IdentitySettings w={w} overview={overview}>
       {w.owner && hasHostedDelivery(overview) && <Grants w={w} run={run} />}
     </IdentitySettings>}
@@ -94,6 +96,32 @@ async function saveOrganization(overview: Overview, w: Workspace, data: object) 
   if (overview.hosted) await saveSetting(w.id, "organization", data);
   else await request("organization", { workspace: w.id, ...data });
   await loadOverview();
+}
+
+function CloudDefaults({ w, overview, run }: Props & { run: Run }) {
+  const writable = (!overview.hosted || hasPrivateWorkflows(overview)) && w.machineSize !== undefined;
+  const owner = w.owner && writable;
+  // Hosted Cloud offers no size at all while it is off, which says nothing about what the plan has.
+  const planned = overview.sizes.filter(s => sizeAllowed(w, { ...s, available: true }));
+  const offered = planned.filter(s => sizeAllowed(w, s));
+  const specs = (s: typeof planned[number]) => `${s.cpu} CPU / ${s.ram} GB`;
+  const saved = planned.find(s => s.id === w.machineSize) ?? planned[0];
+  const starting = defaultSize(offered, w);
+  const description = !writable ? "This Cloud service can’t save a default size yet."
+    : starting && starting !== saved ? `${specs(saved)} is unavailable right now, so new Cloud threads start on ${specs(starting)}.`
+    : owner ? "New Cloud threads and Atoms start on this size, unless you pick another."
+    : "New Cloud threads and Atoms start on this size. Only the owner can change it.";
+  return <section className="settings-section" data-setting="Machines">
+    <h2>Machines</h2>
+    <div className="settings-card settings-rows">
+      <SettingRow id="default-machine-size" asGroup label="Default machine size" description={description}>
+        <SelectField label="Default machine size" roundedMenu size="sm" className="w-45" value={saved?.id ?? null} disabled={!owner}
+          onChange={machineSize => run(() => saveOrganization(overview, w, { machineSize }))}
+          options={planned.map(s => ({ value: s.id, label: specs(s), ...(!!offered.length && !offered.includes(s) && s !== saved &&
+            { disabled: true, description: "Unavailable" }) }))} />
+      </SettingRow>
+    </div>
+  </section>;
 }
 
 function General({ w, overview, run }: Props & { run: Run }) {

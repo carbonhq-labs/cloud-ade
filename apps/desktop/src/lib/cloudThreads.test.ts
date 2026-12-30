@@ -82,6 +82,24 @@ it("moves a thread without sending a message, and asks for a push when Cloud lac
   await expect(lib.startCloudThread("s5", { terms, prompt: "Hi" })).rejects.toThrow("couldn’t start");
 });
 
+it("starts on the project's size, then the workspace's, then the smallest offered", () => {
+  const overview = account([]);
+  const [w] = overview.workspaces;
+  const [small] = overview.sizes;
+  overview.sizes.push({ ...small, id: "default", weight: 2 }, { ...small, id: "large", weight: 4 });
+  const size = () => {
+    const both = [lib.cloudTerms(overview, w, "app", undefined, "claude_code"), lib.atomTerms(overview, w, "claude_code")];
+    return both.map(terms => typeof terms === "string" ? terms : (terms.body as { size: string }).size);
+  };
+  expect(size()).toEqual(["small", "small"]);
+  w.machineSize = "default";
+  expect(size()).toEqual(["default", "default"]);
+  w.projects[0].size = "large";
+  expect(size()).toEqual(["large", "default"]);
+  for (const s of overview.sizes) s.available = s === small;
+  expect(size()).toEqual(["small", "small"]);
+});
+
 it("says plainly why a start cannot go ahead", async () => {
   const overview = account([]);
   const [w] = overview.workspaces;

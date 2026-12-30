@@ -1,4 +1,4 @@
-import { sizeAllowed } from "@/lib/taskOptions";
+import { defaultSize, sizeAllowed } from "@/lib/taskOptions";
 import { useEffect, useRef, useState } from "react";
 import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import { machineProviders as connections } from "./Connections";
@@ -274,7 +274,7 @@ function Editor({ w, overview, copy, create, cancel }: {
   const last = useRef<{ key: string; id: string } | null>(null);
   const self = runner === overview.user.id;
   const modern = supportsControls(overview);
-  const [size, setSize] = useState(overview.sizes.find(s => sizeAllowed(w, s))?.id ?? "");
+  const [size, setSize] = useState(defaultSize(overview.sizes.filter(s => sizeAllowed(w, s)), w)?.id ?? "");
   const agents = Object.entries(overview.agents).flatMap(([agent, providers]) =>
     providers.map(provider => ({ value: agent + "/" + provider, label: agentLabel(agent, provider) })));
   const [agent, setAgent] = useState(hosted ? "claude_code/anthropic" : agents.find(a => overview.connections.includes(a.value.split("/")[1] as Provider))?.value ?? agents[0]?.value);

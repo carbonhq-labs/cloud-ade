@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, LOCAL } from "@/lib/transport";
 import { groupFor, machinesOf, remoteOf, type MachineProject } from "@/lib/projectMachines";
 import { canPublish, cloudDialog, openCloudSettings, loadOverview, request } from "@/lib/workspaceCloud";
-import { cloudBranches, organize, publishTask, sharedLabels, sizeAllowed, useTranscriptSync, type TaskOptions } from "@/lib/taskOptions";
+import { cloudBranches, organize, publishTask, sharedLabels, defaultSize, sizeAllowed, useTranscriptSync, type TaskOptions } from "@/lib/taskOptions";
 import type { BranchList, GithubRepo, Project } from "@/types/events";
 import type { Draft } from "./useDrafts";
 import { cloudTerms, type CloudStart } from "@/lib/cloudThreads";
@@ -44,8 +44,8 @@ export function useComposerTask({ projects, path, branches, draft, update, local
   const pushed = !privateCloud && path && project?.repo ? cloudBranches(branches) : null;
   const mismatch = !!options.workspace && (options.workspace !== team?.id || options.user !== overview?.user.id);
   const available = options.cloud && team && overview ? overview.sizes.filter(s => sizeAllowed(team, s)) : [];
-  const preferred = privateTask ? available.find(s => s.id === project?.size)?.id : project?.size;
-  const size = options.size ?? preferred ?? available.find(s => s.id === "large")?.id ?? available[0]?.id;
+  const preferred = privateTask ? undefined : project?.size;
+  const size = options.size ?? preferred ?? (team && defaultSize(available, team, project)?.id);
   const review = useSetupReview(team, !privateCloud && !mismatch && options.cloud && team && overview?.projectSetup ? project : undefined, overview?.user.id, draft?.id);
   const launch = !privateCloud && !mismatch && options.cloud && team && project && overview?.projectSetup ? {
     ref: setup, setup: review, w: team, project: project.id, weight: available.find(s => s.id === size)?.weight,

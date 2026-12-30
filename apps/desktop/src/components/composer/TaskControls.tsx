@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuSub
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { panels, ProjectEnvironment, type Panel } from "@/components/cloud/ProjectEnvironment";
 import { readLocalStorage } from "@/hooks/useLocalStorage";
-import { organization, THREAD_FOLDERS_KEY, sizeAllowed, type TaskOptions } from "@/lib/taskOptions";
+import { organization, THREAD_FOLDERS_KEY, defaultSize, sizeAllowed, type TaskOptions } from "@/lib/taskOptions";
 import type { Overview, Project, Workspace } from "@/lib/workspaceCloud";
 import type { BranchList } from "@/types/events";
 import "./workspace.css";
@@ -71,7 +71,7 @@ export default function TaskControls({ options, change, overview, w, project, ba
   const [panel, setPanel] = useState<Panel>();
   const { cloud, users = [], audience = "private" } = options;
   const sizes = overview?.sizes ?? [];
-  const standard = w && (sizes.find(s => s.id === project?.size && sizeAllowed(w, s)) ?? sizes.find(s => s.id === "large" && sizeAllowed(w, s)) ?? sizes.find(s => sizeAllowed(w, s)));
+  const standard = w && defaultSize(sizes.filter(s => sizeAllowed(w, s)), w, project);
   const size = sizes.find(s => s.id === options.size) ?? standard;
   const specs = (s?: typeof sizes[number]) => s ? s.cpu + " CPU / " + s.ram + " GB" : "Unavailable";
   const selected = base ?? branches?.defaultBase ?? branches?.current ?? "HEAD";

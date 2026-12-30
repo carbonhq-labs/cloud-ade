@@ -51,6 +51,7 @@ export const SETTINGS_TABS = [
   { id: "workspaceIdentity", label: "Identity & access", Icon: ShieldCheck, group: "Organization", rows: ["Domains", "Single sign-on", "Require two-step verification"] },
   { id: "workspaceIssues", label: "Issue states", Icon: ListChecks, group: "Organization", rows: ["Issue prefix", "Issue states", "Labels"] },
   { id: "workspaceDocks", label: "Docks", Icon: Container, group: "Organization", rows: ["Docks"] },
+  { id: "workspaceCloud", label: "Cloud", Icon: Cloud, group: "Organization", rows: ["Default machine size"] },
   { id: "workspaceMembers", label: "Members", Icon: Users, group: "Organization", rows: ["Invitations"] },
   { id: "workspaceBilling", label: "Billing", Icon: CreditCard, group: "Organization", rows: ["Plan"] },
   { id: "workspaceUsage", label: "Usage", Icon: ChartColumn, group: "Organization", rows: ["Usage breakdown", "Spend and tokens", "Your subscriptions", "Threads"] },
@@ -71,7 +72,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
 // Pages that only mean something inside a paid workspace, so a free user never sees them.
 const PAID_ONLY = new Set<string>(["referrals", "security", "reviewRepositories", "reviewAgent", "workspace", "workspaceIdentity",
-  "workspaceIssues", "workspaceDocks", "workspaceMembers", "workspaceActivity", "workspaceAudit"]);
+  "workspaceIssues", "workspaceDocks", "workspaceCloud", "workspaceMembers", "workspaceActivity", "workspaceAudit"]);
 const FREE_CARBON = ["workspaceUsage", "workspaceBilling"];
 
 function useSettingsCatalog() {
@@ -93,6 +94,7 @@ function useSettingsCatalog() {
         case "workspaceIdentity": return !w || !split;
         case "workspaceIssues": return split ? !w?.workflow : !w?.plan;
         case "workspaceAudit": return !w?.plan || !(w.owner || w.admin);
+        case "workspaceCloud": return !w?.plan || !split;
         case "workspaceUsage": return false;
         case "workspaceBilling": return !overview;
         case "security": return !overview;

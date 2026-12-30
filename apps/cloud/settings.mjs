@@ -6,11 +6,19 @@ export const instructionSchema = `
     workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, text TEXT NOT NULL, updated INTEGER NOT NULL
   );`;
 
-/// One row per workspace that changed its logo or turned private work off; no row reads as no logo, private work on.
+/// One row per workspace that changed its logo, private work or default machine size; no row reads as none, on and none.
 export const profileSchema = `
   CREATE TABLE IF NOT EXISTS workspace_profile(
-    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, logo TEXT, private_work INTEGER NOT NULL
+    workspace TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE, logo TEXT, private_work INTEGER NOT NULL, machine_size TEXT
   );`;
+
+/// Adds the default machine size to a table made before it existed.
+export async function installProfile({ exec, postgres, db }) {
+  if (postgres) await exec("ALTER TABLE workspace_profile ADD COLUMN IF NOT EXISTS machine_size TEXT");
+  else if (!db.prepare("PRAGMA table_info(workspace_profile)").all().some(c => c.name === "machine_size")) {
+    db.exec("ALTER TABLE workspace_profile ADD COLUMN machine_size TEXT");
+  }
+}
 
 export const gitDefaultsSchema = `
   CREATE TABLE IF NOT EXISTS git_defaults(
@@ -126,31 +134,35 @@ export async function setWorkflow(store, w, data) {
   });
 }
 
-/// The workspace's logo and whether private work is allowed, as the overview and the sharing checks read them.
+/// The workspace's logo, whether private work is allowed and its default machine size, as the overview and the sharing checks read them.
 export async function profile(store, workspace) {
-  const row = await store.one("SELECT logo,private_work FROM workspace_profile WHERE workspace=?", workspace);
-  return { logo: row?.logo ?? null, privateWork: row ? !!row.private_work : true };
+  const row = await store.one("SELECT logo,private_work,machine_size FROM workspace_profile WHERE workspace=?", workspace);
+  return { logo: row?.logo ?? null, privateWork: row ? !!row.private_work : true, machineSize: row?.machine_size ?? null };
 }
 
 // The app rasterizes every upload to a small PNG, JPEG or WebP first, so SVG and its scripts never reach a viewer.
 const logoPattern = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 export const logoLimit = 48 * 1024;
 
-/// Owner-only workspace settings: name, logo, issue prefix, private work and the workspace's sharing default.
+/// Owner-only workspace settings: name, logo, issue prefix, private work, default machine size and the workspace's sharing default.
 /// `mySharing` is every member's own. Each field is optional, so one row of the page saves without the others.
 export async function setOrganization(store, w, uid, data) {
-  requireThat(w.owner === uid || ["name", "logo", "prefix", "privateWork", "sharing"].every(key => data[key] === undefined),
+  requireThat(w.owner === uid || ["name", "logo", "prefix", "privateWork", "machineSize", "sharing"].every(key => data[key] === undefined),
     "Only the owner can change organization settings.", 403);
   if (data.name !== undefined) await store.run("UPDATE workspaces SET name=? WHERE id=?", field(data.name, "workspace name"), w.id);
-  if (data.logo !== undefined || data.privateWork !== undefined) {
+  if (["logo", "privateWork", "machineSize"].some(key => data[key] !== undefined)) {
     const old = await profile(store, w.id);
     const logo = data.logo === undefined ? old.logo : data.logo;
     requireThat(logo === null || (typeof logo === "string" && logo.length <= logoLimit && logoPattern.test(logo)),
       "Use a PNG, JPEG or WebP image under 48 KB.");
     requireThat(data.privateWork === undefined || typeof data.privateWork === "boolean", "Choose whether private work is allowed.");
     const privateWork = data.privateWork ?? old.privateWork;
-    const { changes } = await store.run("UPDATE workspace_profile SET logo=?,private_work=? WHERE workspace=?", logo, Number(privateWork), w.id);
-    if (!Number(changes)) await store.run("INSERT INTO workspace_profile VALUES(?,?,?)", w.id, logo, Number(privateWork));
+    const size = data.machineSize === undefined ? old.machineSize : data.machineSize;
+    requireThat(data.machineSize == null || sizes.some(s => s.id === size && canRun(w.plan, s)), "Choose a machine size your plan includes.");
+    const { changes } = await store.run("UPDATE workspace_profile SET logo=?,private_work=?,machine_size=? WHERE workspace=?",
+      logo, Number(privateWork), size, w.id);
+    if (!Number(changes)) await store.run("INSERT INTO workspace_profile(workspace,logo,private_work,machine_size) VALUES(?,?,?,?)",
+      w.id, logo, Number(privateWork), size);
   }
   if (data.prefix !== undefined) {
     // Not through setWorkflow: the prefix moves no issue between states, and hosted Cloud has no shared_items to check.

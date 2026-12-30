@@ -22,7 +22,7 @@ import { automations } from "./automations.mjs";
 import { teamAccess, teamSchema } from "./splitTeam.mjs";
 import { checkPreviewDomain, previewGrantSchema } from "./splitPreviews.mjs";
 import { installActivity } from "./taskActivity.mjs";
-import { gitDefaultsSchema, instructionSchema, profileSchema, subjectSchema } from "./settings.mjs";
+import { gitDefaultsSchema, installProfile, instructionSchema, profileSchema, subjectSchema } from "./settings.mjs";
 import { domainSchema } from "./domains.mjs";
 import { ruleSchema } from "./reviewRules.mjs";
 import { guideSchema } from "./reviewGuides.mjs";
@@ -213,7 +213,10 @@ export async function deployment(config) {
     const addApiSettings = store.initializeSchema && config.workflows && installed === version &&
       !(await store.one(`SELECT has_table_privilege(?, to_regclass('public.workspace_profile'), 'INSERT') AS ready`,
         login(config.deployment, "api"))).ready;
-    if (store.initializeSchema && (installed !== version || updateHosted || addSettings || addReviewAccounts || addApiSettings)) {
+    const addMachineSize = store.initializeSchema && store.postgres && installed === version &&
+      !(await store.one(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='workspace_profile' AND column_name='machine_size') AS ready`)).ready;
+    if (store.initializeSchema && (installed !== version || updateHosted || addSettings || addReviewAccounts || addApiSettings || addMachineSize)) {
       requireThat((await store.one("SELECT expires FROM split_runtime WHERE id=1")).expires === 0, "Stop the worker before migration.", 409);
       if (!installed) {
         await migrateCore(store, signInConfig(store, config));
@@ -222,6 +225,7 @@ export async function deployment(config) {
       await installActivity(store);
       await store.exec([boardSchema(store.postgres), splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema, domainSchema, appearanceSchema,
         ruleSchema, guideSchema].join("\n"));
+      await installProfile(store);
       if (isolated) {
         await store.exec(checkoutSchema);
         await store.exec(chatSchema);

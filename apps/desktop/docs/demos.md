@@ -7,6 +7,8 @@ One paragraph per kept demo page. The rules for writing one live in the repo's
 
 [machine-size.html](../demo/machine-size.html) opens the composer’s real **Task options** menu on a Cloud thread. The switches change which sizes the service offers and the workspace’s plan. No machine starts.
 
+[cloud-defaults.html](../demo/cloud-defaults.html) mounts Settings → Organization → Cloud, where the owner picks the default machine size. Start it like organization-general.html, whose fake Cloud it shares. `?member` opens it as a member, and `?offered=small` lists the sizes Cloud offers right now, so an empty `?offered=` is Cloud turned off.
+
 [atom-machines.html](../demo/atom-machines.html) runs the real Atom list, New Atom dialog and machine menu against fake machines, so an Atom can be made, moved, put to sleep, woken and deleted. **Moves work** switches to moves that fail. Serve it with `VITE_CARBON_CLOUD_URL=http://127.0.0.1:4719` to see Cloud, whose account the page fakes too. Open menus are hidden from `carbon browser snapshot`; drive them with the keyboard.
 
 [agent-handoff.html](../demo/agent-handoff.html) mounts the recovery and expired-login notices with the real agent handoff dialog. Choose an agent and model, then select **Switch and continue**. The demo simulates both handoffs. Choosing pi shows the permission confirmation. To exercise the server with a simulated pi process, build `carbon-serve` and run `python3 scripts/test-recovery.py --handoff`.

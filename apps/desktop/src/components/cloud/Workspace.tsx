@@ -13,7 +13,7 @@ import { ChatControls, RecoveredPrompts, usePresence, type Control } from "./Cha
 import { CloudCrew } from "./CloudCrew";
 import { CloudArtifacts } from "./CloudArtifacts";
 import { CloudActivity } from "./CloudActivity";
-import { organization, organize, sizeAllowed } from "@/lib/taskOptions";
+import { organization, organize, defaultSize, sizeAllowed } from "@/lib/taskOptions";
 import { ProjectEnvironment, type Panel } from "./ProjectEnvironment";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, Atom, Cloud, Plus, Users } from "lucide-react";
@@ -181,7 +181,8 @@ function Create({ w, overview, launch, kind, close, submit }: Pick<Props, "w" | 
   kind: string; close: () => void; submit: (data: object) => void;
 }) {
   const [project, setProject] = useState(() => uniqueProject(w.projects, launch.repo)?.id ?? "");
-  const [size, setSize] = useState(w.projects.find(p => p.id === project)?.size ?? overview.sizes.find(s => sizeAllowed(w, s))?.id ?? "");
+  const sizeFor = (id: string) => defaultSize(overview.sizes.filter(s => sizeAllowed(w, s)), w, w.projects.find(p => p.id === id))?.id ?? "";
+  const [size, setSize] = useState(() => sizeFor(project));
   const atom = kind === "atom";
   const [audience, setAudience] = useState(() => !atom && canPublish(overview) ? "private" : initialSharing(w));
   const selectedProject = w.projects.find(p => p.id === project && !p.archived);
@@ -207,7 +208,7 @@ function Create({ w, overview, launch, kind, close, submit }: Pick<Props, "w" | 
     <Input name="name" autoFocus required maxLength={atom ? 80 : 16000} defaultValue={atom ? launch.name : ""}
       aria-label={atom ? "Atom name" : "Task"} placeholder={atom ? "Name your Atom" : "What should the agent do?"} />
     <div className="grid gap-2 sm:grid-cols-2">
-      <SelectField label="Project" value={project} onChange={id => { setProject(id); setSize(w.projects.find(p => p.id === id)?.size ?? overview.sizes.find(s => sizeAllowed(w, s))?.id ?? ""); }}
+      <SelectField label="Project" value={project} onChange={id => { setProject(id); setSize(sizeFor(id)); }}
         options={[{ value: "", label: "No project" }, ...w.projects.filter(p => !p.archived).map(p => ({ value: p.id, label: p.name || p.repo }))]} />
       <SelectField label="Machine size" value={size} onChange={setSize}
         options={overview.sizes.filter(s => sizeAllowed(w, s)).map(s => ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}× minutes` }))} />
