@@ -1109,6 +1109,8 @@ pub fn run() {
             // last one on disk forever, since nothing else sweeps them and a
             // reader who gives up after one failure writes no more.
             tauri::async_runtime::spawn(transcription::recordings::prune());
+            #[cfg(target_os = "macos")]
+            std::thread::spawn(cloud::hosted::sweep_logins);
             transcription::serve_host(app.handle());
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             transcription::stop_on_sleep(app.handle());
@@ -1209,9 +1211,13 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             cloud::hosted::start_hosted_codex_login,
             #[cfg(target_os = "macos")]
-            cloud::hosted::poll_hosted_codex_login,
+            cloud::hosted::start_hosted_agent_login,
             #[cfg(target_os = "macos")]
-            cloud::hosted::cancel_hosted_codex_login,
+            cloud::hosted::answer_hosted_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::poll_hosted_login,
+            #[cfg(target_os = "macos")]
+            cloud::hosted::cancel_hosted_login,
             #[cfg(target_os = "macos")]
             cloud::hosted::save_hosted_login,
             #[cfg(target_os = "macos")]
@@ -1381,6 +1387,8 @@ pub fn run() {
             // kill still gets past this — see `Known issues`.
             if matches!(event, tauri::RunEvent::Exit) {
                 transcription::audio::restore_other_audio();
+                #[cfg(target_os = "macos")]
+                cloud::hosted::stop_logins();
                 #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux", windows)))]
                 cef::save_now();
                 // Tao ends the process with `process::exit`, which runs the C

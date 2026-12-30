@@ -1,5 +1,6 @@
 import { Bot } from "lucide-react";
 
+import ProviderLogo from "@/components/ProviderLogo";
 import { acpLabel, findAcpAgent, useAcpAgents } from "@/lib/acpAgents";
 import { LOCAL, type ServerId } from "@/lib/transport";
 import { cn } from "@/lib/utils";
@@ -99,11 +100,10 @@ function PiIcon({ className }: { className?: string }) {
   );
 }
 
-/// Claude's own rust. The one saturated colour allowed on these marks, and it
-/// is a brand constant rather than a theme token — no palette should be able to
-/// move it, and no other surface should be able to reach for it. OpenAI's mark
-/// has no counterpart: it is monochrome by design, so `brand` leaves it on
-/// `currentColor` and the row still reads as one set.
+/// Claude's own rust. It is a brand constant rather than a theme token — no
+/// palette should be able to move it, and no other surface should be able to
+/// reach for it. A mark that is monochrome by design, like OpenAI's, stays on
+/// `currentColor` under `brand` too.
 const CLAUDE_RUST = "text-[#d97757]";
 
 /// The mark for a harness, so a caller with a `Harness` in hand never has to
@@ -128,10 +128,8 @@ export default function AgentIcon({
   switch (harness) {
     case "codex":
       return <OpenAiIcon className={className} />;
-    // Monochrome by design, like OpenAI's, so `brand` leaves it on
-    // `currentColor` and the row still reads as one set.
     case "vibe":
-      return (
+      return brand ? <ProviderLogo id="mistral" className={className} /> : (
         <svg className={className} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <path d="M0 2h4v4h4v4h4V6h4V2h4v16h-4v-8h-4v4H8v-4H4v8H0z" />
         </svg>
@@ -146,19 +144,23 @@ export default function AgentIcon({
       // second copy is a second thing to redraw when the logo moves.
       return <GrokIcon className={className} />;
     default:
-      if (harness.startsWith("acp:")) return <AcpIcon harness={harness} server={server} className={className} />;
+      if (harness.startsWith("acp:")) return <AcpIcon harness={harness} server={server} brand={brand} className={className} />;
       return <ClaudeIcon className={cn(brand && CLAUDE_RUST, className)} />;
   }
 }
+
+/// ACP agents with a mark in colour, which `brand` draws over the registry's.
+const ACP_LOGOS: Record<string, string> = { "acp:antigravity-acp": "antigravity", "acp:devin": "devin", "acp:kimi": "kimi" };
 
 /// An ACP agent's registry icon. The registry's are monochrome SVGs, which an
 /// `<img>` paints black, so dark mode inverts them. A CSS mask would take
 /// `currentColor` like the marks above, but the CDN sends no CORS header and a
 /// cross-origin mask draws nothing. No icon draws a bot.
-function AcpIcon({ harness, server, className }: { harness: Harness; server: ServerId; className?: string }) {
+function AcpIcon({ harness, server, brand, className }: { harness: Harness; server: ServerId; brand: boolean; className?: string }) {
   useAcpAgents(server);
   const agent = findAcpAgent(harness, server);
   const label = acpLabel(harness, server);
+  if (brand && !agent?.custom && ACP_LOGOS[harness]) return <ProviderLogo id={ACP_LOGOS[harness]} className={className} />;
   if (!agent?.icon) return <Bot role="img" aria-label={label} className={cn("size-4 shrink-0", className)} />;
   return <img src={agent.icon} alt={label} className={cn("size-4 shrink-0 dark:invert", className)} />;
 }

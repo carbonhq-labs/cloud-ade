@@ -469,7 +469,7 @@ async fn probe(harness: Harness, cwd: &str) -> anyhow::Result<Vec<Account>> {
                 provider: matches!(harness, Harness::Pi | Harness::Fx).then(|| provider.to_string()),
                 label: label.to_string(),
                 state: AccountState::LoggedIn,
-                detail: Some("Managed in Your connections".into()),
+                detail: Some("Managed by Carbon".into()),
                 auth_type: Some(if id == "claude_subscription" {
                     "Subscription".into()
                 } else {
@@ -888,6 +888,29 @@ fn pi_auth() -> Map<String, Value> {
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|raw| serde_json::from_str::<Map<String, Value>>(&raw).ok())
         .unwrap_or_default()
+}
+
+/// The API keys in pi's store that Cloud can use. Subscription sign-ins stay out, and so does a key pi
+/// reads from a variable or a command, which would mean nothing on another machine.
+#[cfg(target_os = "macos")]
+pub(crate) fn pi_cloud_keys() -> Map<String, Value> {
+    cloud_keys(pi_auth())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn cloud_keys(auth: Map<String, Value>) -> Map<String, Value> {
+    auth.into_iter()
+        .filter_map(|(provider, entry)| {
+            let key = entry["key"].as_str().filter(|_| entry["type"] == "api_key")?;
+            let known = match provider.as_str() {
+                "anthropic" => key.starts_with("sk-ant-api"),
+                "openai" => key.starts_with("sk-") && !key.starts_with("sk-ant-"),
+                "xai" => key.starts_with("xai-"),
+                _ => false,
+            };
+            (known && key.bytes().all(|c| c.is_ascii_graphic())).then(|| (provider, Value::from(key)))
+        })
+        .collect()
 }
 
 /// pi's credential file for a caller about to rewrite it.
@@ -1344,6 +1367,21 @@ pub fn login_command(harness: Harness, provider: Option<String>, auth: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A subscription in pi's store must never leave the Mac with the keys.
+    #[test]
+    fn only_plain_api_keys_from_pi_go_to_cloud() {
+        let auth = serde_json::json!({
+            "anthropic": {"type":"oauth","access":"sk-ant-oat-x","refresh":"r"},
+            "openai": {"type":"api_key","key":"sk-test"},
+            "xai": {"type":"api_key","key":"$XAI_API_KEY"},
+            "openrouter": {"type":"api_key","key":"sk-or-test"},
+        });
+        let Value::Object(auth) = auth else { unreachable!() };
+        assert_eq!(Value::Object(cloud_keys(auth)), serde_json::json!({"openai":"sk-test"}));
+        let oat = serde_json::json!({"anthropic":{"type":"api_key","key":"sk-ant-oat-x"}});
+        assert!(cloud_keys(oat.as_object().unwrap().clone()).is_empty());
+    }
 
     /// The two spellings of an fx provider are both real and neither derives
     /// from the other: the short one is what `fx login` takes, the long one is

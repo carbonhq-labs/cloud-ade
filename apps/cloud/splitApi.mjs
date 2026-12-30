@@ -70,7 +70,7 @@ export async function hostedApi(config) {
   const members = hosted && config.organizationId && !loginOnly && config.mail && hostedMembers(app, config.mail, invites);
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
   const catalog = { activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
-    ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true } : {},
+    ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true, agentLogins: config.agentLogins ?? [] } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
   async function availableSizes() {

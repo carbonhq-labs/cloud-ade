@@ -142,3 +142,5 @@ Open Search in the [thread demo](../demo/new-task-home.html) with the magnifying
 [brain-artifacts.html](../demo/brain-artifacts.html) is Spaces with audio, documents, and text and code added, filtered by kind and maker. Files the Brain reads are tagged, and a file's menu leaves it out or saves it. **What the Brain reads** picks the kinds; remove the Spaces source to see it added from nothing.
 
 [brain-marketplace.html](../demo/brain-marketplace.html) lists ready-made Atoms and teams. **Describe one** and **From past chats** end in a proposal to approve. It opens from **New Atom** in Home's sidebar. Added Atoms join that list and the org chart until reload.
+
+[your-connections.html](../demo/your-connections.html) is Settings → Models' **Your connections** over Local agents, with the panel behind **+**. `?empty` connects nothing, `?local` is a reader without a workspace, `?off` is an organization that turned personal keys off. The Cloud half of each account runs on canned answers: a browser sign-in approves itself after a few seconds, and Devin has nothing to copy.

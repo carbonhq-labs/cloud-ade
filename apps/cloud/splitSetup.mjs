@@ -1,7 +1,7 @@
 import { skillLibrary } from "./skillLibrary.mjs";
 import { transfer } from "./threadTransfer.mjs";
 import { modelSettings } from "./modelSettings.mjs";
-import { codexFile } from "./hostedLogins.mjs";
+import { codexFile, optionalLogins, readLogin } from "./hostedLogins.mjs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { connections } from "./connections.mjs";
@@ -76,11 +76,14 @@ export async function setupService(config, send = fetch) {
   async function connect(grant, digest, data) {
     const { member, workspace } = grant;
     const { connection, previous, value } = data;
-    requireThat(connection !== "claude_subscription" || config.claudeSubscriptions === true,
+    // A sign-in switched off here can still be taken off by its owner.
+    requireThat(value === null || connection !== "claude_subscription" || config.claudeSubscriptions === true,
       "Claude subscription setup is unavailable.", 403);
+    requireThat(value === null || !optionalLogins.includes(connection) || config.agentLogins?.includes(connection),
+      "This sign-in is unavailable on Carbon Cloud.", 403);
     requireThat(data.owner === member && data.workspace === workspace, "Check the Cloud account.", 403);
     requireThat(Object.keys(data).every(key => ["connection","owner","workspace","previous","value"].includes(key)) &&
-      ["github","chatgpt","claude_subscription"].includes(connection) &&
+      ["github","chatgpt","claude_subscription",...optionalLogins].includes(connection) &&
       (previous === null || (typeof previous === "string" && /^[a-f0-9]{24}$/.test(previous))) &&
       (value !== null || previous), "Check the connection.");
     let file;
@@ -89,6 +92,13 @@ export async function setupService(config, send = fetch) {
         requireThat(typeof value === "string" && /^[!-~]{16,512}$/.test(value) && !value.startsWith("sk-"), "Check GitHub sign-in.");
         await verifyProvider("github", value, send);
         file = value;
+      } else if (optionalLogins.includes(connection)) {
+        file = readLogin(connection, value);
+        requireThat(file, "Check this sign-in.");
+        if (connection === "pi_keys") {
+          for (const [provider, key] of Object.entries(JSON.parse(file))) await verifyProvider(provider, key, send)
+            .catch(error => { throw new Refusal(400, `${{ anthropic: "Anthropic", openai: "OpenAI", xai: "xAI" }[provider]} key saved in pi: ${error.message}`); });
+        }
       } else file = connection === "chatgpt" ? codexFile(value) : value;
     }
     return commit(grant, digest, async () => {

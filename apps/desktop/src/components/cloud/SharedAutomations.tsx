@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
-import { isCloudConversation, usesSubscription, request, type ModelProvider, useCloudAccount, type Overview, type Project, type Provider, type Workspace } from "@/lib/workspaceCloud";
+import { isCloudConversation, usesOwnLogin, request, type ModelProvider, useCloudAccount, type Overview, type Project, type Provider, type Workspace } from "@/lib/workspaceCloud";
 
 type Copy = { name: string; prompt: string; initialTrigger?: Trigger };
 type Target = { atom: string | null; size: string; harness: string; provider: ModelProvider };
@@ -278,7 +278,7 @@ function Editor({ w, overview, copy, create, cancel }: {
   const agents = Object.entries(overview.agents).flatMap(([agent, providers]) =>
     providers.map(provider => ({ value: agent + "/" + provider, label: agentLabel(agent, provider) })));
   const [agent, setAgent] = useState(hosted ? "claude_code/anthropic" : agents.find(a => overview.connections.includes(a.value.split("/")[1] as Provider))?.value ?? agents[0]?.value);
-  const atoms = w.machines.filter(m => m.kind === "atom" && m.creator === runner && !usesSubscription(m) && (!hosted || isCloudConversation(m, overview)));
+  const atoms = w.machines.filter(m => m.kind === "atom" && m.creator === runner && !usesOwnLogin(m) && (!hosted || isCloudConversation(m, overview)));
   const machine = atoms.find(m => m.id === atom);
   const [harness, provider] = agent.split("/");
   const target = { atom: atom || null, size: machine?.size ?? size, harness: machine?.harness ?? harness,

@@ -38,6 +38,8 @@ import { lockedMidTurn } from "@/lib/liveControls";
 import { EFFORT_LABELS, FX_PROVIDERS, isUnsetModel } from "@/lib/model";
 import { useEnabledAgents } from "@/hooks/useEnabledAgents";
 import { isAcp, acpLabel } from "@/lib/acpAgents";
+import { cloudAgentName, cloudAgents } from "@/lib/cloudAccounts";
+import type { Overview } from "@/lib/workspaceCloud";
 import type { Effort, Harness, Model, ModelId } from "@/types/events";
 
 
@@ -194,7 +196,7 @@ export default function ModelSelector({
   fastNote,
   isNewSession,
   allowHandoff = false,
-  privateTask = false,
+  cloud,
   switchingTo,
   busy,
   onChange,
@@ -219,7 +221,8 @@ export default function ModelSelector({
   /// the row. Never reconciled into `fast` above — see `fastNotice`.
   fastNote: string | null;
   allowHandoff?: boolean;
-  privateTask?: boolean;
+  /// The Cloud account a private Cloud thread starts on, whose agents need no install here.
+  cloud?: Overview;
   switchingTo?: Harness;
   isNewSession: boolean;
   /// Whether this session's turn is in flight. The provider switch waits on it,
@@ -322,7 +325,7 @@ export default function ModelSelector({
   const selected = models.find((m) => m.id === modelId) ?? null;
   const enabledAgents = useEnabledAgents(server);
   const showAgents = isNewSession || allowHandoff;
-  const agents = enabledAgents.filter(id => !privateTask || id === "codex" || id === "claude_code").map((id) => ({ id, label: AGENT_LABELS[id] ?? acpLabel(id, server) }));
+  const agents = (cloud ? cloudAgents(cloud, enabledAgents) : enabledAgents).map((id) => ({ id, label: AGENT_LABELS[id] ?? (cloud && cloudAgentName(id)) ?? acpLabel(id, server) }));
   const activeAgent = agents.findIndex((a) => a.id === (switchingTo ?? harness));
   // fx lists one provider at a time, so every row shares its provider — the
   // active one, which is what the segmented control marks. A pending switch
@@ -514,7 +517,7 @@ export default function ModelSelector({
                   competes with the yellow the sidebar spends on sessions
                   wanting the reader. A glyph was the other try; among two words
                   it read as a badge stuck on the label. */}
-              {!privateTask && fast && offersFast(harness, selected) && (
+              {!cloud && fast && offersFast(harness, selected) && (
                 <span className="text-muted-foreground/60">Fast</span>
               )}
             </Button>
@@ -583,7 +586,7 @@ export default function ModelSelector({
                     at one state forever. Opacity is the one dial both marks
                     answer to. */}
                 {agents.map((agent) => {
-                  const missing = availability?.some(
+                  const missing = !cloud && availability?.some(
                     (a) => a.harness === agent.id && !a.available,
                   );
                   return (
@@ -687,7 +690,7 @@ export default function ModelSelector({
             Drawn only
             where the harness *and* the model have one, so it is never a control
             that acks and changes nothing. */}
-        {!privateTask && !switchingTo && offersFast(harness, selected) && (
+        {!cloud && !switchingTo && offersFast(harness, selected) && (
           <>
             <DropdownMenuItem
               className="cursor-pointer text-ui"
@@ -726,7 +729,7 @@ export default function ModelSelector({
         )}
         {/* Where the switch went, so a reader used to it on Opus 4.8 is not
             left guessing. Plain text for `fastNote`'s reason: nothing to pick. */}
-        {!privateTask && fastRetired(harness, selected) && (
+        {!cloud && fastRetired(harness, selected) && (
           <p className="px-2 py-1.5 text-ui text-muted-foreground">
             Fast mode is retired on {selected?.label}. Opus 5.5 has it.
           </p>

@@ -198,6 +198,7 @@ export async function deployment(config) {
         EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='members' AND cmd='DELETE') AND
         to_regclass('public.hosted_machine_logins') IS NOT NULL AND
         to_regclass('public.hosted_login_requests') IS NOT NULL AND
+        to_regclass('public.agent_tokens') IS NOT NULL AND
         to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
     // Settings tables can arrive within a version. Existing deployments also need their grants.
     const settingsTables = ["boards", "board_channels", "board_posts", "board_reads", "board_reactions",

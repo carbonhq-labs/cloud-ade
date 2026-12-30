@@ -11,12 +11,28 @@ const binaries = {
   fx: ["fx", "fx.sh/setup.sh"],
   vibe: ["vibe-acp", "mistral.ai/vibe/install.sh"],
   grok: ["grok", "x.ai/cli/install.sh"],
+  "acp:antigravity-acp": ["agy", "antigravity.google/cli/install.sh"],
+  "acp:devin": ["devin", "cli.devin.ai/install.sh"],
 };
 
+export const piProviders = ["anthropic", "openai", "xai"];
 const base = "http://127.0.0.1:7412";
 const path = 'export PATH="$HOME/.local/bin:$HOME/.grok/bin:$HOME/.pi/agent/bin:$HOME/.bun/bin:$PATH"';
 
-export function runtime({ harness = "claude_code", modelProvider = "anthropic", model }, token) {
+const script = (name, ...lines) => `mkdir -p "$HOME/.local/bin"
+    printf '%s\\n' '#!/bin/sh' ${lines.map(line => `'${line}'`).join(" ")} > "$HOME/.local/bin/${name}"
+    chmod 755 "$HOME/.local/bin/${name}"`;
+
+// Grok runs this for its first token and again before each one ends.
+const grokLogin = script("carbon-grok-login",
+  'echo "Authorization: Bearer $(cat "$HOME/.carbon-gateway")" |',
+  `  curl -qfsS --max-time 20 -H @- ${base}/agent-login`);
+// The ACP registry has named this program both ways, and a new machine may still hold the older list.
+const antigravity = ["antigravity", "agy_acp_server.par"].map(name =>
+  script(name, 'exec "$HOME/.local/bin/agy" acp --process-per-session')).join("\n    ");
+
+/** `keys` names the providers a pi connection holds keys for. */
+export function runtime({ harness = "claude_code", modelProvider = "anthropic", model, keys }, token) {
   const routed = routeProvider(modelProvider);
   if (routed) {
     requireThat(agentFor[routed] === harness && typeof model === "string" && /^[a-zA-Z0-9._:/@+-]{1,256}$/.test(model), "Unsupported model.");
@@ -30,11 +46,14 @@ export function runtime({ harness = "claude_code", modelProvider = "anthropic", 
   const install = `${path}
     if ! command -v ${bin} >/dev/null; then
       curl -fsSL https://${url} -o /tmp/install-agent.sh
-      bash /tmp/install-agent.sh </dev/null >/dev/null 2>&1
+      # Some installers end in a setup step that wants a person, so the check below decides.
+      bash /tmp/install-agent.sh </dev/null >/dev/null 2>&1 || true
     fi
-    command -v ${bin} >/dev/null`;
+    command -v ${bin} >/dev/null
+    ${{ grok_subscription: harness === "grok" ? grokLogin : "", antigravity }[modelProvider] ?? ""}`;
   let env;
   let config;
+  let before = "";
   switch (harness) {
     case "claude_code":
       if (subscription) {
@@ -57,7 +76,20 @@ env_key = "OPENAI_API_KEY"
 wire_api = "responses"
 supports_websockets = false`];
       break;
+    case "acp:antigravity-acp":
+      // A machine has no keychain, so the CLI has to read its sign-in from the file.
+      env = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_ACP_FORCE_FILE_STORAGE=1";
+      break;
+    case "acp:devin":
+      env = "";
+      break;
     case "grok":
+      if (subscription) {
+        env = 'GROK_AUTH_PROVIDER_COMMAND="$HOME/.local/bin/carbon-grok-login"';
+        // Grok renews a token by itself but never asks for the first one inside a session.
+        before = "grok login </dev/null >/dev/null 2>&1 || true";
+        break;
+      }
       env = `GROK_XAI_API_BASE_URL=${base}/v1 XAI_API_KEY=${token}`;
       break;
     case "vibe":
@@ -75,11 +107,18 @@ provider = "carbon"
 alias = "carbon"`];
       break;
     case "pi": {
+      if (subscription) {
+        env = `CARBON_PI_KEY=${token}`;
+        const held = modelProvider === "grok_subscription" ? ["xai"] : keys ?? piProviders;
+        config = [".pi/agent", "models.json", JSON.stringify({ providers: Object.fromEntries(held.map(name =>
+          [name, { baseUrl: `${base}/${name}${name === "anthropic" ? "" : "/v1"}`, apiKey: "$CARBON_PI_KEY" }])) })];
+        break;
+      }
       const anthropic = modelProvider === "anthropic";
       const key = anthropic ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
       env = `${key}=${token}`;
       config = [".pi/agent", "models.json", JSON.stringify({ providers: {
-        [modelProvider]: { baseUrl: anthropic ? base : base + "/v1", apiKey: key },
+        [modelProvider]: { baseUrl: anthropic ? base : base + "/v1", apiKey: "$" + key },
       } })];
       break;
     }
@@ -99,6 +138,7 @@ alias = "carbon"`];
     ${path}
     ${setup}
     export CARBON_NO_ANALYTICS=1 ${env}
+    ${before}
     exec "$HOME/.local/bin/carbon-serve" --port 7317` };
 }
 

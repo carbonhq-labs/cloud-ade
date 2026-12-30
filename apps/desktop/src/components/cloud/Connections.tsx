@@ -25,13 +25,14 @@ export const machineProviders: Record<string, { label: string }> = {
 export function ProviderSettings() {
   const { overview, busy, run, refresh, error } = useCloud();
   if (!overview || !overview.workspaces.some(w => w.plan)) return null;
-  return <fieldset disabled={busy} data-setting="Your connections" className="min-w-0 text-ui">
-    <Connections overview={overview} run={run} refresh={refresh} />
+  return <fieldset disabled={busy} data-setting="Cloud API keys" className="min-w-0 text-ui">
+    <Connections title="Cloud API keys" overview={overview} run={run} refresh={refresh} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </fieldset>;
 }
 
-export default function Connections({ overview, run, refresh }: {
+export default function Connections({ title = "Your connections", overview, run, refresh }: {
+  title?: string;
   overview: Overview; run: Run; refresh: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState<Provider>();
@@ -72,7 +73,7 @@ export default function Connections({ overview, run, refresh }: {
   }
   if (overview.compute === false) return <p className="py-4 text-muted-foreground">This preview keeps provider connections on your Mac. Cloud machines are unavailable.</p>;
   return <section className="mx-auto max-w-xl py-2">
-    <h2 className="text-lg font-medium">Your connections</h2>
+    <h2 className="text-lg font-medium">{title}</h2>
     <p className="mt-1 mb-4 text-muted-foreground">{overview.local ? "Local test. Connect Anthropic to try the sample agent. No credentials needed." :
       nativeMac ? "Connect once for this Mac and all your Carbon Cloud machines. Other servers stay separate." :
         "Connect once for all your Carbon Cloud machines."}</p>

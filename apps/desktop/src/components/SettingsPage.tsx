@@ -1010,7 +1010,10 @@ function SettingsTabs({
     const done = () => setJump(null);
     const reveal = () => {
       const row = Array.from(root.querySelectorAll<HTMLElement>("[data-setting]"))
-        .find(node => node.dataset.setting === jump.row && !node.matches(":disabled"));
+        .find(node => node.dataset.setting === jump.row && !node.matches(":disabled"))
+        // A row drawn only once it is connected: its section is where it would be.
+        ?? Array.from(root.querySelectorAll<HTMLElement>("[data-setting-rows]"))
+          .find(node => node.dataset.settingRows!.split("|").includes(jump.row!));
       if (!row) return false;
       const needsTabIndex = !row.matches("button, input, [tabindex]");
       if (needsTabIndex) row.tabIndex = -1;

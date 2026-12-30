@@ -14,7 +14,7 @@ const exact = (values, keys) => Object.keys(values).length === keys.length && ke
   return typeof value === "string" && value.length && !value.includes("\0");
 });
 
-export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, BOAT_CREDENTIAL, CLAUDE_SUBSCRIPTIONS,
+export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, BOAT_CREDENTIAL, CLAUDE_SUBSCRIPTIONS, AGENT_LOGINS,
   INVITE_ONLY, DATABASE_TARGET, BETA_MODE, BETA_EMAILS, BOAT_WINDOW, REVIEW_GATEWAY_KEY }) {
   if (!Object.hasOwn(ports, ROLE) || !/^[a-f0-9]{64}$/.test(BUILD) || !SHARED ||
       !exact(SHARED, common) || SHARED.CARBON_SPLIT_PROFILE !== "boat" ||
@@ -40,6 +40,10 @@ export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, B
   if (CLAUDE_SUBSCRIPTIONS !== undefined) {
     if (INVITE_ONLY !== true || CLAUDE_SUBSCRIPTIONS !== name || ROLE === "boat-billing") return null;
     values.CARBON_BOAT_CLAUDE_SUBSCRIPTIONS = name;
+  }
+  if (AGENT_LOGINS !== undefined) {
+    if (INVITE_ONLY !== true || !/^[a-z_]+(,[a-z_]+)*$/.test(AGENT_LOGINS) || ROLE === "boat-billing") return null;
+    values.CARBON_BOAT_AGENT_LOGINS = AGENT_LOGINS;
   }
   const env = { ROLE, BUILD, ROLE_ENV: JSON.stringify(values, Object.keys(values).sort()) };
   if (INVITE_ONLY !== undefined || DATABASE_TARGET !== undefined || BETA_MODE !== undefined || BETA_EMAILS !== undefined) {

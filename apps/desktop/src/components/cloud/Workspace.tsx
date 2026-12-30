@@ -23,7 +23,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { canPublish, hasModelConnection, openCloudTask, openCloudSettings, request, type Chat, type Launch, type Machine, type Overview, type Resource, type Workspace as Team } from "@/lib/workspaceCloud";
 import { WorkerComposer } from "./WorkerComposer";
 import { machineProviders as providers } from "./Connections";
-import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
+import { cloudAgentName, cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
 import type { Run } from "./WorkspaceDialog";
 
 type Props = {
@@ -133,7 +133,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
             <div className="mr-auto min-w-0 flex-[1_1_12rem]">
               <p className="truncate font-medium">{info[m.id]?.pinned && "Pinned · "}{m.name}</p>
               {labels(m) && <p className="truncate text-xs text-muted-foreground">{labels(m)}</p>}
-              <p className="truncate text-xs text-muted-foreground">{m.state} · {cloudProviders[m.harness as CloudProvider]?.name} · {m.size}
+              <p className="truncate text-xs text-muted-foreground">{m.state} · {cloudAgentName(m.harness)} · {m.size}
                 {m.project && " · " + (w.projects.find(p => p.id === m.project)?.name || w.projects.find(p => p.id === m.project)?.repo)}
                 {m.deadline && ` · ${overview.lifecycle ? "reserved until" : "stops"} ${clock(m.deadline)}`}</p>
               {overview.lifecycle && machineActivity(m) && <p className="text-xs wrap-anywhere text-muted-foreground">{machineActivity(m)}</p>}

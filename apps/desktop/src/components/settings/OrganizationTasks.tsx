@@ -4,12 +4,12 @@ import { CloudSpend, type CloudUsage } from "@/components/cloud/CloudSpend";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { TurnUsage } from "@/lib/apiCost";
-import { cloudProviders, type CloudProvider } from "@/lib/cloudAccounts";
+import { cloudAgentName } from "@/lib/cloudAccounts";
 import { hasTaskAccess, isCloudConversation, openCloudTask, request, usesSubscription,
   type Chat, type Machine, type Overview, type Workspace } from "@/lib/workspaceCloud";
 
 type Props = { overview: Overview; w: Workspace; usage?: boolean };
-const agent = (m: Machine) => cloudProviders[m.harness as CloudProvider]?.name || m.harness;
+const agent = (m: Machine) => cloudAgentName(m.harness) || m.harness;
 const hasTokens = (row: Omit<TurnUsage, "perModel">) =>
   row.inputTokens || row.outputTokens || row.cachedInputTokens || row.cacheWriteTokens;
 

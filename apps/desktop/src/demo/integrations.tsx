@@ -15,6 +15,7 @@ const params = new URLSearchParams(location.search);
 const gh = params.get("gh");
 let linear = params.get("linear") !== "off";
 const view = (): IntegrationsView => ({
+  githubError: null,
   github: gh ? null : { tracker: "github", userId: "matthieu-pm", userName: "Matthieu", orgName: "github.com" },
   linear: linear ? { tracker: "linear", userId: "u1", userName: "Matthieu", orgName: "Carbon" } : null,
 });

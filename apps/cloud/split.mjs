@@ -12,6 +12,7 @@ import { billingService, resendVerification, verificationMail } from "./splitPro
 import { setupService } from "./splitSetup.mjs";
 import { githubPublisher } from "./publicationGithub.mjs";
 import { invitedPair } from "./splitOnboarding.mjs";
+import { enabledLogins } from "./hostedLogins.mjs";
 
 process.umask(0o077);
 const env = process.env;
@@ -50,6 +51,8 @@ function hostedEnvironment() {
   if (!signIn && ["boat-api", "boat-setup", "boat-worker"].includes(role)) {
     allowed.add("CARBON_BOAT_CLAUDE_SUBSCRIPTIONS");
     config.claudeSubscriptions = env.CARBON_BOAT_CLAUDE_SUBSCRIPTIONS === config.deployment;
+    allowed.add("CARBON_BOAT_AGENT_LOGINS");
+    config.agentLogins = enabledLogins(env.CARBON_BOAT_AGENT_LOGINS);
   }
   if (signIn) {
     if (!["migrate", "boat-api"].includes(role)) throw new Error("Sign-in staging has no provider services.");

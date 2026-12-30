@@ -348,3 +348,15 @@ test("a machine gets its owner's GitHub login only while nobody else can prompt 
   f.credentials = null;
   assert(!await login());
 });
+
+test("a personal sign-in that expires stops its running machine", async t => {
+  const f = await setup(t);
+  const id = await f.create();
+  await f.store.run(`UPDATE machines SET harness='codex',"modelProvider"='chatgpt' WHERE id=?`, id);
+  await f.advance(60);
+  assert.equal((await f.row(id)).state, "running");
+  f.credentials = null;
+  await f.advance(60);
+  assert.equal((await f.row(id)).state, "stopped");
+  assert.match((await f.lease(id)).reason, /Reconnect the model provider/);
+});

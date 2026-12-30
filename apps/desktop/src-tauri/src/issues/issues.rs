@@ -977,6 +977,8 @@ fn apply_tags(prompt: &str, wanted: &[WantedTag], resolved: Vec<Option<IssueRef>
 pub struct IntegrationsView {
     pub linear: Option<TrackerAccount>,
     pub github: Option<TrackerAccount>,
+    /// Why `gh` could not say who is signed in, which is not the same as nobody.
+    pub github_error: Option<String>,
 }
 
 /// The connected accounts.
@@ -996,14 +998,26 @@ pub async fn get_integrations() -> IntegrationsView {
     let cached = settings::read().await.linear_account;
     let connected = read_key().await.is_some();
 
-    let github = match crate::binpath::gh().await {
-        Some(_) => github::account().await.ok(),
-        None => None,
+    let (github, github_error) = match crate::binpath::gh().await {
+        Some(_) => github_answer(github::account().await),
+        None => (None, None),
     };
 
     IntegrationsView {
         linear: connected.then_some(cached).flatten(),
         github,
+        github_error,
+    }
+}
+
+/// Who `gh` named, or why it could not say. Signed out is an answer, not a failure.
+fn github_answer(
+    answer: Result<TrackerAccount, IssueUnavailable>,
+) -> (Option<TrackerAccount>, Option<String>) {
+    match answer {
+        Ok(account) => (Some(account), None),
+        Err(IssueUnavailable::NotConnected | IssueUnavailable::Unauthorized) => (None, None),
+        Err(IssueUnavailable::Offline(why) | IssueUnavailable::Other(why)) => (None, Some(why)),
     }
 }
 
@@ -1506,6 +1520,15 @@ pub async fn unlink_issue(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_github_that_could_not_answer_is_not_signed_out() {
+        assert_eq!(
+            github_answer(Err(IssueUnavailable::Offline("timed out".into()))).1,
+            Some("timed out".into())
+        );
+        assert_eq!(github_answer(Err(IssueUnavailable::NotConnected)).1, None);
+    }
 
     fn issue_ref(identifier: &str, title: &str) -> IssueRef {
         IssueRef {

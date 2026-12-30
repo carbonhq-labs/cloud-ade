@@ -48,7 +48,7 @@ async function fixture() {
   vi.mocked(invoke).mockImplementation(async cmd => {
     if (cmd === "agent_accounts") return [];
     if (cmd === "start_hosted_codex_login") return start();
-    if (cmd === "poll_hosted_codex_login") return poll();
+    if (cmd === "poll_hosted_login") return poll();
     if (cmd === "save_hosted_login") return save();
   });
   vi.mocked(loadOverview).mockResolvedValue(overview);
@@ -72,7 +72,7 @@ it("offers device sign-in without a saved Mac login, then requires explicit cons
   await click("Copy link");
   expect(copy).toHaveBeenCalledWith(login.verificationUri);
   await tick();
-  expect(invoke).toHaveBeenCalledWith("poll_hosted_codex_login", { id: login.id }, "local");
+  expect(invoke).toHaveBeenCalledWith("poll_hosted_login", { id: login.id }, "local");
   expect(document.body.textContent).toContain("Waiting for Codex");
   poll.mockResolvedValue(account);
   await tick();
@@ -84,7 +84,7 @@ it("offers device sign-in without a saved Mac login, then requires explicit cons
   expect(invoke).toHaveBeenCalledWith("save_hosted_login", {
     endpoint: "https://cloud.example.test", owner: "sam", workspace: "one", provider: "chatgpt", previous: null, checked: account.pin,
   }, "local");
-  expect(invoke).toHaveBeenCalledWith("cancel_hosted_codex_login", { id: login.id }, "local");
+  expect(invoke).toHaveBeenCalledWith("cancel_hosted_login", { id: login.id }, "local");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
@@ -94,7 +94,7 @@ it.each(["Cancel", "Back to connections", "Close"])("stops a pending login via %
   await click(button);
   await tick();
   expect(poll).not.toHaveBeenCalled();
-  expect(invoke).toHaveBeenCalledWith("cancel_hosted_codex_login", { id: login.id }, "local");
+  expect(invoke).toHaveBeenCalledWith("cancel_hosted_login", { id: login.id }, "local");
 });
 
 it("cancels a late device code after unmount", async () => {
@@ -105,7 +105,7 @@ it("cancels a late device code after unmount", async () => {
   await act(() => root.render(null));
   await act(async () => resolve(login));
   await tick();
-  expect(invoke).toHaveBeenCalledWith("cancel_hosted_codex_login", { id: login.id }, "local");
+  expect(invoke).toHaveBeenCalledWith("cancel_hosted_login", { id: login.id }, "local");
   expect(poll).not.toHaveBeenCalled();
 });
 
@@ -116,7 +116,7 @@ it("expires an unanswered code even if a poll is blocked, then starts fresh", as
   await tick(15 * 60_000);
   expect(document.body.textContent).toContain("code expired");
   expect(document.body.textContent).not.toContain(login.userCode);
-  expect(invoke).toHaveBeenCalledWith("cancel_hosted_codex_login", { id: login.id }, "local");
+  expect(invoke).toHaveBeenCalledWith("cancel_hosted_login", { id: login.id }, "local");
   await click("Try again");
   expect(start).toHaveBeenCalledTimes(2);
   expect(document.body.textContent).toContain("Waiting for Codex");
@@ -152,5 +152,5 @@ it("keeps native errors private through retries and cancels a verified login", a
   expect(document.querySelector('[role="alert"]')?.textContent).not.toContain(account.pin);
   vi.mocked(invoke).mockClear();
   await click("Cancel");
-  expect(invoke).toHaveBeenCalledWith("cancel_hosted_codex_login", { id: login.id }, "local");
+  expect(invoke).toHaveBeenCalledWith("cancel_hosted_login", { id: login.id }, "local");
 });

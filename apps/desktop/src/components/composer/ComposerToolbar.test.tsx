@@ -2,6 +2,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { setSessions } from "@/lib/sessionStore";
+import type { Destination } from "@/lib/taskOptions";
+import type { Overview } from "@/lib/workspaceCloud";
 import type { AgentEvent, Harness, SessionSnapshot } from "@/types/events";
 import { invoke } from "@/lib/transport";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -54,6 +56,7 @@ async function renderToolbar(
   busy = true,
   onHarnessChange = vi.fn(),
   floating?: "folded" | "expanded",
+  managed?: Destination,
 ) {
   const toolbar = <ComposerToolbar
     server="local" harness="claude_code" models={[]} modelId="opus" effort={null} fast={false}
@@ -64,6 +67,7 @@ async function renderToolbar(
     onReloadModels={vi.fn()} onSeedProvider={vi.fn()} onPermissionModeChange={vi.fn()}
     onSelectProject={vi.fn()} onAttachProject={vi.fn()} onSelectBranch={vi.fn()} onOpenBranches={vi.fn()}
     onConfirmBranchSwitch={vi.fn()} onCancelBranchSwitch={vi.fn()} onToggleWorktree={vi.fn()}
+    managed={managed}
     {...(conversation ? { conversation } : { onAttach: vi.fn() })}
   />;
   await act(() => root.render(<TooltipProvider>{floating ? (
@@ -211,4 +215,17 @@ it("keeps the full toolbar when folding and expanding the conversation", async (
   expect(row.querySelector("[data-composer-toolbar]")?.textContent).toBe(footer);
   await renderToolbar("chat", usage, options, false);
   expect(container.textContent).toBe(footer);
+});
+
+it("lists the agents saved in Cloud on a Cloud thread, whatever this Mac has installed", async () => {
+  const overview = { macLogins: true, agentLogins: ["grok_subscription", "pi_keys"], versions: { grok_subscription: "v", pi_keys: "v" } } as unknown as Overview;
+  const pick = vi.fn();
+  await renderToolbar(null, null, undefined, false, pick, undefined, { active: true, privateTask: true, overview, select: vi.fn() });
+  await act(async () => {
+    container.querySelector('[aria-haspopup="menu"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  const agents = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Agent"] [role="radio"]')];
+  expect(agents.map(a => a.getAttribute("aria-label"))).toEqual(["Claude Code", "Codex", "pi", "Grok"]);
+  await act(() => agents[3].click());
+  expect(pick).toHaveBeenCalledWith("grok");
 });

@@ -6,20 +6,22 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import CloudClaudeSetup from "@/components/settings/CloudClaudeSetup";
 import CommandChip from "@/components/settings/CommandChip";
-import { cloudAccountState, cloudProviders, providerIds, type CloudProvider } from "@/lib/cloudAccounts";
+import { acpSignIns, agentLogins, cloudAccountState, cloudAgentName, cloudProviders, providerIds, savedSignIns, takesAgentLogin, type AcpSignIn, type CloudProvider } from "@/lib/cloudAccounts";
 import { invoke, LOCAL } from "@/lib/transport";
 import { loadOverview, nativeMac, type Overview } from "@/lib/workspaceCloud";
-import type { AcpAgentCatalog, AgentAccounts } from "@/types/events";
+import type { AcpAgent, AcpAgentCatalog, AgentAccounts } from "@/types/events";
+import AgentCloudLogin from "./AgentCloudLogin";
 import CodexDeviceLogin from "./CodexDeviceLogin";
 
 type Props = { overview: Overview; workspace: string };
+type Row = CloudProvider | AcpSignIn;
 type Checked = { pin: string; label: string };
 const endpoint = import.meta.env.VITE_CARBON_CLOUD_URL?.replace(/\/$/, "");
 
 export function HostedLogins({ overview, workspace, done, initial }: Props & { done: () => void; initial?: CloudProvider }) {
   const [agents, setAgents] = useState<AgentAccounts[]>();
-  const [extra, setExtra] = useState<string[]>([]);
-  const [active, setActive] = useState<CloudProvider | null>(initial ?? "github");
+  const [extra, setExtra] = useState<AcpAgent[]>([]);
+  const [active, setActive] = useState<Row | null>(initial ?? "github");
   const [checked, setChecked] = useState<Checked>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,15 +50,17 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
     ]).then(([rows, acp]) => {
       if (!live) return;
       setAgents(rows);
-      setExtra(acp?.agents.filter(a => a.installed).map(a => a.name) ?? []);
+      setExtra(acp?.agents.filter(a => a.installed) ?? []);
     }).catch(() => { if (live) setError("Couldn’t check your installed agents. Try again."); });
     return () => { live = false; };
   }, [refresh, version, owner, initial]);
 
   if (!nativeMac) return <p>Open Carbon on your Mac to connect GitHub and your installed agents.</p>;
-  const ids = providerIds.filter(id => initial ? id === initial : id === "github" || id === "codex" || (id === "claude_code" && overview.claudeSubscriptions) ||
-    agents?.some(a => a.harness === id && a.installed)).sort((a, b) => Number(b === "github") - Number(a === "github"));
-  function show(id: CloudProvider | null) {
+  const acp = (Object.keys(acpSignIns) as AcpSignIn[]).filter(id => !initial && takesAgentLogin(overview, id) && extra.some(a => a.harness === id));
+  const ids: Row[] = [...providerIds.filter(id => initial ? id === initial : id === "github" || id === "codex" || (id === "claude_code" && overview.claudeSubscriptions) ||
+    agents?.some(a => a.harness === id && a.installed)).sort((a, b) => Number(b === "github") - Number(a === "github")), ...acp];
+  const onMac = extra.filter(a => !acp.some(id => id === a.harness)).map(a => a.name);
+  function show(id: Row | null) {
     setActive(id);
     setDrawer(false);
     setCodexOpen(false);
@@ -64,7 +68,7 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
     setChecked(undefined);
     setRemoving(false);
   }
-  function next(id: CloudProvider) {
+  function next(id: Row) {
     if (initial) return done();
     show(ids[ids.indexOf(id) + 1] ?? null);
   }
@@ -76,7 +80,7 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
     catch (e) { setError(typeof e === "string" && e.length < 150 ? e : "Couldn’t confirm the connection. Check your account and retry."); }
     finally { setBusy(false); }
   }
-  async function save(id: CloudProvider, provider: "github" | "chatgpt", pin: string | null) {
+  async function save(id: Row, provider: "github" | "chatgpt", pin: string | null) {
     await invoke("save_hosted_login", { endpoint, owner: overview.user.id, workspace, provider,
       previous: versions[provider] ?? null, checked: pin }, LOCAL);
     setChecked(undefined);
@@ -90,10 +94,11 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
     {!initial && <p className="text-pretty text-muted-foreground">Start with GitHub, then choose which accounts to use in Cloud.</p>}
     <div className="min-w-0 divide-y divide-hairline rounded-lg border border-border">
       {ids.map(id => {
-        const card = cloudProviders[id];
+        const login = takesAgentLogin(overview, id) ? id : undefined;
+        const card = cloudProviders[id as CloudProvider];
         const provider = id === "github" ? "github" : id === "codex" ? "chatgpt" : null;
         const isClaude = id === "claude_code" && !!overview.claudeSubscriptions;
-        const saved = isClaude ? versions.claude_subscription : provider && versions[provider];
+        const saved = login ? versions[agentLogins[login]] : isClaude ? versions.claude_subscription : provider && versions[provider];
         const state = cloudAccountState(agents?.find(a => a.harness === id));
         const connected = !!saved && (!isClaude || !!label);
         const open = active === id;
@@ -104,12 +109,12 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
               show(open ? null : id);
               if (!open && isClaude) setDrawer(true);
             }}>
-            {id === "github" ? <GitHubIcon className="size-4" /> : <AgentIcon harness={id} className="size-4" />}
-            <span className="mr-auto font-medium">{card.name}</span>
+            {id === "github" ? <GitHubIcon className="size-4" /> : <AgentIcon harness={id} brand className="size-4" />}
+            <span className="mr-auto font-medium">{cloudAgentName(id)}</span>
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               {connected ? <><Check className="size-3.5" />Saved in Cloud</> :
                 saved ? (label === undefined ? "Checking…" : "Reconnect") :
-                provider || isClaude ? "Connect" : state === "connected" ? "Signed in on Mac" : "Mac only"}
+                provider || login || isClaude ? "Connect" : state === "connected" ? "Signed in on Mac" : "Mac only"}
             </span>
             <ChevronDown className={open ? "size-4 rotate-180" : "size-4"} />
           </button>
@@ -134,7 +139,11 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
                 }} />}
             </Dialog>
           </div>}
-          {open && !isClaude && <div className="grid min-w-0 gap-2 px-3 pb-3">
+          {open && login && <div className="grid min-w-0 gap-2 px-3 pb-3">
+            <AgentCloudLogin overview={overview} workspace={workspace} id={login} />
+            <Button type="button" size="sm" variant="ghost" className="justify-self-start" onClick={() => next(id)}>{saved ? "Next" : "Skip for now"}</Button>
+          </div>}
+          {open && !isClaude && !login && <div className="grid min-w-0 gap-2 px-3 pb-3">
             {id !== "codex" && <>
               <CommandChip command={card.command} className="h-auto min-h-8 py-1 [&_code]:whitespace-normal [&_code]:break-words" />
               <p className="text-muted-foreground">{card.step}</p>
@@ -193,8 +202,8 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
       })}
     </div>
     {!initial && !agents && !error && <p role="status">Checking installed agents…</p>}
-    {!initial && extra.length > 0 && <p className="text-muted-foreground">Use each agent’s own sign-in for {extra.join(", ")}. These ACP agents stay on your Mac.</p>}
-    {!initial && !versions.chatgpt && !versions.claude_subscription && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
+    {!initial && onMac.length > 0 && <p className="text-muted-foreground">Use each agent’s own sign-in for {onMac.join(", ")}. These ACP agents stay on your Mac.</p>}
+    {!initial && !savedSignIns(overview).length && !versions.anthropic && <p className="text-muted-foreground">You can save a project now. Connect {overview.claudeSubscriptions ? "a Codex or Claude subscription" : "Codex"} to run private tasks.</p>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <div className="flex justify-end gap-2">
       {!initial && <Button type="button" variant="ghost" onClick={() => { show("github"); setRefresh(n => n + 1); }}>Check installed agents</Button>}
