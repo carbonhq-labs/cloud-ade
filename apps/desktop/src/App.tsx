@@ -305,6 +305,7 @@ import { playCelebration, playNotification } from "@/lib/sound";
 import { projectMove } from "@/lib/space";
 import { worktreeNoticeDetail } from "@/lib/worktree";
 import { useEnabledAgents } from "@/hooks/useEnabledAgents";
+import { cloudAgents } from "@/lib/cloudAccounts";
 import { useHandoffConfig } from "@/hooks/useHandoffConfig";
 import { buildTranscript, sessionMedia } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
@@ -463,7 +464,7 @@ function App() {
     if (selectedSessionId || openDraftId || !taskAccess || !cloudTeam.machines.some(m => m.id === cloudTaskId)) selectCloudTask("");
   }, [selectedSessionId, openDraftId, cloudTeam, cloudTaskId, taskAccess]);
   const task = useComposerTask({
-    harness, onStarted: openCloudTask.emit,
+    harness, model: modelId, onStarted: openCloudTask.emit,
     projects: machineProjects, path: projectPath, branches, draft: openDraftId ? getDraft(openDraftId) : undefined,
     update: updateDraft, local: activeServer === LOCAL && !cloud.state, error: setError,
   });
@@ -3124,7 +3125,10 @@ function App() {
   const composingNewSession = !selectedSessionId && !issuesOpen;
   // Steps the picker's own row in its own order, rather than toggling between
   // two — a toggle written when there were two silently never reached pi.
-  const enabledAgents = useEnabledAgents(activeServer);
+  const serverAgents = useEnabledAgents(activeServer);
+  const { privateTask, overview: cloudAccount } = task.destination;
+  const enabledAgents = useMemo(() => privateTask && cloudAccount ? cloudAgents(cloudAccount, serverAgents) : serverAgents,
+    [privateTask, cloudAccount, serverAgents]);
   const atomAgents = useEnabledAgents(LOCAL);
   const detailsAtom = shownAtom ?? atoms.inventory?.atoms.find(a => a.sessionId === selectedSessionId);
   const detailsAgents = useEnabledAgents(detailsAtom ? atomServer(detailsAtom) : LOCAL);

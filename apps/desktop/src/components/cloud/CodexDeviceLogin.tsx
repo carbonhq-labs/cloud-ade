@@ -22,7 +22,7 @@ type Props = {
 };
 
 function cancel(id: string) {
-  void invoke("cancel_hosted_codex_login", { id }, LOCAL).catch(() => {});
+  void invoke("cancel_hosted_login", { id }, LOCAL).catch(() => {});
 }
 
 export default function CodexDeviceLogin({ owner, workspace, replacing, close, save }: Props) {
@@ -52,7 +52,7 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
     }
     async function poll() {
       try {
-        const account = await invoke<Account | null>("poll_hosted_codex_login", { id }, LOCAL);
+        const account = await invoke<Account | null>("poll_hosted_login", { id }, LOCAL);
         if (!live) return;
         if (!account) timer = setTimeout(poll, 2000);
         else setStep({ state: "verified", account });

@@ -27,6 +27,7 @@ test("the worker starts with every setting its container can pass", () => {
   const env = settings("worker", { ROLE: "boat-worker", INSTANCE: instance, BOAT_CREDENTIAL: boat,
     REVIEW_GATEWAY_KEY: "vck_" + secret(), ROLE_ENV: JSON.stringify({ ...base, CARBON_BOAT_PREVIEW_PORT: "4722",
       CARBON_BOAT_CLAUDE_SUBSCRIPTIONS: base.CARBON_SPLIT_NAME,
+      CARBON_BOAT_AGENT_LOGINS: "devin,pi_keys",
       CARBON_SPLIT_DATABASE_URL: `postgres://${login(base.CARBON_SPLIT_NAME, "worker")}:x@db.invalid/beta?sslmode=verify-full` }) });
   const { stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e",
     'const { run } = await import("./split.mjs"); await run().catch(error => console.log(error.message));'],

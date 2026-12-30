@@ -1,5 +1,13 @@
 const servers = /* CARBON_SERVERS */;
 
+// xAI refuses the whole request over one tool whose root is a union. The server still checks the arguments.
+function plainRoot(schema) {
+  const { anyOf, oneOf, ...root } = schema ?? {};
+  if (!anyOf && !oneOf) return schema;
+  const branches = [...(anyOf ?? []), ...(oneOf ?? [])].map((branch) => branch?.properties);
+  return { ...root, type: "object", properties: Object.assign({}, ...branches, root.properties) };
+}
+
 export default async function (pi) {
   const connections = [];
   let nextId = 0;
@@ -87,7 +95,7 @@ export default async function (pi) {
             name: `mcp__${name}__${tool.name}`,
             label: `${name} · ${tool.title ?? tool.name}`,
             description: tool.description ?? tool.name,
-            parameters: tool.inputSchema,
+            parameters: plainRoot(tool.inputSchema),
             async execute(_id, args, signal) {
               const result = await request(connection, "tools/call", { name: tool.name, arguments: args }, signal);
               if (result.isError) throw new Error(result.content?.filter((item) => item.type === "text").map((item) => item.text).join("\n") || `${name} couldn't run ${tool.name}.`);

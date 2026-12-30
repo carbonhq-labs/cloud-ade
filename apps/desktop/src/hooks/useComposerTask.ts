@@ -6,8 +6,9 @@ import { invoke, LOCAL } from "@/lib/transport";
 import { groupFor, machinesOf, remoteOf, type MachineProject } from "@/lib/projectMachines";
 import { canPublish, cloudDialog, openCloudSettings, loadOverview, request } from "@/lib/workspaceCloud";
 import { cloudBranches, organize, publishTask, sharedLabels, sizeAllowed, useTranscriptSync, type TaskOptions } from "@/lib/taskOptions";
-import type { BranchList, GithubRepo, Project } from "@/types/events";
+import type { BranchList, GithubRepo, Harness, Project } from "@/types/events";
 import type { Draft } from "./useDrafts";
+import { isAcp } from "@/lib/acpAgents";
 import { cloudTerms, type CloudStart } from "@/lib/cloudThreads";
 import type { LaunchSetup } from "@/components/cloud/MachineSetupLaunch";
 import { uniqueProject, useSetupReview } from "@/components/cloud/SetupReview";
@@ -19,8 +20,8 @@ function checkoutRepo(projects: MachineProject[], path: string | null) {
   return repo && repo.length <= 180 ? repo : undefined;
 }
 
-export function useComposerTask({ projects, path, branches, draft, update, local, error, onStarted, harness }: {
-  harness?: string; onStarted?: (id: string) => void; projects: MachineProject[]; path: string | null; branches: BranchList | null; draft?: Draft;
+export function useComposerTask({ projects, path, branches, draft, update, local, error, onStarted, harness, model }: {
+  harness?: string; model?: string | null; onStarted?: (id: string) => void; projects: MachineProject[]; path: string | null; branches: BranchList | null; draft?: Draft;
   update: (id: string, value: Partial<Draft>) => void; local: boolean; error: (message: string) => void;
 }) {
   const { w, overview, plan, ready, privateCloud, projectsInScope } = useComposerAccount();
@@ -145,7 +146,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
   const configuring = setupBusy && privateSetup?.repo
     ? { repo: privateSetup.repo, cancel: privateSetup.cancel } : undefined;
   const terms = privateTask && !mismatch && team && overview && project && harness
-    ? cloudTerms(overview, team, project.id, size, harness) : undefined;
+    ? cloudTerms(overview, team, project.id, size, harness, model) : undefined;
   const problem = options.cloud && !ready ? "This destination is unavailable. Choose a local machine to continue." :
     mismatch ? "Switch back to this task’s workspace or reset its destination." :
     privateTask && !project ? repo ? "Finish Cloud setup before sending." : "Choose a GitHub project." :
@@ -178,7 +179,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
       return null;
     }
     const model = harness === "codex" && settings.model === "gpt6_astra" ? "gpt-6-astra" : settings.model;
-    return { terms, prompt, model, effort: settings.effort ?? undefined, checkouts };
+    return { terms, prompt, model, effort: harness && isAcp(harness as Harness) ? undefined : settings.effort ?? undefined, checkouts };
   }
 
   async function sendCloud(name: string, harness: string, settings: object) {
@@ -211,7 +212,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
     privateSetup,
     cloudStart: privateTask ? cloudStart : undefined, change, sentLocal, sendCloud, launch, reset: () => setFresh({}),
     held: pending ? "Starting Cloud task…" : problem, destination: { active: ready && !!options.cloud, select,
-      privateTask, repositories, configuring,
+      privateTask, overview, repositories, configuring,
       cloudReady: !!primary && !extra && !!overview?.versions?.github && validCheckouts,
       fixedBranch: privateTask ? checkouts?.[0]?.branch ?? project?.branch : undefined,
       projectId: picked?.id, projectName: picked?.name || picked?.repo,

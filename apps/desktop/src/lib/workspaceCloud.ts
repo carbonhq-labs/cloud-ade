@@ -47,11 +47,13 @@ export type Job = {
   finished?: number | null; exitCode?: number | null; output?: string;
 };
 export type PendingPrompt = { id: string; text: string; state: "queued" | "uncertain" | "interrupted" };
-export type ModelProvider = Provider | "chatgpt" | "claude_subscription" | `route:${string}`;
+export type ModelProvider = Provider | "chatgpt" | "claude_subscription" | "grok_subscription" | "pi_keys" | "antigravity" | "devin" | `route:${string}`;
 export type Provider = "anthropic" | "openai" | "xai" | "mistral" | "vercel" | "github";
 export type Catalog = {
   macLogins?: boolean;
   claudeSubscriptions?: boolean;
+  /// Other agent sign-ins this service can save and run, by connection.
+  agentLogins?: string[];
   sandbox?: { enrollment: boolean; checkout: boolean };
   hosted?: { enrollment: boolean; checkout: boolean; setup: boolean; membership?: boolean };
   privateTasks?: boolean;
@@ -377,8 +379,10 @@ export async function signInAfterVerification(email: string, password: string) {
   publish(undefined, "", "plans");
 }
 
+/// A machine on the reader's own sign-in or keys. It stays private to them.
+export const usesOwnLogin = (machine: Machine) => usesSubscription(machine) || machine.modelProvider === "pi_keys";
 export const usesSubscription = (machine: Machine) =>
-  machine.modelProvider === "chatgpt" || machine.modelProvider === "claude_subscription";
+  ["chatgpt", "claude_subscription", "grok_subscription", "antigravity", "devin"].includes(machine.modelProvider);
 
 export const nativeMac = IS_MAC && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 export async function macConnection(owner: string | null, versions: Overview["versions"] = {}, provider?: Provider, key?: string) {

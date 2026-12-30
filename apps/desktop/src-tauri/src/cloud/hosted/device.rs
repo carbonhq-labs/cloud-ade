@@ -3,9 +3,11 @@ use crate::{binpath, harness, local_servers::ProcessTree};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs::Permissions;
+use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -16,21 +18,52 @@ use zeroize::Zeroizing;
 
 const URL: &str = "https://auth.openai.com/codex/device";
 const FAILED: &str = "Couldn’t start device sign-in. Update Codex and try again.";
-const EXPIRED: &str = "Codex sign-in ended. Request a new code and try again.";
-const LIFETIME: Duration = Duration::from_secs(15 * 60);
+const EXPIRED: &str = "This sign-in ended. Start it again.";
+pub(super) const LIFETIME: Duration = Duration::from_secs(15 * 60);
 
-struct Account {
+pub(super) struct Account {
     pin: String,
     label: String,
     auth: Zeroizing<String>,
 }
 
+impl Account {
+    pub(super) fn new(label: String, auth: &Value) -> Self {
+        Self {
+            pin: format!("device:{}", Uuid::new_v4()),
+            label,
+            auth: Zeroizing::new(auth.to_string()),
+        }
+    }
+}
+
 struct Login {
+    provider: &'static str,
     owner: String,
     workspace: String,
     expires: Instant,
     account: Option<Account>,
+    answer: Option<oneshot::Sender<String>>,
     _cancel: oneshot::Sender<()>,
+}
+
+const HOME_PREFIX: &str = "carbon-sign-in-";
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts one sign-in until its CLI is gone and its home deleted.
+struct Running;
+
+impl Running {
+    fn enter() -> Self {
+        RUNNING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 static LOGINS: LazyLock<Mutex<HashMap<String, Login>>> = LazyLock::new(Default::default);
@@ -53,17 +86,56 @@ pub(super) fn cancel(id: &str) {
     }
 }
 
-/// A device pin is valid for one Carbon account and workspace, even across drawer switches.
-pub(super) fn checked(pin: &str, owner: &str, workspace: &str) -> Option<(String, Value)> {
+/// Ends every sign-in before the app exits, which skips destructors and would leave a CLI
+/// running that could still write a credential into its home.
+pub(super) fn stop_all() {
+    if let Ok(mut logins) = LOGINS.lock() {
+        logins.clear();
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    while RUNNING.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The throwaway home one sign-in runs in.
+pub(super) fn home() -> Option<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix(HOME_PREFIX)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+        .ok()
+}
+
+/// Deletes homes a crash left behind. One younger than a sign-in lasts may be another Carbon's.
+pub(super) fn sweep(dir: &Path, older_than: Duration) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(HOME_PREFIX);
+        let Some(meta) = entry.metadata().ok().filter(|m| ours && m.is_dir()) else { continue };
+        if meta.modified().ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age >= older_than) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Hands over the code a sign-in page gave the reader. Each sign-in takes one.
+pub(super) fn answer(id: &str, code: String) -> Result<(), String> {
+    let mut logins = LOGINS.lock().map_err(|_| EXPIRED)?;
+    let sender = logins.get_mut(id).and_then(|l| l.answer.take());
+    sender.ok_or(EXPIRED)?.send(code).map_err(|_| EXPIRED.into())
+}
+
+/// A pin is valid for one connection, Carbon account and workspace, even across drawer switches.
+pub(super) fn checked(provider: &str, pin: &str, owner: &str, workspace: &str) -> Option<(String, Value)> {
     let logins = LOGINS.lock().ok()?;
     let (id, login) = logins.iter().find(|(_, l)| {
-        l.owner == owner
+        l.provider == provider
+            && l.owner == owner
             && l.workspace == workspace
             && l.expires > Instant::now()
             && l.account.as_ref().is_some_and(|a| a.pin == pin)
     })?;
     let value = serde_json::from_str(&login.account.as_ref()?.auth).ok()?;
-    codex_label(&value)?;
     Some((id.clone(), value))
 }
 
@@ -73,11 +145,7 @@ fn account(bytes: &[u8]) -> Option<Account> {
         auth["tokens"]["refresh_token"] = json!("");
     }
     let value = subscription(&auth)?;
-    Some(Account {
-        pin: format!("device:{}", Uuid::new_v4()),
-        label: codex_label(&value)?,
-        auth: Zeroizing::new(value.to_string()),
-    })
+    Some(Account::new(codex_label(&value)?, &value))
 }
 
 pub(super) async fn start(
@@ -89,24 +157,48 @@ pub(super) async fn start(
     if !bin.is_absolute() || !codex_home.is_absolute() || owner.is_empty() || workspace.is_empty() {
         return Err(FAILED.into());
     }
+    let (id, code) = begin("chatgpt", owner, workspace, |tx, _| {
+        authorize(bin, codex_home, tx)
+    })
+    .await
+    .ok_or(FAILED)?;
+    Ok(json!({"id":id, "userCode":code, "verificationUri":URL}))
+}
+
+/// Runs one sign-in until it is saved, cancelled or expires, and answers with its id and what to show the reader.
+pub(super) async fn begin<P, F>(
+    provider: &'static str,
+    owner: String,
+    workspace: String,
+    authorize: impl FnOnce(oneshot::Sender<P>, oneshot::Receiver<String>) -> F,
+) -> Option<(String, P)>
+where
+    F: Future<Output = Option<Account>> + Send + 'static,
+{
     let id = Uuid::new_v4().to_string();
     let (tx, rx) = oneshot::channel();
     let (cancelled, mut stop) = oneshot::channel();
+    let (answer, answered) = oneshot::channel();
+    let work = authorize(tx, answered);
     let expires = Instant::now() + LIFETIME;
-    LOGINS.lock().map_err(|_| FAILED)?.insert(
+    LOGINS.lock().ok()?.insert(
         id.clone(),
         Login {
+            provider,
             owner,
             workspace,
             expires,
             account: None,
+            answer: Some(answer),
             _cancel: cancelled,
         },
     );
     let key = id.clone();
+    let running = Running::enter();
     tokio::spawn(async move {
+        let _running = running;
         let run = async {
-            if let Some(account) = authorize(bin, codex_home, tx).await {
+            if let Some(account) = work.await {
                 if let Ok(mut logins) = LOGINS.lock() {
                     if let Some(login) = logins.get_mut(&key) {
                         login.account = Some(account);
@@ -122,11 +214,11 @@ pub(super) async fn start(
         }
         cancel(&key);
     });
-    let Ok(Ok(code)) = timeout(Duration::from_secs(30), rx).await else {
+    let Ok(Ok(prompt)) = timeout(Duration::from_secs(30), rx).await else {
         cancel(&id);
-        return Err(FAILED.into());
+        return None;
     };
-    Ok(json!({"id":id, "userCode":code, "verificationUri":URL}))
+    Some((id, prompt))
 }
 
 /// Keep project hooks out of sign-in. Codex stores the result in its normal local account store.
@@ -135,10 +227,7 @@ async fn authorize(
     codex_home: PathBuf,
     prompt: oneshot::Sender<String>,
 ) -> Option<Account> {
-    let home = tempfile::Builder::new()
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir()
-        .ok()?;
+    let home = home()?;
     let mut command = binpath::command(&bin);
     command
         .env_clear()
@@ -279,12 +368,13 @@ read -r wait
         let result = poll(id).unwrap().unwrap();
         let pin = result["pin"].as_str().unwrap();
         assert_eq!(result, json!({"pin":pin,"label":"test@example.invalid"}));
-        assert!(checked(pin, "other", "workspace").is_none());
-        assert!(checked(pin, "owner", "other").is_none());
-        let (_, auth) = checked(pin, "owner", "workspace").unwrap();
+        assert!(checked("grok_subscription", pin, "owner", "workspace").is_none());
+        assert!(checked("chatgpt", pin, "other", "workspace").is_none());
+        assert!(checked("chatgpt", pin, "owner", "other").is_none());
+        let (_, auth) = checked("chatgpt", pin, "owner", "workspace").unwrap();
         assert_eq!(auth["tokens"]["refresh_token"], "");
         cancel(id);
-        assert!(checked(pin, "owner", "workspace").is_none());
+        assert!(checked("chatgpt", pin, "owner", "workspace").is_none());
     }
 
     #[tokio::test]
@@ -303,6 +393,19 @@ read -r wait
         cancel(id);
         assert!(poll(id).is_err());
         removed(&dir).await;
+    }
+
+    #[test]
+    fn sweeps_only_old_homes_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, other) = (dir.path().join("carbon-sign-in-a"), dir.path().join("other"));
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("auth.json"), "secret").unwrap();
+        fs::create_dir(&other).unwrap();
+        sweep(dir.path(), LIFETIME);
+        assert!(old.exists());
+        sweep(dir.path(), Duration::ZERO);
+        assert!(!old.exists() && other.exists());
     }
 
     #[tokio::test]

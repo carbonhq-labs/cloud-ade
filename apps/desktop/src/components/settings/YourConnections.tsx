@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Plus } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
 import GitHubIcon from "@/components/GitHubIcon";
+import AgentCloudLogin from "@/components/cloud/AgentCloudLogin";
 import { HostedLogins } from "@/components/cloud/HostedLogins";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { setAgentEnabled, useEnabledAgents } from "@/hooks/useEnabledAgents";
 import { loadAcpAgents, setAcpAgentEnabled, useAcpAgents, useAcpAgentStatus } from "@/lib/acpAgents";
-import { cloudProviders } from "@/lib/cloudAccounts";
+import { acpSignIns, agentLogins, cloudProviders, takesAgentLogin } from "@/lib/cloudAccounts";
 import { AGENT_NAMES } from "@/lib/model";
 import { LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
 import { invoke, LOCAL } from "@/lib/transport";
@@ -25,10 +26,7 @@ import SettingRow from "./SettingRow";
 /// Coding plans pi can run on this computer, by what pi calls each.
 const PI_PLANS: Record<string, string> = { kimi: "kimi-coding", opencode: "opencode-go" };
 /// Agents that take their own sign-in when a thread first needs one.
-const ACP: Record<string, { name: string; host: string }> = {
-  "acp:antigravity-acp": { name: "Google Antigravity", host: "antigravity.google" },
-  "acp:devin": { name: "Devin", host: "devin.ai" },
-};
+const ACP: Record<string, { name: string; host: string }> = acpSignIns;
 
 /// What search can name here whether or not it is connected.
 const ROWS = [...CONNECTION_AGENTS.map(h => AGENT_NAMES[h]), "GitHub", ...Object.values(ACP).map(a => a.name),
@@ -79,13 +77,17 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
   const state = keys?.state;
   const versions = cloud?.overview.versions;
   const savesToCloud = (id: string) => id === "codex" || id === "github" || id === "claude_code" && !!cloud?.overview.claudeSubscriptions;
-  const saved: Record<string, string | undefined> = {
-    codex: versions?.chatgpt, github: versions?.github,
-    claude_code: cloud?.overview.claudeSubscriptions ? versions?.claude_subscription : undefined,
-  };
+  const login = (id: string) => cloud && takesAgentLogin(cloud.overview, id) ? id : undefined;
+  function saved(id: string) {
+    const agent = login(id);
+    return !!(agent ? versions?.[agentLogins[agent]] : id === "codex" ? versions?.chatgpt : id === "github" ? versions?.github
+      : id === "claude_code" && cloud?.overview.claudeSubscriptions && versions?.claude_subscription);
+  }
+  const where = (here: boolean, inCloud: boolean) =>
+    !cloud ? "" : !here ? "Cloud only" : inCloud ? `${LOCAL_MACHINE} and Cloud` : `${LOCAL_MACHINE} only`;
 
   function row(id: string, name: string, host: string, icon: ReactNode, accounts: Account[] | null, harness?: Harness, failed = false): Row {
-    const inCloud = !!saved[id];
+    const inCloud = saved(id);
     // Not read yet, or not readable: nothing is known about this computer either way.
     if (!accounts) return { id, name, host, icon, harness, connected: inCloud, where: "Saved in Cloud",
       detail: failed ? `Couldn’t check ${LOCAL_MACHINE_LOWER}` : `Checking ${LOCAL_MACHINE_LOWER}…` };
@@ -96,7 +98,7 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
       : harness === "pi" ? known.map(a => a.label).join(", ")
       : known[0]?.detail ?? known[0]?.authType ?? "";
     return { id, name, host, icon, harness, detail, connected: inCloud || onHere,
-      where: !cloud ? "" : !onHere ? "Cloud only" : inCloud ? `${LOCAL_MACHINE} and Cloud` : `${LOCAL_MACHINE} only` };
+      where: where(onHere, inCloud) };
   }
   const signIns: Row[] = [
     ...CONNECTION_AGENTS.map(h => {
@@ -108,8 +110,9 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
       github.account === null ? null : github.account ? [github.account] : [], undefined, github.account === null && !!github.error),
     ...Object.entries(ACP).map(([id, { name, host }]) => {
       const agent = acp.find(a => a.harness === id);
-      return { id, name, host, icon: <AgentIcon harness={id as Harness} brand className="size-5" />, connected: !!agent?.enabled,
-        detail: agent && !agent.installed ? "Not installed" : "", where: cloud ? `${LOCAL_MACHINE} only` : "" };
+      const here = !!agent?.enabled;
+      return { id, name, host, icon: <AgentIcon harness={id as Harness} brand className="size-5" />, connected: here || saved(id),
+        detail: here && !agent.installed ? "Not installed" : "", where: where(here, saved(id)) };
     }),
   ];
   const connected = signIns.filter(s => s.connected);
@@ -141,13 +144,13 @@ export default function YourConnections({ read, cloud, keys, keysError, retryKey
         : keys === null ? keysError ? "Couldn’t load coding plans and API keys." : "Loading coding plans and API keys…" : undefined} />;
     if ("signIn" in view) {
       const { id, name, icon, harness } = signIns.find(s => s.id === view.signIn)!;
-      const agent = acp.find(a => a.harness === id);
+      const agent = login(id);
       return <Panel title={name} icon={icon} back={view.managed ? undefined : back}>
-        {id in ACP ? <AcpPanel agent={agent} close={close} />
+        {id in ACP ? <AcpPanel agent={acp.find(a => a.harness === id)} close={close} />
           : harness ? <AccountList read={read} only={LOCAL} focusAgent={harness} /> : <GithubAccount github={github} />}
-        {cloud && savesToCloud(id) && <section className="space-y-2">
+        {cloud && (agent || savesToCloud(id)) && <section className="space-y-2">
           <h3 className="font-medium">Cloud</h3>
-          <HostedLogins {...cloud} initial={id as "codex"} done={close} />
+          {agent ? <AgentCloudLogin {...cloud} id={agent} /> : <HostedLogins {...cloud} initial={id as "codex"} done={close} />}
         </section>}
         {harness && <PickerSwitch harness={harness} enabled={enabled} />}
       </Panel>;

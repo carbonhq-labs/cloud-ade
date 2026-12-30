@@ -8,8 +8,8 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 import * as carbon from "./carbon.mjs";
-import { createGuestKey, installGuestLogin, personalAgent, readCodexFile } from "./hostedLogins.mjs";
-import { checkGateway, probeServer, runtime } from "./runtime.mjs";
+import { createGuestKey, installFiles, installGuestLogin, loginFiles, personalAgent, readCodexFile } from "./hostedLogins.mjs";
+import { checkGateway, piProviders, probeServer, runtime } from "./runtime.mjs";
 import { proxy, verifyProvider } from "./proxy.mjs";
 import { now, secret } from "./store.mjs";
 import { requireThat, Refusal, sizes } from "./plans.mjs";
@@ -179,7 +179,15 @@ export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(bo
     disconnect(m.id);
     const clone = startup?.repo && !m.session ? { repo: startup.repo, credential: startup.github, token: secret() } : null;
     const subscription = personalAgent(m.harness, m.modelProvider);
-    const gateway = await proxy(credential, deadline, forward, subscription ? null : routeProvider(m.modelProvider) || m.modelProvider, clone, m.gatewayToken, m.kind === "review", login);
+    const grok = m.modelProvider === "grok_subscription";
+    const pi = subscription && m.harness === "pi";
+    const access = pi && grok ? async () => {
+      const token = await credential();
+      return token && JSON.stringify({ xai: JSON.parse(token).access_token });
+    } : credential;
+    const reachable = pi ? piProviders : subscription ? null : routeProvider(m.modelProvider) || m.modelProvider;
+    const gateway = await proxy(access, deadline, forward, reachable, clone, m.gatewayToken, m.kind === "review", login,
+      grok && !pi ? credential : undefined);
     const conn = { gateway, home, deadline };
     connections.set(m.id, conn);
     try {
@@ -199,7 +207,13 @@ export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(bo
         } else {
           await boat("exec", vm, "--", "sh", "-ec", 'test "$(cat "$HOME/.carbon-claude/binding")" = "$1" && test -s "$HOME/.carbon-claude/login"', "sh", binding);
         }
-      } else if (subscription) {
+      } else if (["antigravity","devin"].includes(m.modelProvider)) {
+        const saved = await credential();
+        requireThat(saved, "Reconnect this agent in Settings.", 409);
+        const source = ".carbon-login-" + secret();
+        await upload(boat, vm, source, JSON.stringify(loginFiles(m.modelProvider, saved)));
+        await boat("exec", vm, "--", "python3", "-I", "-c", installFiles, source);
+      } else if (m.modelProvider === "chatgpt") {
         const file = readCodexFile(await credential());
         requireThat(file, "Reconnect Codex on your Mac.", 409);
         const source = ".carbon-login-" + secret();
@@ -245,7 +259,8 @@ export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(bo
   }
   async function start(m, repo, deadline, credential, save, github, login) {
     const config = m.config;
-    if (!config?.build && !(m.session && (m.recoverCrew || m.recoverApi))) requireThat(await credential(), "The owner must connect this provider first.", 409);
+    const saved = config?.build ? null : await credential();
+    if (!config?.build && !(m.session && (m.recoverCrew || m.recoverApi))) requireThat(saved, "The owner must connect this provider first.", 409);
     const ttl = remaining(deadline);
     const checkpoint = async () => {
       deadline = await config.checkpoint?.() ?? deadline;
@@ -257,7 +272,7 @@ export function boatDriver(forward, boat = runBoat, openTunnel = machineLinks(bo
     }
     let vm = m.provider;
     let setup, plan;
-    const agent = config?.build ? null : runtime(m);
+    const agent = config?.build ? null : runtime({ ...m, keys: m.modelProvider === "pi_keys" && saved ? Object.keys(JSON.parse(saved)) : undefined });
     if (!vm) {
       const out = await boat("new", "--type", m.size, "--ttl", ttl, "--visibility", "private",
         ...(config?.restore ? ["--from", config.snapshot] : []),

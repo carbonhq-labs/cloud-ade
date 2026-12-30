@@ -1,6 +1,6 @@
 import { prepareMove } from "./threadTransfer.mjs";
 import { routeProvider } from "./modelSettings.mjs";
-import { exchangeLogin, loginReceipt, personalAgent } from "./hostedLogins.mjs";
+import { exchangeLogin, loginReceipt, personalAgent, signIns } from "./hostedLogins.mjs";
 import { createHmac, hkdfSync } from "node:crypto";
 import { apiEvents } from "./apiEvents.mjs";
 import { apiKeys } from "./apiKeys.mjs";
@@ -17,6 +17,13 @@ function taskOptions(harness, { model, effort, agent }) {
     return { model };
   }
   if (model === undefined && effort === undefined) return;
+  if (Object.hasOwn(signIns, agent ?? "") && !["codex", "claude_code"].includes(harness)) {
+    // These agents publish their own lists, which change without Carbon, so only the shape is checked.
+    requireThat(model === undefined || (typeof model === "string" && /^[a-zA-Z0-9._:/@+-]{1,256}$/.test(model)), "Choose a model for this agent.");
+    requireThat(effort === undefined || (["grok", "pi"].includes(harness) && ["low", "medium", "high", "xhigh", "max"].includes(effort)),
+      "Choose an effort for this model.");
+    return { model, effort };
+  }
   const codex = harness === "codex";
   requireThat(codex || harness === "claude_code", "Choose a supported agent.");
   const models = codex ? ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna"] : ["opus", "sonnet", "haiku", "fable"];

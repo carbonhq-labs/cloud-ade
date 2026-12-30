@@ -1,6 +1,6 @@
 import { defaultTaskModels } from "./connections.mjs";
 import { modelCatalog, routeProvider } from "./modelSettings.mjs";
-import { personalAgent } from "./hostedLogins.mjs";
+import { personalAgent, signIns } from "./hostedLogins.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { canRun, field, now, requireThat } from "./plans.mjs";
 import { resourceAccess } from "./visibility.mjs";
@@ -180,6 +180,7 @@ export function apiKeys(store, models, catalog, verify) {
     const login = await one(`SELECT "expiresAt" FROM session WHERE id=? AND "userId"=?`, session, member);
     const expires = login && Math.floor(new Date(login.expiresAt).getTime() / 1000);
     requireThat(expires > now(), "This sign-in has ended.", 403);
+    const signIn = typeof agent === "string" && Object.hasOwn(signIns, agent) ? signIns[agent] : null;
     const p = project === null ? null : await projectFor(workspace, member, field(project, "project"));
     requireThat(p ? p.id === project : w.owner === member, "Check project.", 403);
     const key = { id: "desktop:" + digest(JSON.stringify([workspace, member, project])), project, expires, desktop: true };
@@ -188,13 +189,14 @@ export function apiKeys(store, models, catalog, verify) {
     const route = settings && settings.routes.find(r => r.pin === agent);
     if (settings) {
       requireThat(route || settings.allowPersonal, "Choose an organization connection.", 403);
-      const effective = model ?? (startingTask && !route ? defaultTaskModels[agent === "codex" ? "codex" : "claude_code"] : undefined);
-      requireThat(!settings.disabled.includes(effective) && (!route || model === undefined || route.model === model),
+      const effective = model ?? (startingTask && !route ? defaultTaskModels[signIn?.[0] ?? "claude_code"] : undefined);
+      requireThat(!settings.disabled.includes(effective) && !settings.disabled.includes(String(effective).split("/").at(-1)) && (!route || model === undefined || route.model === model),
         "Choose an enabled model.", 403);
     }
-    requireThat(route || agent === undefined || (catalog.macLogins && (agent === "codex" || (agent === "claude_subscription" && catalog.claudeSubscriptions))), "Choose a connected agent.");
-    const policy = { harness: route ? route.harness : agent === "codex" ? "codex" : "claude_code",
-      modelProvider: agent === "codex" ? "chatgpt" : agent ?? "anthropic", size: field(size, "size"), dailyLimit: 100 };
+    requireThat(route || agent === undefined || (catalog.macLogins && signIn && (agent === "codex" ||
+      (agent === "claude_subscription" ? catalog.claudeSubscriptions : catalog.agentLogins?.includes(signIn[1])))), "Choose a connected agent.");
+    const policy = { harness: route?.harness ?? signIn?.[0] ?? "claude_code",
+      modelProvider: signIn?.[1] ?? agent ?? "anthropic", size: field(size, "size"), dailyLimit: 100 };
     policy.consent = await approve(w, member, p, { ...policy, consent }, "The connection or project changed. Refresh before sending.", true);
     if (checkouts !== undefined) policy.checkouts = await privateCheckouts(w, member, p, checkouts);
     return { w, member, policy, key, verifiedUntil: verified?.verifiedUntil };

@@ -34,6 +34,7 @@ const acp = (id: string, name: string, ready: boolean): AcpAgent => ({
 });
 const catalog = [acp("devin", "Devin", true), acp("antigravity-acp", "Google Antigravity", false)];
 
+let polls = 0;
 mockIPC((cmd, payload) => {
   const outer = (payload ?? {}) as { cmd?: string; args?: Record<string, unknown> };
   const name = cmd === "server_invoke" ? outer.cmd : cmd;
@@ -46,6 +47,11 @@ mockIPC((cmd, payload) => {
       catalog[at] = { ...catalog[at], enabled: args.enabled as boolean };
       return null;
     }
+    case "start_hosted_agent_login": polls = 0;
+      return { id: "login", url: "https://example.com", code: args.provider === "grok_subscription" ? "ABCD-1234" : null };
+    case "poll_hosted_login": return ++polls > 3 ? { pin: "device:1", label: "sam@example.com" } : null;
+    case "hosted_login": return args.provider === "devin" ? null : { pin: "one", label: "Anthropic, OpenAI" };
+    case "save_hosted_login": case "answer_hosted_login": return null;
     case "agent_auth_options": return [{ id: "api_key", label: "API key", needsKey: true, command: null, hint: null }];
     case "recheck_gh": return true;
     case "get_integrations": return { github: empty ? null : { userId: "sam" } };
@@ -57,7 +63,8 @@ mockIPC((cmd, payload) => {
 const key = (id: string, name: string, provider: string, models: string[]): Connection =>
   ({ id, name, provider, models, baseUrl: "https://example.com/v1", headerNames: [], enabled: true });
 const overview = { user: { id: "sam", email: "sam@example.com" }, claudeSubscriptions: true,
-  versions: empty ? {} : { chatgpt: "one", github: "two" } } as unknown as Overview;
+  macLogins: true, agentLogins: ["grok_subscription", "pi_keys", "antigravity", "devin"],
+  versions: empty ? {} : { chatgpt: "one", github: "two", pi_keys: "three" } } as unknown as Overview;
 
 function Demo() {
   const read = useAccounts("");

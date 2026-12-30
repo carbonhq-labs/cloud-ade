@@ -36,25 +36,35 @@ function referencesAccountData(value) {
     || referencesAccountData(child));
 }
 
-export async function proxy(credential, deadline, forward = fetch, provider = "anthropic", clone, token = secret(), review = false, login) {
-  const [origin, ...paths] = provider === null ? [] : destinations[provider];
+export async function proxy(credential, deadline, forward = fetch, provider = "anthropic", clone, token = secret(), review = false, login, agentLogin) {
+  // pi reaches several providers at once, each under its own name, and gets no key of its own for any of them.
+  const several = Array.isArray(provider);
   if (clone) requireThat(/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]*$/i.test(clone.repo), "Invalid GitHub repository.");
   requireThat(typeof token === "string" && /^[\w-]+$/.test(token) && Number.isSafeInteger(deadline), "Invalid machine gateway.");
   const probe = secret();
   let requests = 0;
   let active = 0;
   const server = createServer(async (req, res) => {
-    const path = req.url.split("?")[0];
+    const address = req.url.split("?")[0];
+    const [, name, rest] = several && /^\/([a-z]+)(\/.*)$/.exec(address) || [];
+    const target = several ? provider.find(p => p === name) : provider;
+    const path = several ? rest : address;
+    const [origin, ...paths] = target ? destinations[target] : [];
     const git = clone && ((req.method === "GET" && req.url === "/repo.git/info/refs?service=git-upload-pack") ||
       (req.method === "POST" && req.url === "/repo.git/git-upload-pack"));
     const authenticated = git ? req.headers.authorization === "Bearer " + (clone.token ?? token) :
       req.headers.authorization === "Bearer " + token ||
-      (provider === "anthropic" && req.headers["x-api-key"] === token);
+      (target === "anthropic" && req.headers["x-api-key"] === token);
     if (now() >= deadline || !authenticated) return res.writeHead(403).end();
     if (req.method === "GET" && req.url === "/health") return res.writeHead(200).end(probe);
     if (login && req.method === "GET" && req.url === "/github-login") {
       const key = await Promise.resolve().then(login).catch(() => null);
       return key && now() < deadline ? res.writeHead(200, { "Cache-Control": "no-store" }).end(key) : res.writeHead(403).end();
+    }
+    if (agentLogin && req.method === "GET" && req.url === "/agent-login") {
+      const token = await Promise.resolve().then(agentLogin).catch(() => null);
+      return token && now() < deadline ? res.writeHead(200, { "Cache-Control": "no-store", "Content-Type": "application/json" }).end(token)
+        : res.writeHead(403).end();
     }
     if (!git && (req.method !== "POST" || !paths.includes(path))) return res.writeHead(403).end();
     if (active >= 8 || ++requests > 600) return res.writeHead(429).end();
@@ -73,6 +83,7 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
       let url = origin + path;
       const headers = {};
       let routed;
+      let own;
       if (git) {
         if (!clone || now() >= deadline) return res.writeHead(403).end();
         url = "https://github.com/" + clone.repo + ".git" + req.url.slice("/repo.git".length);
@@ -99,19 +110,26 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
         if (payload?.background || payload?.prompt?.id || referencesAccountData(payload)) return res.writeHead(403).end();
         if (path === "/v1/responses") body = Buffer.from(JSON.stringify({ ...payload, store: false }));
         if (typeof model !== "string" || !/^[a-zA-Z0-9._:/@+-]{1,256}$/.test(model)) return res.writeHead(400).end();
-        const key = await credential();
+        const saved = await credential();
+        const key = several ? saved && JSON.parse(saved)[target] : saved;
         if (!key || now() >= deadline) return res.writeHead(403).end();
+        own = several && key;
         headers["content-type"] = "application/json";
         if (typeof key === "function") routed = key(payload, abort.signal, path);
-        else if (provider === "anthropic") {
-          if (!/^claude-(haiku|sonnet|opus)-[a-z0-9.-]+$/.test(model)) return res.writeHead(400).end();
+        else if (target === "anthropic") {
+          if (!(several ? /^claude-[a-z0-9.-]+$/ : /^claude-(haiku|sonnet|opus)-[a-z0-9.-]+$/).test(model)) return res.writeHead(400).end();
           headers["anthropic-version"] = "2023-06-01";
           headers["x-api-key"] = key;
           if (req.headers["anthropic-beta"]) headers["anthropic-beta"] = req.headers["anthropic-beta"];
         } else headers.authorization = "Bearer " + key;
       }
       const answer = routed ? await routed : await forward(url, { method: req.method, headers, body, redirect: "error", signal: abort.signal });
-      if (!answer.ok) return res.writeHead(answer.status).end("Provider request failed.");
+      if (!answer.ok) {
+        // pi threads are private and run on their owner's keys, so the owner may read why a provider refused.
+        const reason = own && (await answer.text().catch(() => "")).replaceAll(own, "[key]").slice(0, 2000);
+        return res.writeHead(answer.status, reason ? { "Content-Type": answer.headers.get("content-type") ?? "text/plain" } : {})
+          .end(reason || "Provider request failed.");
+      }
       res.writeHead(200, { "Content-Type": answer.headers.get("content-type") ?? "application/json" });
       await pipeline(Readable.fromWeb(answer.body), res);
     } catch {

@@ -20,7 +20,7 @@ import { secret } from "./store.mjs";
 export const currentLimits = { activeSandboxes: 100, creationRatePerMinute: 12, creationRequestsPerHour: 60, creationRequestsPerDay: 200 };
 
 export async function hostedFixture({ mail, manual = true, workflows = false, upgrade = false, delivery, createGuest = local,
-  betaEmails, wrapServer, deferWorker = false, claudeSubscriptions = false, codeReviews = true, resolveTxt }) {
+  betaEmails, wrapServer, deferWorker = false, claudeSubscriptions = false, agentLogins = [], codeReviews = true, resolveTxt }) {
   const socket = process.env.CARBON_TEST_PG_SOCKET;
   if (!socket?.startsWith("/") || process.env.BOAT_API_KEY) throw new Error("Use a disposable local cluster without live credentials.");
   const name = "host" + randomUUID().replaceAll("-", "");
@@ -32,7 +32,7 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
   const privateKey = keys.privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
   const polar = boatPolarFixture();
   const url = "https://hosted.example.test";
-  const common = { claudeSubscriptions, codeReviews, profile: "boat", deployment: name, url, proofKeys: { publicKey }, organizationId: polar.organizationId,
+  const common = { claudeSubscriptions, agentLogins, codeReviews, profile: "boat", deployment: name, url, proofKeys: { publicKey }, organizationId: polar.organizationId,
     polar: { products: polar.products }, approveHosted: name, workflows, delivery: !!delivery, previewDomain: "apps.preview.test" };
   const dispatchSecret = secret(), workerSecret = secret(), identitySecret = secret(), encryptionSecret = secret();
   const services = [];
@@ -88,6 +88,7 @@ export async function hostedFixture({ mail, manual = true, workflows = false, up
         return new Response(null, { status: headers["x-api-key"] === "sk-ant-api-rejected" ? 401 : 200 });
       }
       if (!headers.authorization?.startsWith("Bearer ")) return new Response(null, { status: 401 });
+      if (endpoint === "https://api.x.ai/v1/models") return new Response(null, { status: headers.authorization.endsWith("-rejected") ? 401 : 200 });
       if (endpoint === "https://api.github.com/user") return Response.json({ login: "sam" });
       if (endpoint === "https://api.github.com/repos/studio/library") return Response.json({ full_name: "studio/library", default_branch: "main" });
       if (endpoint === "https://api.github.com/repos/studio/library/branches/main") return Response.json({ name: "main", commit: { sha: "c".repeat(40) } });

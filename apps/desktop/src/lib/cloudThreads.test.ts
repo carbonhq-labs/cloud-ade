@@ -93,6 +93,26 @@ it("says plainly why a start cannot go ahead", async () => {
   invoke.mockResolvedValue("Sam");
   request.mockImplementation(async (path: string) => path === "desktop/create" ? {} : { state: "failed", status: 502 });
   await expect(lib.startCloudThread("s3", { terms, prompt: "Hi" })).rejects.toThrow("couldn’t start");
+  request.mockImplementation(async (path: string) => path === "desktop/create" ? {} : { state: "failed", status: 424 });
+  await expect(lib.startCloudThread("s3", { terms, prompt: "Hi" })).rejects.toThrow("no key for this model");
+});
+
+it("runs each agent on the sign-in saved for it, and lets pi's model pick between its two", () => {
+  const overview = { ...account([]), agentLogins: ["grok_subscription", "pi_keys", "antigravity", "devin"] };
+  const start = (harness: string, versions: object, model?: string) => {
+    const terms = lib.cloudTerms({ ...overview, versions: { github: "git", ...versions } }, overview.workspaces[0], "app", "small", harness, model);
+    return typeof terms === "string" ? terms : terms.body;
+  };
+  const both = { pi_keys: "keys", grok_subscription: "grok" };
+  expect(start("grok", both)).toMatchObject({ agent: "grok", consent: { model: "grok" } });
+  expect(start("acp:antigravity-acp", { antigravity: "google" })).toMatchObject({ agent: "antigravity", consent: { model: "google" } });
+  expect(start("acp:devin", { devin: "cog" })).toMatchObject({ agent: "devin", consent: { model: "cog" } });
+  expect(start("pi", both, "xai/grok-4.7")).toMatchObject({ agent: "pi_grok", consent: { model: "grok" } });
+  expect(start("pi", both, "openai/gpt-5.5")).toMatchObject({ agent: "pi", consent: { model: "keys" } });
+  expect(start("pi", { pi_keys: "keys" }, "xai/grok-4.7")).toMatchObject({ agent: "pi" });
+  expect(start("pi", both, "kimi-coding/k2.5")).toMatch(/Anthropic, OpenAI and xAI/);
+  expect(start("pi", { grok_subscription: "grok" }, "openai/gpt-5.5")).toMatch(/Choose a Grok model/);
+  expect(start("acp:devin", {})).toMatch(/Connect this agent/);
 });
 
 it("wakes a sleeping machine once however many messages wait on it", async () => {
