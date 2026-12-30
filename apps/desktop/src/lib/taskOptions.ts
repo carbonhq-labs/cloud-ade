@@ -25,7 +25,7 @@ export type TaskOptions = {
 };
 
 export type Destination = {
-  privateTask?: boolean; cloudReady?: boolean;
+  privateTask?: boolean; overview?: Overview; cloudReady?: boolean;
   configuring?: { repo: string; cancel: () => void };
   repositories?: CloudRepositoryProps;
   projectId?: string; projectName?: string; fixedBranch?: string; repo?: string;

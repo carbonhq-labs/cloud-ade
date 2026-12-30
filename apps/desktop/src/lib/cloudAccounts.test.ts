@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { savedSignIns, takesAgentLogin } from "./cloudAccounts";
+import { cloudAgents, savedSignIns, takesAgentLogin } from "./cloudAccounts";
+import type { Harness } from "@/types/events";
 import type { Overview } from "./workspaceCloud";
 
 const every = ["chatgpt", "claude_subscription", "grok_subscription", "pi_keys", "antigravity", "devin"];
@@ -24,4 +25,14 @@ it("keeps a saved sign-in in reach once the service stops offering it", () => {
   expect(takesAgentLogin(off, "acp:devin")).toBe(true);
   expect(takesAgentLogin(off, "grok")).toBe(false);
   expect(takesAgentLogin(off, "toString")).toBe(false);
+});
+
+it("offers a Cloud thread every agent Cloud can run for the reader", () => {
+  const local: Harness[] = ["claude_code", "codex", "pi", "fx", "grok"];
+  // Offered but not connected yet still shows, and says to connect it, as Codex does.
+  expect(cloudAgents(account({ versions: {} }), local)).toEqual(["claude_code", "codex", "pi", "grok"]);
+  // Saved in Cloud is enough: this Mac need not have the agent turned on.
+  expect(cloudAgents(account({}), ["codex"])).toEqual(["codex", "grok", "pi", "acp:antigravity-acp", "acp:devin"]);
+  // A service from before these sign-ins runs the two it always did.
+  expect(cloudAgents(account({ agentLogins: undefined }), local)).toEqual(["claude_code", "codex"]);
 });

@@ -83,6 +83,7 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
       let url = origin + path;
       const headers = {};
       let routed;
+      let own;
       if (git) {
         if (!clone || now() >= deadline) return res.writeHead(403).end();
         url = "https://github.com/" + clone.repo + ".git" + req.url.slice("/repo.git".length);
@@ -112,6 +113,7 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
         const saved = await credential();
         const key = several ? saved && JSON.parse(saved)[target] : saved;
         if (!key || now() >= deadline) return res.writeHead(403).end();
+        own = several && key;
         headers["content-type"] = "application/json";
         if (typeof key === "function") routed = key(payload, abort.signal, path);
         else if (target === "anthropic") {
@@ -122,7 +124,12 @@ export async function proxy(credential, deadline, forward = fetch, provider = "a
         } else headers.authorization = "Bearer " + key;
       }
       const answer = routed ? await routed : await forward(url, { method: req.method, headers, body, redirect: "error", signal: abort.signal });
-      if (!answer.ok) return res.writeHead(answer.status).end("Provider request failed.");
+      if (!answer.ok) {
+        // pi threads are private and run on their owner's keys, so the owner may read why a provider refused.
+        const reason = own && (await answer.text().catch(() => "")).replaceAll(own, "[key]").slice(0, 2000);
+        return res.writeHead(answer.status, reason ? { "Content-Type": answer.headers.get("content-type") ?? "text/plain" } : {})
+          .end(reason || "Provider request failed.");
+      }
       res.writeHead(200, { "Content-Type": answer.headers.get("content-type") ?? "application/json" });
       await pipeline(Readable.fromWeb(answer.body), res);
     } catch {

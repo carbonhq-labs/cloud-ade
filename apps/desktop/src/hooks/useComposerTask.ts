@@ -212,7 +212,7 @@ export function useComposerTask({ projects, path, branches, draft, update, local
     privateSetup,
     cloudStart: privateTask ? cloudStart : undefined, change, sentLocal, sendCloud, launch, reset: () => setFresh({}),
     held: pending ? "Starting Cloud task…" : problem, destination: { active: ready && !!options.cloud, select,
-      privateTask, repositories, configuring,
+      privateTask, overview, repositories, configuring,
       cloudReady: !!primary && !extra && !!overview?.versions?.github && validCheckouts,
       fixedBranch: privateTask ? checkouts?.[0]?.branch ?? project?.branch : undefined,
       projectId: picked?.id, projectName: picked?.name || picked?.repo,

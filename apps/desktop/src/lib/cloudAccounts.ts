@@ -1,4 +1,4 @@
-import type { AgentAccounts } from "@/types/events";
+import type { AgentAccounts, Harness } from "@/types/events";
 import type { Overview } from "./workspaceCloud";
 
 export function cloudAccountState(agent: AgentAccounts | null | undefined) {
@@ -86,6 +86,16 @@ export function savedSignIns(overview: Overview) {
     const runs = connection === "chatgpt" || (connection === "claude_subscription" ? overview.claudeSubscriptions : overview.agentLogins?.includes(connection));
     return runs && version ? [{ ...signIn, version }] : [];
   });
+}
+
+/// The agents a private Cloud thread can start on: Claude Code and Codex always, then the reader's own
+/// that Cloud offers, and any saved there, which need not be turned on for this Mac.
+export function cloudAgents(overview: Overview, enabled: Harness[]): Harness[] {
+  const saved = new Set<string>(savedSignIns(overview).map(s => s.harness));
+  const runs = (h: Harness) => h === "claude_code" || h === "codex" || saved.has(h) ||
+    (Object.hasOwn(agentLogins, h) && offersAgentLogin(overview, h as LoginAgent));
+  const own = enabled.filter(runs);
+  return [...own, ...([...saved] as Harness[]).filter(h => !own.includes(h) && Object.hasOwn(agentLogins, h))];
 }
 
 export type CloudLoginSettings = { disabled: CloudProvider[]; codex: boolean; claude: boolean };

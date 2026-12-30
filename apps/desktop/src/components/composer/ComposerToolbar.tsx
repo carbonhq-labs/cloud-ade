@@ -169,7 +169,7 @@ export default function ComposerToolbar({
       onFastChange={onFastChange}
       isNewSession={isNewSession}
       switchingTo={conversation?.switchingTo}
-      privateTask={managed?.privateTask}
+      cloud={managed?.privateTask ? managed.overview : undefined}
       allowHandoff={!!conversation && !conversation.machine?.progress && !conversation.handoffLocked}
       busy={busy}
       onChange={onModelChange}
@@ -214,7 +214,7 @@ export default function ComposerToolbar({
           locked={!!conversation?.switchingTo || lockedMidTurn(harness, "stance", busy)}
         />
       )}
-      {isAcp(harness) && (
+      {isAcp(harness) && !managed?.privateTask && (
         <AgentModeSelector
           key={`${server}:${harness}:${sessionId}`}
           server={server}

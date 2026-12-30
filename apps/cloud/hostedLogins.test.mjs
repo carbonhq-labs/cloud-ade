@@ -316,6 +316,19 @@ test("agent launches hold no key, and pi and Grok reach Carbon for theirs", asyn
   assert.equal((await fetch(`http://127.0.0.1:${gateway.port}/agent-login`, { headers: { authorization: "Bearer " + gateway.token } })).status, 403);
 });
 
+test("pi says why a provider refused, and never repeats the key", async t => {
+  const refuse = async () => Response.json({ error: "No credits left for " + piKeys.xai }, { status: 403 });
+  const ask = async (provider, path, saved) => {
+    const gateway = await proxy(async () => saved, now() + 60, refuse, provider, null, undefined, false, undefined);
+    t.after(gateway.close);
+    const answer = await fetch(`http://127.0.0.1:${gateway.port}${path}`, { method: "POST",
+      headers: { authorization: "Bearer " + gateway.token }, body: JSON.stringify({ model: "grok-4.7" }) });
+    return [answer.status, await answer.text()];
+  };
+  assert.deepEqual(await ask(["xai"], "/xai/v1/responses", JSON.stringify(piKeys)), [403, '{"error":"No credits left for [key]"}']);
+  assert.deepEqual(await ask("xai", "/v1/responses", piKeys.xai), [403, "Provider request failed."]);
+});
+
 test("agent sign-ins are saved, renewed, used by private threads and removed", { skip: !process.env.CARBON_TEST_PG_SOCKET }, async t => {
   const home = mkdtempSync(join(tmpdir(), "agent-login-test-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
