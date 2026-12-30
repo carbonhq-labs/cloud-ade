@@ -445,3 +445,12 @@ it("opens the reports and privacy controls directly from settings search", async
     expect(document.activeElement?.getAttribute("data-setting")).toBe(label);
   }
 });
+
+it("lands on Your connections for a provider that is not connected yet", async () => {
+  for (const name of ["Devin", "Kimi Code"]) {
+    await type(name);
+    await press("Enter");
+    expect(title()).toBe("Models");
+    expect(document.activeElement?.getAttribute("data-setting"), name).toBe("Your connections");
+  }
+});

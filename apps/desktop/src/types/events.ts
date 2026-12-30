@@ -1008,7 +1008,11 @@ export type InstallError = { "stage": "install", message: string, } | { "stage":
 /**
  * What the settings dialog draws. `None` is a tracker nobody has connected.
  */
-export type IntegrationsView = { linear: TrackerAccount | null, github: TrackerAccount | null, };
+export type IntegrationsView = { linear: TrackerAccount | null, github: TrackerAccount | null, 
+/**
+ * Why `gh` could not say who is signed in, which is not the same as nobody.
+ */
+githubError: string | null, };
 
 export type Interruption = { id: string, reason: string, message: string, at: string, resumedAt: string | null, };
 

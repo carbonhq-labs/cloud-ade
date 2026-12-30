@@ -104,7 +104,7 @@ export function HostedLogins({ overview, workspace, done, initial }: Props & { d
               show(open ? null : id);
               if (!open && isClaude) setDrawer(true);
             }}>
-            {id === "github" ? <GitHubIcon className="size-4" /> : <AgentIcon harness={id} className="size-4" />}
+            {id === "github" ? <GitHubIcon className="size-4" /> : <AgentIcon harness={id} brand className="size-4" />}
             <span className="mr-auto font-medium">{card.name}</span>
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               {connected ? <><Check className="size-3.5" />Saved in Cloud</> :

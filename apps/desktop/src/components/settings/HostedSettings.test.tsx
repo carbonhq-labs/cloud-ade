@@ -77,7 +77,7 @@ it("shows saved subscriptions and API keys and updates new composer defaults imm
     return [];
   });
   await act(() => root.render(<TooltipProvider><ModelsSettings /><ComposerReader /></TooltipProvider>));
-  expect(document.querySelector('[data-setting="Codex"]')?.textContent).toContain("Saved in Cloud");
+  expect(document.querySelector('[data-setting="Codex"]')?.textContent).toContain("Cloud only");
   expect(document.body.textContent).toContain("Anthropic API key");
   const picker = document.querySelector<HTMLElement>("[data-composer-model]")!;
   expect(picker.textContent).toContain("Claude OpusHigh");

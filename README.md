@@ -179,7 +179,8 @@ Full licence texts are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 
 **Marks.** The [pi](https://pi.dev) mark is MIT, © Earendil Inc. &
 Contributors. Claude's and OpenAI's are their owners' trademarks and only name
-the agent a session runs on.
+the agent a session runs on. Most provider marks in Settings come from
+[Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).
 
 **Transcription.** Dictation runs locally on
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT).

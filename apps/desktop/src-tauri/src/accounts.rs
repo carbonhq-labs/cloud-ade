@@ -469,7 +469,7 @@ async fn probe(harness: Harness, cwd: &str) -> anyhow::Result<Vec<Account>> {
                 provider: matches!(harness, Harness::Pi | Harness::Fx).then(|| provider.to_string()),
                 label: label.to_string(),
                 state: AccountState::LoggedIn,
-                detail: Some("Managed in Your connections".into()),
+                detail: Some("Managed by Carbon".into()),
                 auth_type: Some(if id == "claude_subscription" {
                     "Subscription".into()
                 } else {

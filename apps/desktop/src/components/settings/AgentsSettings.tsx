@@ -70,7 +70,8 @@ export default function AgentsSettings({ cwd }: { cwd: string }) {
   );
 }
 
-function AgentRow({ agent, server, onToggle, onRemove }: { agent: AcpAgent; server: ServerId; onToggle: (on: boolean) => Promise<void>; onRemove: () => Promise<void> }) {
+/// Without `onToggle` it draws no switch, for a panel with a button of its own.
+export function AgentRow({ agent, server, onToggle, onRemove }: { agent: AcpAgent; server: ServerId; onToggle?: (on: boolean) => Promise<void>; onRemove: () => Promise<void> }) {
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [command, setCommand] = useState(agent.executable);
@@ -89,7 +90,7 @@ function AgentRow({ agent, server, onToggle, onRemove }: { agent: AcpAgent; serv
   return (
     <div className="flex flex-col">
       <div className="flex items-start gap-3">
-        <AgentIcon harness={agent.harness} server={server} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <AgentIcon harness={agent.harness} server={server} brand className="mt-0.5 size-4 shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="flex flex-wrap items-center gap-x-2 text-ui"><span className="font-medium">{agent.name}</span><span className="text-muted-foreground">{status}</span></p>
           {agent.description && <p className="line-clamp-2 text-ui text-muted-foreground">{agent.description}</p>}
@@ -105,7 +106,7 @@ function AgentRow({ agent, server, onToggle, onRemove }: { agent: AcpAgent; serv
               {agent.custom && <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}><TrashOutline12 className="size-3" />Remove</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Switch aria-label={`Show ${agent.name} in the agent picker`} checked={agent.enabled} disabled={busy || (!agent.supported && !agent.enabled)} onCheckedChange={(on) => void run(() => onToggle(on))} />
+          {onToggle && <Switch aria-label={`Show ${agent.name} in the agent picker`} checked={agent.enabled} disabled={busy || (!agent.supported && !agent.enabled)} onCheckedChange={(on) => void run(() => onToggle(on))} />}
         </div>}
       </div>
       {editing && <form className="mt-2 flex flex-col gap-2 pl-7" onSubmit={(event) => { event.preventDefault(); void run(() => saveExecutable(command.trim())); }}>

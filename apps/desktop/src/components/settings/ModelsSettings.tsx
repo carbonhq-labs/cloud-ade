@@ -1,27 +1,26 @@
-import { useEffect, useState } from "react";
-import AgentIcon from "@/components/AgentIcon";
-import GitHubIcon from "@/components/GitHubIcon";
-import { HostedLogins } from "@/components/cloud/HostedLogins";
+import { useEffect, useState, type ComponentProps } from "react";
+import { ProviderSettings } from "@/components/cloud/Connections";
 import ModelSelector from "@/components/composer/ModelSelector";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { useComposerPrefs } from "@/hooks/useComposerPrefs";
-import { setAgentEnabled, useEnabledAgents } from "@/hooks/useEnabledAgents";
+import { useEnabledAgents } from "@/hooks/useEnabledAgents";
 import { isAcp } from "@/lib/acpAgents";
 import { cacheFxModels, readFxModelCache, recordFxPick, repairFxModel } from "@/lib/fxModelPrefs";
-import { AGENT_NAMES, rememberedModel, usableEffort, usableModel } from "@/lib/model";
+import { rememberedModel, usableEffort, usableModel } from "@/lib/model";
 import { invoke, listen, LOCAL } from "@/lib/transport";
-import { request, loadOverview, nativeMac, useCloudAccount, type Overview } from "@/lib/workspaceCloud";
+import { request, loadOverview, nativeMac, useCloudAccount, useCloudPlan } from "@/lib/workspaceCloud";
 import type { Harness, Model } from "@/types/events";
 import OrganizationModels from "./OrganizationModels";
-import type { ModelState } from "./modelConnections";
-import AccountsSettings from "./AccountsSettings";
-import { drawer } from "./ConnectionCard";
+import { AccountList, useAccounts } from "./AccountsSettings";
+import type { Action, Draft, ModelState } from "./modelConnections";
+import YourConnections from "./YourConnections";
 
 export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
   const { overview, w } = useCloudAccount(true);
-  const shared = nativeMac && overview?.hosted?.setup && overview.privateTasks && overview.macLogins && w?.owner && w.plan;
+  const hasPlan = useCloudPlan();
+  const read = useAccounts(cwd);
+  const cloud = nativeMac && overview?.hosted?.setup && overview.privateTasks && overview.macLogins && w?.owner && w.plan
+    ? { overview, workspace: w.id } : undefined;
+  const scope = overview && JSON.stringify([overview.user.id, w?.id]);
   return <div className="settings-stack">
     <section className="settings-section" data-setting="Defaults">
       <header><h2>Defaults</h2><p className="text-muted-foreground">New threads start with your last composer choices.</p></header>
@@ -32,11 +31,13 @@ export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
         </div>
       </div>
     </section>
-    {shared && <SharedConnections key={JSON.stringify([overview.user.id, w.id])} overview={overview} workspace={w.id} />}
-    {overview && w?.modelSettings && <WorkspaceModels key={JSON.stringify([overview.user.id, w.id])} workspace={w.id} />}
-    <section className="settings-section" data-setting={shared ? "Local agents" : "Your connections"}>
-      <h2>{shared ? "Local agents" : "Your connections"}</h2>
-      <AccountsSettings cwd={cwd} shared={shared ? { claude: !!overview.claudeSubscriptions } : undefined} />
+    {overview && w?.modelSettings
+      ? <WorkspaceConnections key={scope} workspace={w.id} read={read} cloud={cloud} />
+      : <YourConnections key={scope} read={read} cloud={cloud} retryKeys={() => {}} />}
+    {hasPlan && <ProviderSettings />}
+    <section className="settings-section" data-setting="Local agents">
+      <h2>Local agents</h2>
+      <AccountList read={read} />
     </section>
   </div>;
 }
@@ -48,11 +49,14 @@ async function configure<T>(workspace: string, models: object) {
   return request<T>("provision", { models }, ticket);
 }
 
-function WorkspaceModels({ workspace }: { workspace: string }) {
+/// The reader's connections and the workspace's, which are read and changed as one.
+function WorkspaceConnections({ workspace, read, cloud }: Pick<ComponentProps<typeof YourConnections>, "read" | "cloud"> & { workspace: string }) {
   const [state, set] = useState<SavedModels>();
   const [details, list] = useState<Model[]>([]);
   const [error, fail] = useState("");
   const [generation, refresh] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const retry = () => refresh(n => n + 1);
   useEffect(() => {
     let live = true;
     fail("");
@@ -64,20 +68,27 @@ function WorkspaceModels({ workspace }: { workspace: string }) {
       .then(rows => { if (live) list(rows.flat().filter(Boolean)); });
     return () => { live = false; };
   }, [workspace, generation]);
-  if (error) return <div role="alert">{error} <Button size="sm" onClick={() => refresh(n => n + 1)}>Retry</Button></div>;
-  if (!state) return <p role="status">Loading model connections…</p>;
-  const revision = state.revision;
-  return <OrganizationModels state={state} details={details} catalog={details.map(m => m.id)}
-    change={async action => {
+  const revision = state?.revision;
+  const keys = state && {
+    state, catalog: details.map(m => m.id),
+    change: async (action: Action) => {
+      setSaving(true);
       try {
         set(await configure<SavedModels>(workspace, { ...action, revision }));
         void loadOverview().catch(() => fail("Refresh to see your new model choices."));
       } catch (e) {
-        if ((e as { status?: number }).status === 409) refresh(n => n + 1);
+        if ((e as { status?: number }).status === 409) retry();
         throw e;
-      }
-    }}
-    check={async (draft, id) => (await configure<{ models: string[] }>(workspace, { op: "check", draft, id, revision })).models} />;
+      } finally { setSaving(false); }
+    },
+    check: async (draft: Draft, id?: string) =>
+      (await configure<{ models: string[] }>(workspace, { op: "check", draft, id, revision })).models,
+  };
+  // Both halves save against one revision, so a change to either holds the other.
+  return <fieldset disabled={saving} className="contents">
+    <YourConnections read={read} cloud={cloud} keys={keys ?? null} keysError={error} retryKeys={retry} />
+    {keys && <OrganizationModels {...keys} details={details} />}
+  </fieldset>;
 }
 
 function DefaultModel() {
@@ -124,45 +135,4 @@ function DefaultModel() {
         if (cached?.length) setResult({ harness: "fx", models: cached });
       }} />
   </div>;
-}
-
-type SharedProvider = "codex" | "claude_code" | "github";
-
-function SharedConnections({ overview, workspace }: { overview: Overview; workspace: string }) {
-  const [initial, setInitial] = useState<SharedProvider>();
-  const enabled = useEnabledAgents();
-  const { versions, claudeSubscriptions } = overview;
-  const rows: SharedProvider[] = ["codex"];
-  if (claudeSubscriptions) rows.push("claude_code");
-  rows.push("github");
-  return <section className="settings-section" data-setting="Your connections">
-    <header><h2>Your connections</h2><p className="text-muted-foreground">Connect once for this Mac and Cloud.</p></header>
-    <div className="settings-card settings-rows">
-      {rows.map(id => {
-        const label = id === "github" ? "GitHub" : AGENT_NAMES[id];
-        const saved = id === "github" ? versions.github : id === "codex" ? versions.chatgpt : versions.claude_subscription;
-        const on = id !== "github" && enabled.includes(id);
-        return <div key={id} data-setting={label} className="flex items-center gap-3">
-          {id === "github" ? <GitHubIcon className="size-5" /> : <AgentIcon harness={id} className="size-5" brand />}
-          <div className="mr-auto">{label}
-            <p className="text-muted-foreground">{saved ? "Saved in Cloud" : "Not connected to Cloud"}</p>
-          </div>
-          <Button size="sm" variant="outline" aria-label={`${saved ? "Manage" : "Connect"} ${label}`}
-            onClick={() => setInitial(id)}>{saved ? "Manage" : "Connect"}</Button>
-          {id !== "github" && <Switch aria-label={`Show ${label} in the agent picker`} checked={on}
-            disabled={on && enabled.length === 1} onCheckedChange={value => setAgentEnabled(id, value)} />}
-        </div>;
-      })}
-      {versions.anthropic && <div className="flex items-center gap-3">
-        <AgentIcon harness="claude_code" className="size-5" brand />Anthropic API key
-      </div>}
-    </div>
-    <Dialog open={!!initial} onOpenChange={open => { if (!open) setInitial(undefined); }}>
-      <DialogContent className={`${drawer} content-start`}>
-        <DialogTitle>Connections</DialogTitle>
-        <DialogDescription>{overview.user.email ?? overview.user.name}</DialogDescription>
-        {initial && <HostedLogins overview={overview} workspace={workspace} initial={initial} done={() => setInitial(undefined)} />}
-      </DialogContent>
-    </Dialog>
-  </section>;
 }
