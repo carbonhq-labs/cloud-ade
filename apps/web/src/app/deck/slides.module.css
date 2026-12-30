@@ -258,21 +258,9 @@ td[data-carbon] .dot { background: var(--accent); }
 .stmt tr[data-sub] th { font-weight: 400; color: var(--muted); padding-left: 16px; }
 .stmt tr[data-sub] td { color: var(--muted); }
 
-.callouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: auto; }
+.callouts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: auto; }
 .callouts p { margin: 0; padding: 20px 22px; border-radius: 14px; background: var(--wash); font-size: 17px; line-height: 1.4; color: #3a3a3f; }
 .callouts strong { display: block; margin-bottom: 6px; font-size: 30px; font-weight: 500; letter-spacing: -0.03em; color: var(--accent); }
-
-/* The deal */
-.deal { display: grid; grid-template-columns: 1.3fr 1fr; gap: 64px; flex: 1; }
-.dealNum { margin: 0; font-size: 220px; font-weight: 500; line-height: 0.85; letter-spacing: -0.06em; }
-.dealTerms { margin: 20px 0 44px; font-size: 24px; color: var(--muted); }
-.uses { display: flex; flex-direction: column; gap: 18px; }
-.use p { margin: 8px 0 0; font-size: 17px; color: #3a3a3f; }
-.use strong { color: var(--ink); }
-.useBar { height: 10px; border-radius: 5px; background: var(--wash); overflow: hidden; }
-.useBar i { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
-.milestones { display: flex; flex-direction: column; padding: 32px; border-radius: 20px; background: var(--wash); }
-.milestones canvas { align-self: flex-end; margin-top: auto; }
 
 /* Purpose path: three steps that darken as the business moves toward the AI itself. */
 .path { display: grid; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 20px; min-height: 0; margin: 0; padding: 0; list-style: none; }
