@@ -463,7 +463,7 @@ export const SLIDES: Slide[] = [
           <div className={s.layer}><span>People</span><p>Developers, designers and their teams</p><em>Board · issues · pull requests</em></div>
           <div className={s.layer} data-carbon><span>Carbon app</span><p>Chat, crew, changes, canvas, Pages, video, browser</p><em>macOS · Windows and Linux in beta · iOS</em></div>
           <div className={s.layer} data-carbon><span>Carbon server</span><p>Sessions, worktrees, Atoms, automations, the <code>carbon</code> CLI</p><em>Your Mac · a Linux box · Carbon Cloud</em></div>
-          <div className={s.layer}><span>Agent CLIs</span><p>Claude Code, Codex, pi, Grok Build, fx, any ACP agent</p><em>Official, unmodified binaries</em></div>
+          <div className={s.layer} data-next><span>Agent CLIs</span><p>Claude Code, Codex, pi, Grok Build, fx, any ACP agent</p><em>Official, unmodified binaries today · Carbon&apos;s own next</em></div>
           <div className={s.layer} data-next><span>Infrastructure</span><p>The machines cloud sessions run on, then the GPUs that serve models</p><em>A VM provider today · Carbon&apos;s own next</em></div>
           <div className={s.layer} data-next><span>Models</span><p>Anthropic, OpenAI, xAI, Google, Mistral, open weights</p><em>Users&apos; own plans today · Carbon gateway and models next</em></div>
         </div>
@@ -702,7 +702,7 @@ export const SLIDES: Slide[] = [
       <>
         <Title>Five advantages, each one hard for a lab or a code-only ADE to copy.</Title>
         <ol className={s.advantages}>
-          <li><p className={s.cardTitle}>Neutral by construction</p><p>Carbon spawns the official, unmodified agent CLIs, the setup Anthropic&apos;s terms allow, so users keep their own subscriptions. No lab can be neutral about its rivals.</p></li>
+          <li><p className={s.cardTitle}>Neutral by construction</p><p>Carbon spawns the official, unmodified agent CLIs, the setup Anthropic&apos;s terms allow, so users keep their own subscriptions. No lab can be neutral about its rivals. Carbon&apos;s own agent CLI will be one choice among all the others.</p></li>
           <li><p className={s.cardTitle}>Beyond code</p><p>The only ADE with a design canvas, Pages, slides and video beside the agents. It opens a second market of designers who code.</p></li>
           <li><p className={s.cardTitle}>Always on</p><p>Sessions outlive the app, Atoms keep a memory and routines, and Board gives people and agents one place to hand off work.</p></li>
           <li><p className={s.cardTitle}>Cheaper compute</p><p>Machines run on Carbon&apos;s VM provider, which keeps cloud plans at a 63–67% gross margin in 2029. On a retail sandbox, every plan would lose money.</p></li>
@@ -731,7 +731,7 @@ export const SLIDES: Slide[] = [
           </div>
           <div className={s.card}>
             <p className={s.cardKicker}>Intellectual property</p>
-            <ul className={s.list}><li>Apache-2.0 code: the moat is brand, design and pace, not the licence</li><li>The Carbon brand and the Carbon Sans typeface</li><li>Know-how across six agent protocols</li><li>Future: Carbon&apos;s infrastructure, gateway and coding models stay proprietary</li></ul>
+            <ul className={s.list}><li>Apache-2.0 code: the moat is brand, design and pace, not the licence</li><li>The Carbon brand and the Carbon Sans typeface</li><li>Know-how across six agent protocols</li><li>Future: Carbon&apos;s agent CLI, infrastructure, gateway and coding models stay proprietary</li></ul>
           </div>
         </div>
       </>
