@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { REPO } from "@/lib/links";
 import { count, money, pct } from "./format";
 import { Molecule } from "./Molecule";
+import { Stack } from "./Stack";
+import { CloudWindow, WorkspaceWindow } from "./Windows";
 import {
   ASSUMPTIONS, BOOTSTRAP, BOOTSTRAP_CASES, BOOTSTRAP_RUNWAY, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, lifetimeValue,
   type BootstrapCase, type BootstrapMonth, type ScenarioId, type YearResult,
@@ -30,6 +32,23 @@ function Tag({ kind = "proposal" }: { kind?: "proposal" | "placeholder" | "assum
 }
 
 /// One cell of the feature matrix: a filled dot, a half dot, or a dash.
+/// One step of the plan: its card, and what it looks like beside it.
+function Step({ no, when, title, tone, visual, children }: {
+  no: string; when: string; title: string; tone?: "wash" | "ink"; visual: ReactNode; children: ReactNode;
+}) {
+  return (
+    <div className={s.path}>
+      <div className={s.step} data-tone={tone}>
+        <span className={s.stepNo}>{no}</span>
+        <p className={s.stepWhen}>{when}</p>
+        <p className={s.stepTitle}>{title}</p>
+        <p className={s.stepText}>{children}</p>
+      </div>
+      {visual}
+    </div>
+  );
+}
+
 function Mark({ v }: { v: string }) {
   if (v === "y") return <span className={s.dot} aria-label="Yes" />;
   if (v === "p") return <span className={s.half} aria-label="Partial" />;
@@ -327,31 +346,27 @@ export const SLIDES: Slide[] = [
     ),
   },
   {
-    id: "path", chapter: "Purpose",
+    id: "workspace", chapter: "Purpose",
     render: () => (
-      <>
-        <Title>One workspace first, then the compute and the AI behind it.</Title>
-        <ol className={s.path}>
-          <li className={s.step}>
-            <span className={s.stepNo}>01</span>
-            <p className={s.stepWhen}>The product · now</p>
-            <p className={s.stepTitle}>A free, open-source workspace</p>
-            <p className={s.stepText}>Write code, design on a canvas and make documents and videos beside Claude Code, Codex, pi, Grok, Antigravity, fx, Mistral or any ACP agent.</p>
-          </li>
-          <li className={s.step} data-tone="wash">
-            <span className={s.stepNo}>02</span>
-            <p className={s.stepWhen}>The business today · 2027</p>
-            <p className={s.stepTitle}>Cloud plans for the agents</p>
-            <p className={s.stepText}>The app stays free. Cloud plans sell machine minutes and AI credits from $15 a month, and enterprise plans follow in mid 2027.</p>
-          </li>
-          <li className={s.step} data-tone="ink">
-            <span className={s.stepNo}>03</span>
-            <p className={s.stepWhen}>The business next · 2028+</p>
-            <p className={s.stepTitle}>Own infrastructure, gateway and models</p>
-            <p className={s.stepText}>Carbon&apos;s own machines under the cloud plans, an AI gateway that makes credits cheaper, then Carbon&apos;s own coding models.</p>
-          </li>
-        </ol>
-      </>
+      <Step no="01" when="The product · now" title="A free, open-source workspace" visual={<WorkspaceWindow />}>
+        Write code, design on a canvas and make documents and videos beside Claude Code, Codex, pi, Grok, Antigravity, fx, Mistral or any ACP agent.
+      </Step>
+    ),
+  },
+  {
+    id: "cloud", chapter: "Purpose",
+    render: () => (
+      <Step no="02" when="The business today · 2027" title="Cloud plans for the agents" tone="wash" visual={<CloudWindow />}>
+        The app stays free. Cloud plans sell machine minutes and AI credits from $15 a month, and enterprise plans follow in mid 2027.
+      </Step>
+    ),
+  },
+  {
+    id: "stack", chapter: "Purpose",
+    render: () => (
+      <Step no="03" when="The business next · 2028+" title="Own infrastructure, gateway and models" tone="ink" visual={<Stack />}>
+        Carbon&apos;s own machines under the cloud plans, an AI gateway that makes credits cheaper, then Carbon&apos;s own coding models.
+      </Step>
     ),
   },
   {
