@@ -671,7 +671,7 @@ export const SLIDES: Slide[] = [
                 <p className={s.founderName}>Lucas Huang</p>
                 <p className={s.cardKicker}>Co-founder · founding designer</p>
                 <ul className={s.list}>
-                  <li>Designed Carbon&apos;s landing page for designers</li>
+                  <li>Designed Carbon&apos;s branding</li>
                   <li>Freelance product designer, LuHu, 2023–2025</li>
                   <li>Founding designer, Hyperloop Global, 2022–2023: owned its design system, after a year as design lead</li>
                   <li>UX lead, mobile, VoGro, 2020–2021: led the mobile app from zero to MVP</li>
@@ -685,7 +685,7 @@ export const SLIDES: Slide[] = [
           <div className={s.hires}>
             <p className={s.cardKicker}>Open roles <Tag kind="placeholder" /></p>
             <div className={s.roles}>
-              {["CTO", "Sales", "Marketing", "Founding engineer, desktop and Rust", "Founding engineer, cloud and Boat", "Design engineer, canvas", "Developer community lead"].map((role) => (
+              {["CTO", "Sales", "Marketing", "Founding engineer, desktop and Rust", "Founding engineer, Cloud", "Founding GTM engineer", "Design engineer, canvas", "Developer community lead"].map((role) => (
                 <div key={role} className={s.slot}>{role}</div>
               ))}
             </div>
