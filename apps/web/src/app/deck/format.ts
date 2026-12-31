@@ -2,7 +2,8 @@
 export function money(n: number) {
   const sign = n < 0 ? "−" : "";
   const a = Math.abs(n);
-  if (a < 500) return "$0";
+  if (a < 50) return "$0";
+  if (a < 1e4) return `${sign}$${(a / 1e3).toFixed(1).replace(".0", "")}k`;
   if (a < 1e6) return `${sign}$${Math.round(a / 1e3)}k`;
   if (a < 1e7) return `${sign}$${(a / 1e6).toFixed(2)}M`;
   return `${sign}$${(a / 1e6).toFixed(1)}M`;
