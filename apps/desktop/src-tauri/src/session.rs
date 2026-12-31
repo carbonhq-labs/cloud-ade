@@ -1396,8 +1396,9 @@ impl SessionManager {
             // tree will start from instead — slightly approximate, since the CLI
             // fetches `origin/<default>` first and an upstream commit landing in
             // between would read as this turn's work. A tree created above has
-            // none of that: it is on disk and clean, so its snapshot is exact.
+            // none of that: it is on disk, so what it holds is known exactly.
             let baseline = match (owned_worktree, worktree_name.is_some()) {
+                (true, _) => git::created_tree(cwd, &session_cwd).await,
                 (false, true) => git::base_ref_tree(cwd).await,
                 _ => git::snapshot_tree(&session_cwd).await,
             };

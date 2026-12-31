@@ -14,6 +14,9 @@ use uuid::Uuid;
 
 use crate::{store::FileStamp, Fail};
 
+#[cfg(unix)]
+mod fresh_tree;
+
 /// Background Git work must not create a console window beside the desktop app.
 pub(crate) fn command() -> Command {
     let mut command = crate::binpath::command("git");
@@ -591,6 +594,29 @@ pub async fn snapshot_tree(cwd: &str) -> Option<String> {
     write_snapshot(cwd, &index.0).await
 }
 
+/// [`snapshot_tree`] of a worktree [`create_worktree`] has just made and nobody
+/// works in yet. Where the checkout is sure to equal its commit, that is HEAD's
+/// tree, without the second or more of comparing every file.
+pub async fn created_tree(project_path: &str, cwd: &str) -> Option<String> {
+    #[cfg(unix)]
+    let untouched = fresh_tree::untouched_tree(project_path, cwd).await;
+    // No inode or mode bits to be sure by.
+    #[cfg(not(unix))]
+    let untouched = { let _ = project_path; None };
+    let tree = match untouched {
+        Some(tree) => Some(tree),
+        None => snapshot_tree(cwd).await,
+    };
+    let cwd = cwd.to_string();
+    // Or the first read of the tree would make the comparison and wait on it.
+    tokio::spawn(async move {
+        // No check is made in the second of the checkout.
+        tokio::time::sleep(std::time::Duration::from_secs(1) + CLOCK_LAG).await;
+        verified_index(&cwd).await;
+    });
+    tree
+}
+
 async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
     // A repo that has never been staged has no index file yet; `add` builds one
     // from nothing, so a failed copy is not fatal.
@@ -611,15 +637,20 @@ async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
 /// Copies an index with its mtime, which git reads: an entry as new as its index
 /// may have been edited since unnoticed, so git compares that file's contents.
 /// A copy stamped now would pass every such entry off as checked.
-async fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+async fn copy_index(from: &Path, to: &Path) -> std::io::Result<SystemTime> {
     let (from, to) = (from.to_owned(), to.to_owned());
     tokio::task::spawn_blocking(move || {
         let modified = std::fs::metadata(&from)?.modified()?;
         std::fs::copy(&from, &to)?;
-        std::fs::File::options().write(true).open(&to)?.set_modified(modified)
+        set_modified(&to, modified)?;
+        Ok(modified)
     })
     .await
     .map_err(std::io::Error::other)?
+}
+
+fn set_modified(path: &Path, to: SystemTime) -> std::io::Result<()> {
+    std::fs::File::options().write(true).open(path)?.set_modified(to)
 }
 
 /// An index file of Carbon's own, deleted once nobody is reading it. Whatever is
@@ -683,6 +714,9 @@ static VERIFIED: LazyLock<std::sync::Mutex<VerifiedIndexes>> = LazyLock::new(Def
 /// Worktrees remembered at once. A copy is about half a megabyte here.
 const MAX_VERIFIED: usize = 64;
 
+/// How far a file's timestamp can run behind the clock: a kernel tick, and more.
+const CLOCK_LAG: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// A copy of `cwd`'s index that git can read without opening the tree's files.
 ///
 /// A checkout writes its files in the same second as its index, and git cannot
@@ -691,7 +725,13 @@ const MAX_VERIFIED: usize = 64;
 /// Carbon's reads never do, being barred from the index lock an agent may want.
 /// So the comparison is made once, on a copy, and the copy answers from then on.
 ///
-/// `None` where there is no index, or git cannot refresh one, and the caller
+/// **The copy is dated from before the check, not after.** An agent can edit a file
+/// git has already compared while the rest are, and git tells times apart by the
+/// second: a copy dated a second later would pass that edit off as checked. Dated
+/// from before, such a file is compared again.
+///
+/// `None` where there is no index, git cannot refresh one, or it was written this
+/// very second, when a copy would leave every file to compare again. The caller
 /// reads the real one. Nothing is staged in it, so it stands for the real index.
 async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
     let real = real_index_path(cwd).await?;
@@ -716,17 +756,23 @@ async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
             return Some(copy.clone());
         }
     }
+    *slot = None;
 
     let copy = IndexCopy::unwritten().await.ok()?;
+    let started = SystemTime::now() - CLOCK_LAG;
+    let written = copy_index(&real, &copy.0).await.inspect_err(|e| eprintln!("[index copy err] {e}")).ok()?;
+    if whole_seconds(started) <= whole_seconds(written) {
+        return None;
+    }
     let refreshed = async {
-        copy_index(&real, &copy.0).await?;
         // Forced, since git leaves an index alone where the check found no edits.
         // No hooks: a read must not run the repository's `post-index-change`.
         // `--unmerged`, or git refuses for as long as a conflict stands, and it
         // has to come before the `--refresh` it changes.
         let args =
             ["-c", "core.hooksPath=/dev/null", "update-index", "-q", "--unmerged", "--refresh", "--force-write-index"];
-        exec(cwd, &[("GIT_INDEX_FILE", copy.0.to_str().context("temp path is not UTF-8")?)], &args).await
+        exec(cwd, &[("GIT_INDEX_FILE", copy.0.to_str().context("temp path is not UTF-8")?)], &args).await?;
+        anyhow::Ok(set_modified(&copy.0, started)?)
     }
     .await;
     if let Err(e) = refreshed {
@@ -736,6 +782,10 @@ async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
     let copy = Arc::new(copy);
     *slot = Some((stamp, copy.clone()));
     Some(copy)
+}
+
+fn whole_seconds(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
 /// Where this repo keeps its index. Not hardcoded to `.git/index`: a `-w`
@@ -2912,6 +2962,7 @@ mod tests {
         commit("main\n").await;
         assert!(run(at, &["merge", "side"]).await.is_err());
 
+        tokio::time::sleep(std::time::Duration::from_secs(1) + CLOCK_LAG).await;
         assert!(verified_index(at).await.is_some());
         assert_eq!(porcelain(at).await.unwrap(), "UU clash.txt\n");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -2964,7 +3015,9 @@ mod tests {
         assert_eq!(changes_since(at, &head_tree(at).await.unwrap(), Some(&edited)).await.unwrap().files.len(), 1);
         assert_eq!(before, (std::fs::read(&real).unwrap(), FileStamp::of(&real).await));
 
-        // Copies are shared until the real index moves, then replaced.
+        // Copies are shared until the real index moves, then replaced. None is made
+        // in the second the index was written.
+        tokio::time::sleep(std::time::Duration::from_secs(1) + CLOCK_LAG).await;
         let copy = verified_index(at).await.unwrap();
         assert!(Arc::ptr_eq(&copy, &verified_index(at).await.unwrap()));
         run(at, &["add", "f1.txt"]).await.unwrap();
@@ -2986,6 +3039,260 @@ mod tests {
         run(at, &["add", "-A"]).await.unwrap();
         run(at, &["commit", "-qm", "more"]).await.unwrap();
         assert_eq!(agrees().await, "");
+    }
+
+    /// An agent edits a file git has already compared, while it compares the rest.
+    /// Same length, same second, and the copy is written a second later: dated
+    /// from then, it would call the edited file unchanged for good.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_edit_made_during_the_index_check_is_seen() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        let attributes = dir.join(".git/info/attributes");
+        std::fs::create_dir_all(dir.join(".git/info")).unwrap();
+        let edit = "printf bbbb >a.txt; sleep 1.2; cat";
+        run(at, &["config", "filter.slow.clean", edit]).await.unwrap();
+        let written = || std::fs::metadata(dir.join("a.txt")).unwrap().modified().unwrap();
+
+        for _ in 0..10 {
+            std::fs::remove_file(&attributes).ok();
+            let into = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().subsec_millis();
+            tokio::time::sleep(std::time::Duration::from_millis(1010 - u64::from(into))).await;
+            let write = || {
+                std::fs::write(dir.join("a.txt"), "aaaa").unwrap();
+                std::fs::write(dir.join("z.txt"), "zzzz").unwrap();
+            };
+            write();
+            run(at, &["add", "-A"]).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(1) + CLOCK_LAG).await;
+            // Saved again unchanged, so the check compares both and notes the time.
+            write();
+            let before = written();
+            std::fs::write(&attributes, "z.txt filter=slow\n").unwrap();
+            let copy = verified_index(at).await.unwrap();
+            std::fs::remove_file(&attributes).unwrap();
+            assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"bbbb", "the edit never ran");
+            // A busy machine can push the edit into the next second, which hides nothing.
+            if whole_seconds(written()) != whole_seconds(before) {
+                continue;
+            }
+            let envs = [("GIT_OPTIONAL_LOCKS", "0"), ("GIT_INDEX_FILE", copy.0.to_str().unwrap())];
+            let edited = exec(at, &envs, &["diff", "--name-only"]).await.unwrap();
+            assert_eq!(edited, "a.txt\n");
+            assert!(porcelain(at).await.unwrap().contains("AM a.txt"));
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        panic!("the edit never landed in the second of the write");
+    }
+
+    /// The check made in the background is the one later reads answer from, and an
+    /// edit made before it runs is in it.
+    #[tokio::test]
+    async fn a_new_tree_is_checked_in_the_background() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        let tree = create_worktree(at, "warm", "HEAD").await.unwrap();
+        let head = head_tree(&tree).await;
+        assert_eq!(created_tree(at, &tree).await, head);
+        std::fs::write(Path::new(&tree).join("keep.txt"), "a\nb\nd\n").unwrap();
+
+        let real = real_index_path(&tree).await.unwrap();
+        let mut copy = None;
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let slot = VERIFIED.lock().unwrap().get(&real).cloned();
+            if let Some(slot) = slot {
+                copy = slot.lock().await.as_ref().map(|(_, copy)| copy.clone());
+            }
+            if copy.is_some() {
+                break;
+            }
+        }
+        let copy = copy.expect("nothing was checked");
+        assert!(Arc::ptr_eq(&copy, &verified_index(&tree).await.unwrap()), "checked again");
+        assert_eq!(porcelain(&tree).await.unwrap(), " M keep.txt\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every way a new tree can differ from its commit, and some it cannot: the
+    /// answer is always the one a full snapshot gives.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_created_tree_is_what_a_snapshot_says() {
+        use std::os::unix::fs::PermissionsExt;
+
+        #[derive(PartialEq, Debug)]
+        enum Took {
+            /// HEAD's tree is used.
+            Head,
+            /// A snapshot is taken.
+            Snapshot,
+            /// One is taken, and HEAD's tree would have been wrong.
+            Differs,
+        }
+        use Took::*;
+
+        fn write(dir: &Path, name: &str, text: &str) {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        fn hook(dir: &Path, name: &str, script: &str) {
+            write(dir, name, &format!("#!/bin/sh\n{script}\n"));
+            std::fs::set_permissions(dir.join(name), PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        fn sh(dir: &Path, script: &str) {
+            let out = std::process::Command::new("sh").args(["-ec", script]).current_dir(dir).output().unwrap();
+            assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        // Names only a filesystem that folds case or Unicode form confuses.
+        const COLLIDE: &str = "a=$(echo upper | git hash-object -w --stdin); b=$(echo lower | git hash-object -w --stdin)
+            printf \"100644 $a\\tFold.txt\\n100644 $b\\tfold.txt\\n\" | git update-index --index-info
+            git commit -qm collide";
+        const DECOMPOSED: &str = "a=$(echo x | git hash-object -w --stdin)
+            printf \"100644 $a\\tcafe\\314\\201.txt\\n\" | git update-index --index-info; git commit -qm nfd";
+        const FOLDED_DIRS: &str = "a=$(echo x | git hash-object -w --stdin)
+            printf \"100644 $a\\tDir/x\\n100644 $a\\tdir/y\\n\" | git update-index --index-info; git commit -qm dirs";
+        let folds = if cfg!(target_os = "macos") { Snapshot } else { Head };
+        let config_hooks = {
+            // `git hook list` came with them, in 2.54.
+            let dir = scratch_repo().await;
+            sh(&dir, "git config hook.t.event post-checkout; git config hook.t.command 'touch ran'");
+            sh(&dir, "git worktree add -q --detach t HEAD");
+            dir.join("t/ran").exists()
+        };
+
+        type Setup = Box<dyn Fn(&Path)>;
+        let commit = "git add -A; git commit -qm more";
+        let cases: Vec<(&str, Took, Setup)> = vec![
+            ("plain", Head, Box::new(|_| {})),
+            ("links, modes, names, ignored files", Head, Box::new(move |dir| {
+                write(dir, "sub/run.sh", "echo\n");
+                std::fs::set_permissions(dir.join("sub/run.sh"), PermissionsExt::from_mode(0o755)).unwrap();
+                write(dir, "caf\u{e9}/\u{65e5}\u{672c} \u{1f980}.txt", "x\n");
+                write(dir, "with\ttab\nand \"quotes\".txt", "x\n");
+                write(dir, "crlf.txt", "a\r\nb\r\n");
+                write(dir, "empty.txt", "");
+                write(dir, ".gitignore", "*.log\n");
+                write(dir, "tracked.log", "x\n");
+                sh(dir, "ln -s keep.txt link; ln -s nowhere dangling; ln -s sub dirlink; git add -f tracked.log");
+                sh(dir, commit);
+            })),
+            ("untracked and dirty files in the project", Head, Box::new(|dir| {
+                write(dir, "new.txt", "x\n");
+                write(dir, "keep.txt", "edited\n");
+            })),
+            ("text=auto over CRLF", Head, Box::new(move |dir| {
+                write(dir, "crlf.txt", "a\r\nb\r\n");
+                write(dir, "mixed.txt", "a\r\nb\n");
+                write(dir, "image.png", "\0\r\n\n");
+                sh(dir, commit);
+                write(dir, ".gitattributes", "* text=auto\n*.png binary\nkeep.txt text eol=lf\n");
+                sh(dir, "git add .gitattributes; git commit -qm attributes");
+            })),
+            ("text over CRLF", Differs, Box::new(move |dir| {
+                write(dir, "crlf.txt", "a\r\nb\r\n");
+                sh(dir, commit);
+                write(dir, ".gitattributes", "*.txt text\n");
+                sh(dir, "git add .gitattributes; git commit -qm attributes");
+            })),
+            ("eol=crlf", Snapshot, Box::new(move |dir| {
+                write(dir, ".gitattributes", "*.txt text eol=crlf\n");
+                sh(dir, commit);
+            })),
+            ("core.eol=crlf", Snapshot, Box::new(|dir| sh(dir, "git config core.eol crlf"))),
+            ("autocrlf=true", Snapshot, Box::new(|dir| sh(dir, "git config core.autocrlf true"))),
+            ("autocrlf=input", Snapshot, Box::new(|dir| sh(dir, "git config core.autocrlf input"))),
+            ("autocrlf=false", Head, Box::new(|dir| sh(dir, "git config core.autocrlf false"))),
+            ("encoding", Snapshot, Box::new(move |dir| {
+                write(dir, ".gitattributes", "keep.txt working-tree-encoding=UTF-16LE\n");
+                sh(dir, "git add .gitattributes; git commit -qm attributes");
+            })),
+            ("ident", Differs, Box::new(move |dir| {
+                write(dir, "id.txt", "$Id: old $\n");
+                sh(dir, commit);
+                write(dir, ".gitattributes", "id.txt ident\n");
+                sh(dir, "git add .gitattributes; git commit -qm attributes");
+            })),
+            ("filter", Differs, Box::new(move |dir| {
+                write(dir, ".gitattributes", "keep.txt filter=up\n");
+                sh(dir, commit);
+                sh(dir, "git config filter.up.clean 'tr a-z A-Z'; git config filter.up.smudge cat");
+            })),
+            ("filter from info/attributes", Differs, Box::new(|dir| {
+                write(dir, ".git/info/attributes", "keep.txt filter=up\n");
+                sh(dir, "git config filter.up.clean 'tr a-z A-Z'");
+            })),
+            ("submodule", Snapshot, Box::new(|dir| {
+                sh(dir, "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),dep; git commit -qm dep");
+            })),
+            ("sparse checkout", Snapshot, Box::new(move |dir| {
+                write(dir, "out/of/cone.txt", "x\n");
+                write(dir, "in/cone.txt", "x\n");
+                sh(dir, commit);
+                sh(dir, "git sparse-checkout init --cone; git sparse-checkout set in");
+            })),
+            ("hook leaving a file", Differs, Box::new(|dir| {
+                hook(dir, ".git/hooks/post-checkout", "echo hi >left.txt");
+            })),
+            ("hook leaving an ignored file", Snapshot, Box::new(move |dir| {
+                write(dir, ".gitignore", "*.log\n");
+                sh(dir, commit);
+                hook(dir, ".git/hooks/post-checkout", "echo hi >left.log");
+            })),
+            ("hook editing a file", Differs, Box::new(|dir| {
+                hook(dir, ".git/hooks/post-checkout", "echo hi >>keep.txt");
+            })),
+            ("hook under core.hooksPath", Differs, Box::new(|dir| {
+                sh(dir, "git config core.hooksPath .husky");
+                hook(dir, ".husky/post-checkout", "echo hi >left.txt");
+            })),
+            ("hook in config", if config_hooks { Differs } else { Snapshot }, Box::new(|dir| {
+                sh(dir, "git config hook.t.event post-checkout; git config hook.t.command 'echo hi >left.txt'");
+            })),
+            ("names differing by case", folds, Box::new(|dir| sh(dir, COLLIDE))),
+            ("a decomposed name", if cfg!(target_os = "macos") { Differs } else { Head }, Box::new(|dir| sh(dir, DECOMPOSED))),
+            ("folders differing by case", Head, Box::new(|dir| sh(dir, FOLDED_DIRS))),
+        ];
+
+        for (case, expected, setup) in cases {
+            let dir = scratch_repo().await;
+            let at = dir.to_str().unwrap();
+            setup(&dir);
+            let tree = create_worktree(at, "new", "HEAD").await.unwrap();
+            let head = head_tree(&tree).await;
+            let quick = fresh_tree::untouched_tree(at, &tree).await;
+            let snapshot = snapshot_tree(&tree).await;
+            assert!(snapshot.is_some(), "{case}");
+            assert_eq!(created_tree(at, &tree).await, snapshot, "{case}");
+            let took = match (&quick, snapshot == head) {
+                (Some(_), _) => Head,
+                (None, true) => Snapshot,
+                (None, false) => Differs,
+            };
+            // Git compares no file written in a second before its index, so a checkout
+            // that crosses one can leave a conversion unnoticed.
+            let second = |path: &Path| whole_seconds(path.metadata().unwrap().modified().unwrap());
+            let index = real_index_path(&tree).await.unwrap();
+            let crossed = second(&index) > second(&Path::new(&tree).join(".git"));
+            let unnoticed = crossed && (&took, &expected) == (&Snapshot, &Differs);
+            assert!(took == expected || unnoticed, "{case}: {took:?}, not {expected:?}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        // Something else reached the tree first.
+        for (name, text) in [("keep.txt", "a\nb\nd\n"), ("new.txt", "x\n")] {
+            let dir = scratch_repo().await;
+            let at = dir.to_str().unwrap();
+            let tree = create_worktree(at, "new", "HEAD").await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            write(Path::new(&tree), name, text);
+            assert_eq!(fresh_tree::untouched_tree(at, &tree).await, None, "{name}");
+            assert_eq!(created_tree(at, &tree).await, snapshot_tree(&tree).await, "{name}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[tokio::test]
