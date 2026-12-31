@@ -678,7 +678,7 @@ export const SLIDES: Slide[] = [
                   <li>MSc Product Management and UX Design, SKEMA × Politecnico di Milano</li>
                   <li>BA Global Business and Digital Arts, University of Waterloo</li>
                 </ul>
-                <p className={s.note}>linkedin.com/in/lucasjlhuang</p>
+                <p className={s.note}>itslucas.works · linkedin.com/in/lucasjlhuang</p>
               </div>
             </div>
           </div>
