@@ -284,10 +284,10 @@ td[data-carbon] .dot { background: var(--accent); }
 .stepTitle { margin: 0 0 14px; font-size: 34px; font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; }
 .stepText { margin: 0; font-size: 19px; line-height: 1.45; color: #3a3a3f; }
 .step[data-tone="ink"] .stepText { color: #ffffffbf; }
-.stack { position: relative; height: 710px; overflow: hidden; border-radius: 20px; background: var(--ink); }
-.stack canvas { width: 944px; height: 710px; }
-.stack p { position: absolute; left: 706px; margin: 0; font: 400 16px/1.4 var(--font-sans); color: #ffffff8c; transform: translateY(-50%); }
-.stack strong { display: block; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; color: var(--paper); }
+.stackArt { position: relative; height: 710px; overflow: hidden; border-radius: 20px; background: var(--ink); }
+.stackArt canvas { width: 944px; height: 710px; }
+.stackArt p { position: absolute; left: 706px; margin: 0; font: 400 16px/1.4 var(--font-sans); color: #ffffff8c; transform: translateY(-50%); }
+.stackArt strong { display: block; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; color: var(--paper); }
 
 /* The cover is the one first-time entrance: it plays once on load, kicker to atom ~100ms apart.
    Later visits to slide 1 show it settled, since the animation ran when the deck mounted. */

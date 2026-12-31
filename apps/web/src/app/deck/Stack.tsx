@@ -117,7 +117,7 @@ export function Stack() {
   }, []);
 
   return (
-    <div className={s.stack} role="img" aria-label="Carbon's own models send work through its AI gateway to Carbon's own machines">
+    <div className={s.stackArt} role="img" aria-label="Carbon's own models send work through its AI gateway to Carbon's own machines">
       <canvas ref={canvas} aria-hidden />
       <p style={{ top: CORE }}><strong>Models</strong>Carbon&apos;s own coding models</p>
       <p style={{ top: RING }}><strong>Gateway</strong>Cheaper AI credits</p>
