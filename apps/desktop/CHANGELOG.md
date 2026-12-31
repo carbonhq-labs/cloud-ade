@@ -37,7 +37,7 @@ reads:
 
 ### Improved
 
-- **Carbon stays quiet in the background on Windows.** Creating a worktree or installing packages no longer keeps a processor core busy, and shared Atom files are read again only after they change.
+- **Carbon stays quiet in the background on Windows.** Creating a worktree or installing packages no longer keeps a processor core busy, and unchanged shared Atom files are no longer read again every few seconds.
 
 ### Fixed
 

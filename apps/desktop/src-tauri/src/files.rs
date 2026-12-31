@@ -87,9 +87,9 @@ const SCAN_WAIT: Duration = Duration::from_millis(1500);
 /// The index is rescanned when it is asked for instead.
 const WATCH: bool = !cfg!(windows);
 
-/// How old an unwatched index may be before a search rescans it. A rescan reads git's
-/// status for the whole project, over a second of CPU on this repo, so typing one
-/// mention should cost one.
+/// How old an unwatched index may be before a search rescans it. A rescan walks the
+/// whole project and reads its git status, over a second of CPU on this repo, so typing
+/// one mention should cost one.
 const RESCAN_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// How long a search waits on that rescan before it answers from the list it has.
