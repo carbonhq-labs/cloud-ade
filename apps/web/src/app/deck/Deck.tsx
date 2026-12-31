@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Maximize, Minimize, Printer } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "@/components/Wordmark";
 import { SLIDES } from "./slides";
 import styles from "./deck.module.css";
@@ -15,12 +15,28 @@ function slideFromHash() {
   return Number.isFinite(n) ? Math.min(Math.max(n - 1, 0), SLIDES.length - 1) : 0;
 }
 
+/// One slide. Memoized, so zooming and turning a page never redraw the other forty.
+const Slide = memo(function Slide({ slide, number, active, scale }: { slide: (typeof SLIDES)[number]; number: number; active: boolean; scale: number }) {
+  return (
+    <section className={styles.slide} data-active={active || undefined}
+      aria-hidden={!active} aria-label={`${number}. ${slide.chapter}`}
+      style={{ "--scale": scale } as React.CSSProperties}>
+      <div className={styles.slideHead}>
+        <span>{slide.chapter}</span>
+        <span>{String(number).padStart(2, "0")}</span>
+      </div>
+      {slide.render()}
+    </section>
+  );
+});
+
 /// The business plan deck: fixed 1600×900 slides scaled to the window, one on
 /// screen at a time. Printing lays every slide out on its own page.
 export function Deck() {
   const [index, setIndex] = useState(0);
-  const [scale, setScale] = useState(1);
-  const [fullscreen, setFullscreen] = useState(false);
+  // `zoom` and `shift` take the slide from its place in the stage to filling the window.
+  const [{ scale, zoom, shift }, setFit] = useState({ scale: 1, zoom: 1, shift: 0 });
+  const [zoomed, setZoomed] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
 
   const go = useCallback((next: number) => {
@@ -38,11 +54,17 @@ export function Deck() {
 
   useLayoutEffect(() => {
     const host = stage.current;
-    if (!host) return;
+    const deck = host?.parentElement;
+    if (!host || !deck) return;
     // contentRect leaves the stage's padding out, so the slide keeps its margin.
     const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      setScale(Math.min(width / WIDTH, height / HEIGHT));
+      const { top, width, height } = entry.contentRect;
+      const scale = Math.min(width / WIDTH, height / HEIGHT);
+      setFit({
+        scale,
+        zoom: Math.min(deck.clientWidth / WIDTH, deck.clientHeight / HEIGHT) / scale,
+        shift: deck.clientHeight / 2 - (host.offsetTop + top + height / 2),
+      });
     });
     observer.observe(host);
     return () => observer.disconnect();
@@ -55,48 +77,36 @@ export function Deck() {
       else if (["ArrowLeft", "PageUp", "Backspace"].includes(event.key)) go(index - 1);
       else if (event.key === "Home") go(0);
       else if (event.key === "End") go(SLIDES.length - 1);
-      else if (event.key === "f") toggleFullscreen();
+      else if (event.key === "f") setZoomed(!zoomed);
+      else if (event.key === "Escape" && zoomed) setZoomed(false);
       else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, index]);
-
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
+  }, [go, index, zoomed]);
 
   const current = SLIDES[index];
   const chapters = [...new Set(SLIDES.map((s) => s.chapter))];
 
   return (
-    <div className={styles.deck} data-fullscreen={fullscreen || undefined}>
-      <header className={styles.bar}>
+    <div className={styles.deck} data-zoomed={zoomed || undefined}>
+      <header className={`${styles.bar} ${styles.top}`}>
         <a href="/" className={styles.brand} aria-label="Carbon home"><Wordmark /></a>
         <span className={styles.barLabel}>Business plan · December 2026 · Confidential</span>
         <span className={styles.count}>{String(index + 1).padStart(2, "0")} / {SLIDES.length}</span>
       </header>
 
       <div className={styles.stage} ref={stage}>
-        <div className={styles.frame} style={{ width: WIDTH * scale, height: HEIGHT * scale }}>
-          {SLIDES.map((slide, i) => (
-            <section key={slide.id} className={styles.slide} data-active={i === index || undefined}
-              aria-hidden={i !== index} aria-label={`${i + 1}. ${slide.chapter}`}
-              style={{ "--scale": scale } as React.CSSProperties}>
-              <div className={styles.slideHead}>
-                <span>{slide.chapter}</span>
-                <span>{String(i + 1).padStart(2, "0")}</span>
-              </div>
-              {slide.render()}
-            </section>
-          ))}
+        <div className={styles.frame}
+          style={{ width: WIDTH * scale, height: HEIGHT * scale, "--zoom": zoom, "--shift": `${shift}px` } as React.CSSProperties}>
+          <div className={styles.clip}>
+            {SLIDES.map((slide, i) => <Slide key={slide.id} slide={slide} number={i + 1} active={i === index} scale={scale} />)}
+          </div>
         </div>
       </div>
 
-      <footer className={styles.bar}>
+      <footer className={`${styles.bar} ${styles.bottom}`}>
         <nav className={styles.rail} aria-label="Chapters">
           {chapters.map((chapter) => {
             const first = SLIDES.findIndex((s) => s.chapter === chapter);
@@ -119,11 +129,15 @@ export function Deck() {
           <button type="button" className={styles.control} onClick={() => window.print()} aria-label="Print or save as PDF">
             <Printer />
           </button>
-          <button type="button" className={styles.control} onClick={toggleFullscreen}
-            aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}>
+          <button type="button" className={styles.control} aria-label={zoomed ? "Zoom out" : "Zoom in"}
+            onClick={(event) => {
+              // Left focused, it would hold the controls open once an arrow key is pressed.
+              if (event.detail) event.currentTarget.blur();
+              setZoomed(!zoomed);
+            }}>
             <span className={styles.swap}>
-              <span className={styles.swapIcon} data-on={fullscreen || undefined}><Minimize /></span>
-              <span className={styles.swapIcon} data-on={!fullscreen || undefined}><Maximize /></span>
+              <span className={styles.swapIcon} data-on={zoomed || undefined}><Minimize /></span>
+              <span className={styles.swapIcon} data-on={!zoomed || undefined}><Maximize /></span>
             </span>
           </button>
           <button type="button" className={styles.control} onClick={() => go(index - 1)} disabled={index === 0}
@@ -134,9 +148,4 @@ export function Deck() {
       </footer>
     </div>
   );
-}
-
-function toggleFullscreen() {
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void document.documentElement.requestFullscreen?.();
 }
