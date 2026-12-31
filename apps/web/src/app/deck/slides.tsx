@@ -655,10 +655,10 @@ export const SLIDES: Slide[] = [
                 <p className={s.founderName}>Matthieu Duchatellier</p>
                 <p className={s.cardKicker}>Founder · product manager and design engineer</p>
                 <ul className={s.list}>
-                  <li>Built Carbon end to end: Rust, TypeScript, Tauri, and the Carbon Sans typeface</li>
+                  <li>Built Carbon end to end and designed the Carbon Sans typeface</li>
                   <li>Co-founder and product designer, Wondertale, Oct 2024 – Dec 2026: helped clients bring in $3M of revenue and funding</li>
                   <li>Product marketing manager, Xllence, 2024–2025: grew traffic 210% across subsidiaries</li>
-                  <li>Marketing manager, Avico, 2023–2024</li>
+                  <li>Marketing manager, Avico, 2023–2024: owned the marketing campaigns and design for communications</li>
                   <li>Also built Forge, an agentic issue tracker, and Atrium, an agentic CRM</li>
                   <li>MSc Product Management and UX Design, SKEMA × Politecnico di Milano</li>
                 </ul>
@@ -671,7 +671,7 @@ export const SLIDES: Slide[] = [
                 <p className={s.founderName}>Lucas Huang</p>
                 <p className={s.cardKicker}>Co-founder · founding designer</p>
                 <ul className={s.list}>
-                  <li>Designed Carbon&apos;s branding</li>
+                  <li>Designed Carbon&apos;s visual branding and built the website</li>
                   <li>Freelance product designer, LuHu, 2023–2025</li>
                   <li>Founding designer, Hyperloop Global, 2022–2023: owned its design system, after a year as design lead</li>
                   <li>UX lead, mobile, VoGro, 2020–2021: led the mobile app from zero to MVP</li>
@@ -685,7 +685,7 @@ export const SLIDES: Slide[] = [
           <div className={s.hires}>
             <p className={s.cardKicker}>Open roles <Tag kind="placeholder" /></p>
             <div className={s.roles}>
-              {["CTO", "Sales", "Marketing", "Founding engineer, desktop and Rust", "Founding engineer, Cloud", "Founding GTM engineer", "Design engineer, canvas", "Developer community lead"].map((role) => (
+              {["CTO", "Sales", "Marketing", "Founding engineer, Desktop", "Founding engineer, Cloud", "Founding engineer, Mobile", "Design engineer, canvas", "Developer community lead"].map((role) => (
                 <div key={role} className={s.slot}>{role}</div>
               ))}
             </div>
