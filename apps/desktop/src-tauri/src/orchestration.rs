@@ -175,6 +175,23 @@ pub(crate) async fn recover_startup(app: &Sink) {
     if let Err(error) = receipts::recover_startup().await { eprintln!("[receipt recovery err] {error:#}"); }
 }
 
+/// Runs `read` over each item, a few at once, answering in the order given. A
+/// short list stays on this thread, since starting others costs more than it saves.
+fn read_each<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = items.len().div_ceil(64).min(8);
+    if workers < 2 {
+        return items.iter().map(read).collect();
+    }
+    let read = &read;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = items
+            .chunks(items.len().div_ceil(workers))
+            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+    })
+}
+
 /// Which side is behind decides the cure, so the line names one command rather
 /// than leaving the reader — usually an agent, reading this as tool output — to
 /// work out which half to touch.
