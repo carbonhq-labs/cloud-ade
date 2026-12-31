@@ -9,6 +9,7 @@ use std::{
     io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
+    thread,
 };
 
 use serde::Deserialize;
@@ -20,6 +21,9 @@ use crate::{
 
 /// Enough of a line to hold its event id, which no other line shares.
 const MARK: usize = 96;
+
+/// Past this many at once the disk is the limit, and agents want the cores too.
+const READERS: usize = 8;
 
 #[derive(Default)]
 pub(crate) struct SessionLog {
@@ -120,7 +124,8 @@ impl SessionLog {
     /// Whether `file` is the one read before with nothing but more on the end.
     fn continues(&self, file: &mut std::fs::File, stamp: &FileStamp) -> std::io::Result<bool> {
         let (Some(last), Some((at, mark))) = (&self.stamp, &self.mark) else { return Ok(false) };
-        if !last.same_file(stamp) || stamp.len() < self.end {
+        // Written to at the same size is a rewrite, since an append always adds.
+        if !last.same_file(stamp) || stamp.len() < self.end || stamp.len() == last.len() {
             return Ok(false);
         }
         let mut found = vec![0; mark.len()];
@@ -172,6 +177,33 @@ pub(crate) fn with<T>(path: &Path, ask: impl FnOnce(&SessionLog) -> T) -> std::i
     }
 }
 
+/// Brings many logs up to date at once, so a page asking about each in turn
+/// finds them read. The first open after a restart reads every log there is,
+/// and one at a time that kept a single core busy while the rest sat idle.
+/// Answers nothing: a log that failed here is read again, and reported, by [`with`].
+pub(crate) fn read_ahead(paths: impl IntoIterator<Item = PathBuf>) {
+    let paths: Vec<PathBuf> = paths.into_iter().collect();
+    let readers = thread::available_parallelism().map_or(1, usize::from).min(READERS).min(paths.len());
+    if readers < 2 {
+        return;
+    }
+    let next = Mutex::new(paths.iter());
+    let take = || next.lock().unwrap_or_else(|e| e.into_inner()).next();
+    thread::scope(|scope| {
+        for _ in 0..readers {
+            let reader = thread::Builder::new().spawn_scoped(scope, || {
+                while let Some(path) = take() {
+                    let _ = with(path, |_| ());
+                }
+            });
+            // At the process's thread limit, what is left is read by the asker.
+            if reader.is_err() {
+                break;
+            }
+        }
+    });
+}
+
 /// [`with`], off the async threads.
 pub(crate) async fn ask<T: Send + 'static>(
     path: PathBuf,
@@ -205,6 +237,11 @@ mod tests {
         let mut fresh = SessionLog::default();
         fresh.refresh(path).unwrap();
         assert_eq!(kept, facts(&fresh));
+        let whole = |log: &SessionLog| {
+            let turns = log.turns().iter();
+            turns.map(|t| format!("{:?}", (t.at, t.harness, t.main, &t.usage, t.fresh, t.cache_read, t.duration_ms))).collect::<Vec<_>>()
+        };
+        assert_eq!(with(path, whole).unwrap().unwrap(), whole(&fresh));
         kept
     }
 
@@ -251,6 +288,71 @@ mod tests {
         std::fs::write(&path, format!("{}\n", event(20, 1, "turn_completed", 3))).unwrap();
         assert_eq!(read(&path), (vec![3], Some(1)));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// Every way a log can change under a kept reading, each on logs of its own
+    /// and all read at once, beside a first read of the same file.
+    #[test]
+    fn logs_read_ahead_answer_as_a_whole_read_of_each_would() {
+        fn whole(log: u64) -> Vec<String> {
+            (0..20 + log).map(|i| event(i as u32, i, if i % 3 == 0 { "turn_completed" } else { "user_message" }, 100 + i)).collect()
+        }
+        fn write(path: &Path, lines: &[String]) {
+            std::fs::write(path, lines.join("\n") + "\n").unwrap();
+        }
+        type Change = fn(&Path, Vec<String>);
+        let changes: [Change; 10] = [
+            |_, _| {},
+            |path, _| append(path, &format!("{}\n", event(90, 90, "turn_completed", 900))),
+            |path, lines| write(path, &lines[..7]),
+            // The same size, first in an earlier turn alone and then down to the last line.
+            |path, lines| write(path, &lines.iter().map(|line| line.replace(":103}", ":999}")).collect::<Vec<_>>()),
+            |path, lines| write(path, &lines.iter().map(|line| line.replace("Tokens\":1", "Tokens\":2")).collect::<Vec<_>>()),
+            |path, _| std::fs::remove_file(path).unwrap(),
+            |path, _| append(path, &event(90, 90, "turn_completed", 900)[..80]),
+            |path, _| append(path, &event(90, 90, "turn_completed", 900)),
+            // An edited message, longer and then the same length.
+            |path, mut lines| {
+                lines[1] = lines[1].replace("event-1", "event-1-edited");
+                write(path, &lines);
+            },
+            |path, mut lines| {
+                lines[1] = lines[1].replace("user_message", "USER_MESSAGE");
+                write(path, &lines);
+            },
+        ];
+        let dir = std::env::temp_dir().join(format!("carbon-logs-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        let logs: Vec<(PathBuf, Vec<String>, &Change)> = (0..40)
+            .map(|i| (dir.join(format!("{i}.jsonl")), whole(i as u64), &changes[i % changes.len()]))
+            .collect();
+        let ahead = || {
+            // Two pages ask at once, and one names a log twice.
+            thread::scope(|scope| {
+                scope.spawn(|| read_ahead(logs.iter().map(|(path, ..)| path.clone())));
+                read_ahead(logs.iter().chain(&logs[..3]).map(|(path, ..)| path.clone()));
+            });
+            for (path, ..) in &logs {
+                let kept = LOGS.lock().unwrap().get(path).cloned();
+                assert_eq!(kept.is_some_and(|log| log.lock().unwrap().stamp.is_some()), path.exists());
+                match path.exists() {
+                    true => drop(read(path)),
+                    false => assert!(with(path, |_| ()).unwrap().is_none()),
+                }
+            }
+        };
+        ahead();
+        logs.iter().for_each(|(path, lines, _)| write(path, lines));
+        ahead();
+        ahead();
+        logs.iter().for_each(|(path, lines, change)| change(path, lines.clone()));
+        ahead();
+        for (path, ..) in logs.iter().filter(|(path, ..)| path.exists()) {
+            append(path, &format!("\n{}\n", event(95, 95, "turn_completed", 950)));
+        }
+        ahead();
+        std::fs::remove_dir_all(&dir).unwrap();
+        ahead();
     }
 
     fn max_seq(log: &str) -> Option<u64> {
