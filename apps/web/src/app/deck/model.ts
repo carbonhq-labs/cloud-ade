@@ -393,13 +393,18 @@ export function lifetimeValue(price: number, margin: number, churn: number) {
   return (price * margin) / churn;
 }
 
+/// Two levels: the founding team owns the holding, and the holding owns Carbon
+/// beside its employees and investors. Shares are fractions of each company.
 export const CAP_TABLE = {
-  rows: [
-    { holder: "Matthieu Duchatellier, founder", shares: 9_000_000 },
-    { holder: "Option pool, future team", shares: 1_000_000 },
+  holding: [
+    { holder: "Matthieu Duchatellier, founder", share: 0.64 },
+    { holder: "Lucas Huang, co-founder", share: 0.12 },
+    { holder: "CTO", share: 0.15 },
+    { holder: "Sales", share: 0.05 },
+    { holder: "Marketing", share: 0.04 },
   ],
-  total: 10_000_000,
-};
+  company: { holding: 0.9, employees: 0.1 },
+} as const;
 
 /// Carbon's cloud plans. Margins are with AI credits fully used at a tenth of
 /// face value and 75% / 85% of machine minutes used (the report's planning range).
