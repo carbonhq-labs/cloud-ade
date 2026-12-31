@@ -284,7 +284,7 @@ export const SLIDES: Slide[] = [
           <div className={s.layer} data-carbon><span>Carbon app</span><p>Chat, crew, changes, canvas, Pages, video, browser</p><em>macOS · Windows and Linux in beta · iOS</em></div>
           <div className={s.layer} data-carbon><span>Carbon server</span><p>Sessions, worktrees, Atoms, automations, the <code>carbon</code> CLI</p><em>Your Mac · a Linux box · Carbon Cloud</em></div>
           <div className={s.layer}><span>Agent CLIs</span><p>Claude Code, Codex, pi, Grok Build, fx, any ACP agent</p><em>Official, unmodified binaries</em></div>
-          <div className={s.layer} data-next><span>Infrastructure</span><p>The machines cloud sessions run on, then the GPUs that serve models</p><em>Boat today · Carbon&apos;s own next</em></div>
+          <div className={s.layer} data-next><span>Infrastructure</span><p>The machines cloud sessions run on, then the GPUs that serve models</p><em>A VM provider today · Carbon&apos;s own next</em></div>
           <div className={s.layer} data-next><span>Models</span><p>Anthropic, OpenAI, xAI, Google, Mistral, open weights</p><em>Users&apos; own plans today · Carbon gateway and models next</em></div>
         </div>
         <Source>Carbon owns the two blue layers today. The dashed layers are where the business goes next.</Source>
@@ -525,7 +525,7 @@ export const SLIDES: Slide[] = [
           <li><p className={s.cardTitle}>Neutral by construction</p><p>Carbon spawns the official, unmodified agent CLIs, the setup Anthropic&apos;s terms allow, so users keep their own subscriptions. No lab can be neutral about its rivals.</p></li>
           <li><p className={s.cardTitle}>Beyond code</p><p>The only ADE with a design canvas, Pages, slides and video beside the agents. It opens a second market of designers who code.</p></li>
           <li><p className={s.cardTitle}>Always on</p><p>Sessions outlive the app, Atoms keep a memory and routines, and Board gives people and agents one place to hand off work.</p></li>
-          <li><p className={s.cardTitle}>Cheaper compute</p><p>Machines run on Boat, which keeps cloud plans at a 63–67% gross margin in 2029. On a retail sandbox, every plan would lose money.</p></li>
+          <li><p className={s.cardTitle}>Cheaper compute</p><p>Machines run on Carbon&apos;s VM provider, which keeps cloud plans at a 63–67% gross margin in 2029. On a retail sandbox, every plan would lose money.</p></li>
           <li><p className={s.cardTitle}>Built to outlast</p><p>Apache-2.0 and local first. After Conductor, Bloop and Terragon shut down, &ldquo;it keeps working if we disappear&rdquo; is a reason to choose Carbon.</p></li>
         </ol>
       </>
@@ -565,9 +565,9 @@ export const SLIDES: Slide[] = [
         <ol className={s.roadmap}>
           <li data-done><span>Shipped · 2026</span><p className={s.cardTitle}>The workspace</p><p>Every agent in one app, a worktree per session, changes and PRs, issues, crew, browser, sessions that outlive the app, Linux servers, remote access, the CLI.</p></li>
           <li data-now><span>18 Dec 2026</span><p className={s.cardTitle}>Redesign and Product Hunt launch</p><p>A redesigned app for launch day. In progress: the running app on the canvas, components, a canvas MCP server.</p></li>
-          <li><span>H1 2027</span><p className={s.cardTitle}>Cloud plans and every desktop</p><p>Plus, Pro and Max on Boat. Windows and Linux leave beta. Atoms, Board and the iPhone app go stable.</p></li>
+          <li><span>H1 2027</span><p className={s.cardTitle}>Cloud plans and every desktop</p><p>Plus, Pro and Max on a VM provider. Windows and Linux leave beta. Atoms, Board and the iPhone app go stable.</p></li>
           <li><span>Mid 2027</span><p className={s.cardTitle}>Enterprise</p><p>Custom compute minutes, admin and one bill. Shared Atoms, Carbon Mods, design alternatives.</p></li>
-          <li><span>2028</span><p className={s.cardTitle}>Own infrastructure and AI gateway</p><p>Carbon&apos;s own machines take over from Boat where they cost less. The gateway routes each request to the cheapest model that fits.</p></li>
+          <li><span>2028</span><p className={s.cardTitle}>Own infrastructure and AI gateway</p><p>Carbon&apos;s own machines take over from the VM provider where they cost less. The gateway routes each request to the cheapest model that fits.</p></li>
           <li><span>2029</span><p className={s.cardTitle}>Carbon coding models</p><p>Models trained by Carbon, served inside Carbon, as Cursor did with Composer.</p></li>
         </ol>
         <Source>Near-term items from carbonhq.sh/roadmap.</Source>
@@ -581,11 +581,11 @@ export const SLIDES: Slide[] = [
         <Title>Free and open-source app, paid cloud.</Title>
         <div className={s.grid4}>
           <div className={s.card}><p className={s.cardKicker}>Open source · free</p><p className={s.cardTitle}>The app</p><p>Apache-2.0, every local feature, the user&apos;s own agent subscriptions. This is distribution, not revenue.</p></div>
-          <div className={s.card} data-accent><p className={s.cardKicker}>Subscriptions · now</p><p className={s.cardTitle}>Cloud plans</p><p>Plus, Pro and Max sell machine minutes on Boat plus AI credits. In the goal: 75% of ARR in 2029.</p></div>
+          <div className={s.card} data-accent><p className={s.cardKicker}>Subscriptions · now</p><p className={s.cardTitle}>Cloud plans</p><p>Plus, Pro and Max sell machine minutes from a VM provider plus AI credits. In the goal: 75% of ARR in 2029.</p></div>
           <div className={s.card} data-accent><p className={s.cardKicker}>Enterprise · mid 2027</p><p className={s.cardTitle}>Custom compute</p><p>Minutes and credits sized per team, ~$1,000 a month on average. 5% → 15% → 25% of ARR in the goal.</p></div>
           <div className={s.card} data-next><p className={s.cardKicker}>Next · 2028+</p><p className={s.cardTitle}>Infrastructure, gateway and models</p><p>Higher margin on owned machines and routed inference, then Carbon&apos;s own models. Not counted in any figure in this deck.</p></div>
         </div>
-        <Lead>Users already pay a lab $100–200 a month. Carbon charges for what labs don&apos;t sell: machines that run any agent, at a price Boat makes possible.</Lead>
+        <Lead>Users already pay a lab $100–200 a month. Carbon charges for what labs don&apos;t sell: machines that run any agent, at a price its VM provider makes possible.</Lead>
       </>
     ),
   },
@@ -781,7 +781,7 @@ export const SLIDES: Slide[] = [
         <Statement rows={[
           { label: "Revenue", get: (r) => money(r.revenue), strong: true },
           { label: "of which enterprise", get: (r) => money(r.entRevenue), sub: true },
-          { label: "Boat, AI credits, Neon, Cloudflare", get: (r) => money(-r.cogs) },
+          { label: "VM provider, AI credits, Neon, Cloudflare", get: (r) => money(-r.cogs) },
           { label: "Payment fees", get: (r) => money(-r.fees) },
           { label: "Gross profit", get: (r) => money(r.grossProfit), strong: true },
           { label: "Gross margin", get: (r) => pct(r.grossMargin), sub: true },
@@ -803,7 +803,7 @@ export const SLIDES: Slide[] = [
       <>
         <Title wide>Costs: every line the company pays, from machines to the team&apos;s AI plans.</Title>
         <Statement rows={[
-          { label: "Boat machines", get: (r) => money(r.boat) },
+          { label: "VM provider", get: (r) => money(r.machines) },
           { label: "AI credits", get: (r) => money(r.credits) },
           { label: "Neon database", get: (r) => money(r.neon) },
           { label: "Cloudflare", get: (r) => money(r.cloudflare) },

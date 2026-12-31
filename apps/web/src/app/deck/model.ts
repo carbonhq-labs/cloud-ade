@@ -175,9 +175,9 @@ export type YearResult = {
   revenue: number;
   ssRevenue: number;
   entRevenue: number;
-  /// Boat machines, AI credits, Neon and Cloudflare together.
+  /// The VM provider, AI credits, Neon and Cloudflare together.
   cogs: number;
-  boat: number;
+  machines: number;
   credits: number;
   neon: number;
   cloudflare: number;
@@ -256,7 +256,7 @@ export function run(s: Scenario): YearResult[] {
     const gm = (y.gm75 + y.gm85) / 2;
     const machinesAndCredits = revenue * (1 - gm);
     const credits = ssRevenue * A.creditCost.selfServe + entRevenue * A.creditCost.enterprise;
-    const boat = machinesAndCredits - credits;
+    const machines = machinesAndCredits - credits;
     // Users ramp like revenue: linear through the year, enterprise from mid 2027.
     const userMonths = 12 * ((prev.subs + y.subs) / 2 + (i === 0 ? y.accts / 4 : (y.accts + s.years[i - 1].accts) / 2) * A.enterpriseSeats);
     const neon = i === 0 ? A.neon.fixed + userMonths * A.neon.perUser : prevTools.neon * s.toolsGrowth;
@@ -354,7 +354,7 @@ export function run(s: Scenario): YearResult[] {
       const carry: Carry = { ssArr: y.ssArr, entArr: y.entArr, subs: y.subs, headcount, cash, receivables, cirDue, payables, deferred, vatOwed,
         paidIn, retained, nol, totalAssets, rndCost, marketing };
       const result: YearResult = {
-        year: YEARS[i], arr, revenue, ssRevenue, entRevenue, cogs, boat, credits, neon, cloudflare, fees,
+        year: YEARS[i], arr, revenue, ssRevenue, entRevenue, cogs, machines, credits, neon, cloudflare, fees,
         grossProfit, grossMargin: grossProfit / revenue, headcount, avgHeadcount,
         payroll, salaries, employerCharges, jei, cir, workspace, delaware, frenchTax, federalTax, stateTax, vatCollected,
         aiPlans, otherSoftware, ramp, marketing, office, rnd, sm, ga, opex, ebitda, tax, netIncome,
