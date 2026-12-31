@@ -191,11 +191,15 @@ pub(crate) fn read_ahead(paths: impl IntoIterator<Item = PathBuf>) {
     let take = || next.lock().unwrap_or_else(|e| e.into_inner()).next();
     thread::scope(|scope| {
         for _ in 0..readers {
-            scope.spawn(|| {
+            let reader = thread::Builder::new().spawn_scoped(scope, || {
                 while let Some(path) = take() {
                     let _ = with(path, |_| ());
                 }
             });
+            // At the process's thread limit, what is left is read by the asker.
+            if reader.is_err() {
+                break;
+            }
         }
     });
 }
