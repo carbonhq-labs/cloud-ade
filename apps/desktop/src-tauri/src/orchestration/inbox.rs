@@ -376,7 +376,7 @@ fn list(
             unread.push(name);
         }
     }
-    let records = super::read_each(&unread, |name| -> Result<DeliverySummary> {
+    let records = receipts::read_each(&unread, |name| -> Result<DeliverySummary> {
         let record: Record = serde_json::from_slice(&std::fs::read(root.join(name))?)?;
         if record.version != 1 {
             bail!("unsupported inbox version; update Carbon");
@@ -1034,5 +1034,27 @@ mod tests {
         assert!(inbox.pending.iter().all(|d| d.state != Submitting));
         let recovered = |state| inbox.all.iter().filter(|d| d.state == state && d.detail.is_some()).count();
         assert!(recovered(Submitted) > 0 && recovered(Uncertain) > 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recovery_is_seen_through_a_listing_held_from_before_it() {
+        let home = Home::new();
+        let receipt = make_receipt();
+        accept_at(&home.0, &receipt, "work", None).await.unwrap();
+        accept_at(&home.0, &make_receipt(), "waiting", None).await.unwrap();
+        load(&home.0, &receipt.operation_id).await.unwrap().unwrap().transition(DeliveryState::Submitting, None).await.unwrap();
+        settle(&home.0);
+        let mut inbox = Inbox::default();
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(inbox.stamp.is_some(), "a readable, settled folder is not listed again");
+        let held = inbox.pending.clone();
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(Arc::ptr_eq(&held, &inbox.pending));
+
+        recover(&home.0, &held).await.unwrap();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_same(&inbox, &home.0);
+        assert!(inbox.pending.iter().any(|d| d.state == DeliveryState::Uncertain));
     }
 }

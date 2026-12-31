@@ -259,6 +259,27 @@ async fn save(path: &Path, record: &Record, lock: std::sync::Arc<std::fs::File>)
     .await?
 }
 
+/// Runs `read` over each item, a few at once, answering in the order given. A
+/// short list stays on this thread, since starting others costs more than it saves.
+pub(super) fn read_each<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = items.len().div_ceil(64).min(8);
+    if workers < 2 {
+        return items.iter().map(read).collect();
+    }
+    let read = &read;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = items
+            .chunks(items.len().div_ceil(workers))
+            .map(|part| {
+                let work = move || part.iter().map(read).collect::<Vec<_>>();
+                // A refused thread must not cost the recovery, so its part is read here.
+                std::thread::Builder::new().spawn_scoped(scope, work).map_err(|_| work())
+            })
+            .collect();
+        parts.into_iter().flat_map(|part| part.map_or_else(|done| done, |thread| thread.join().unwrap())).collect()
+    })
+}
+
 /// Scope directories share the existing receipt format, including forwarded operations.
 fn unfinished(root: &Path) -> Result<Vec<(PathBuf, Record)>> {
     let (mut found, mut paths) = (vec![], vec![]);
@@ -275,7 +296,7 @@ fn unfinished(root: &Path) -> Result<Vec<(PathBuf, Record)>> {
             if path.extension().is_some_and(|ext| ext == "json") { paths.push(path); }
         }
     }
-    let records = super::read_each(&paths, |path| -> Result<Option<Record>> {
+    let records = read_each(&paths, |path| -> Result<Option<Record>> {
         let record: Record = serde_json::from_slice(&std::fs::read(path)?)?;
         if record.version != 1 { bail!("unsupported request receipt version; update Carbon"); }
         Ok(record.response.is_none().then_some(record))
@@ -793,5 +814,25 @@ mod tests {
         // What recovery remembered hides no operation that ended without an outcome.
         let expected = expected.into_iter().filter_map(|(_, r)| r.error.map(|reason| (r.receipt, reason))).collect::<Vec<_>>();
         assert_eq!(serde_json::to_value(interruptions_at(&home.0).unwrap()).unwrap(), serde_json::to_value(expected).unwrap());
+    }
+
+    /// A process of its own, since the stack no system can give is set for all of one.
+    #[test]
+    fn items_are_read_in_order_when_threads_are_refused() {
+        if std::env::var_os("CARBON_TEST_NO_THREADS").is_some() {
+            assert!(std::thread::Builder::new().spawn(|| ()).is_err());
+            let items = (0..1_000).collect::<Vec<_>>();
+            assert_eq!(read_each(&items, |item| *item), items);
+            return;
+        }
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::items_are_read_in_order_when_threads_are_refused"), "--test-threads=1"])
+            .env("CARBON_TEST_NO_THREADS", "1")
+            .env("RUST_MIN_STACK", (1_u64 << 60).to_string())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&child.stderr));
     }
 }
