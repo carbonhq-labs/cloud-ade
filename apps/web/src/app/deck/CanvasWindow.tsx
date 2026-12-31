@@ -11,7 +11,7 @@ const PAGE = "M5.2 0.95h4.79c0.2 0 0.39 0.08 0.53 0.22l3.26 3.26c0.14 0.14 0.22 
 /// own size; the window round it is the app's, as on the other slides.
 export function CanvasWindow() {
   return (
-    <Frame label="Carbon's canvas editor: layers on the left, three phone screens on the board, and the selected layer's properties on the right" width={1562} height={659}>
+    <Frame label={["Carbon's canvas editor: layers on the left, three phone screens on the board, and the selected layer's properties on the right", "L’éditeur de canevas de Carbon : les calques à gauche, trois écrans de téléphone sur le canevas et les propriétés du calque choisi à droite"]} width={1562} height={659}>
       <PageWindow
         place="design"
         sidebar={261}

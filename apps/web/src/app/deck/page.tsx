@@ -1,12 +1,8 @@
-import type { Metadata } from "next";
 import { Deck } from "./Deck";
+import { editionMetadata } from "./meta";
 
-export const metadata: Metadata = {
-  title: "Carbon — Business plan",
-  description: "Carbon's business plan deck.",
-  robots: { index: false, follow: false },
-};
+export const metadata = editionMetadata("en");
 
 export default function DeckPage() {
-  return <Deck />;
+  return <Deck edition="en" />;
 }

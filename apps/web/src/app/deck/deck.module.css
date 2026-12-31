@@ -40,7 +40,28 @@
 .brand { display: flex; color: var(--ink); }
 .brand svg { width: 96px; height: auto; }
 .barLabel, .count { font: 500 12px/1 var(--font-sans); color: var(--muted); }
-.count { min-width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.count { font-variant-numeric: tabular-nums; }
+
+/* Equal outer columns keep the label in the middle, whatever sits at the end. */
+.top { display: grid; grid-template-columns: 1fr auto 1fr; }
+.topEnd { display: flex; grid-column: 3; align-items: center; justify-content: flex-end; gap: 16px; }
+.langs { display: flex; padding: 2px; border-radius: 999px; background: var(--wash); }
+.langs button {
+  position: relative;
+  min-width: 36px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font: 500 12px/1 var(--font-sans);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 150ms ease-out;
+}
+/* A 26px pill with a taller target. */
+.langs button::after { content: ""; position: absolute; inset: -8px 0; }
+.langs button[aria-pressed="true"] { background: var(--paper); box-shadow: var(--shadow-border); color: var(--ink); }
 
 /* Zoomed in, the slide takes the whole window and the controls wait under the pointer at the bottom.
    Nothing changes size: one transform moves the slide, so the zoom never lays the page out again. */
@@ -148,7 +169,7 @@
 .control:disabled { opacity: 0.35; cursor: default; }
 .controls .control:last-child { background: var(--ink); box-shadow: 0 1px 2px oklch(0 0 0 / 0.2); color: var(--paper); }
 @media (hover: hover) and (pointer: fine) {
-  .chapter:hover { color: var(--ink); }
+  .chapter:hover, .langs button:hover { color: var(--ink); }
   .control:hover:not(:disabled) { background: var(--wash); }
   .controls .control:last-child:hover:not(:disabled) { background: #2a2a2d; }
 }

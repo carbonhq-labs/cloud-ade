@@ -92,7 +92,7 @@ function Link({ icon, lit, children }: { icon: BrainIcon; lit?: boolean; childre
 /// it, copied from the desktop app's prototype in `src/demo/brain`.
 export function BrainWindow() {
   return (
-    <Frame label="Carbon Brain, in development: sources on the left feed what it knows, which agents on the right read" width={1010}>
+    <Frame label={["Carbon Brain, in development: sources on the left feed what it knows, which agents on the right read", "Carbon Brain, en développement : les sources à gauche alimentent ce qu’il sait, que lisent les agents à droite"]} width={1010}>
       <PageWindow
         place="brain"
         sidebar={SIDEBAR}
