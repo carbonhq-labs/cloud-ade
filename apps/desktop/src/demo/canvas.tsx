@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from "react";
 import ReactDOM from "react-dom/client";
 import {
   ArrowLeft, ArrowRight, ArrowUp, Camera, Check, CircleDot, Crosshair, Frame, Globe, Maximize, Minus, MousePointer2,
   PanelRight, Pencil, Play, Plus, RotateCw, Smartphone, Square, Terminal, Type, X,
 } from "lucide-react";
 
-import { FilesGlyph18, House3Glyph18 } from "@/components/icons/nucleo";
+import SpacesIcon from "@/components/icons/SpacesIcon";
+import { House3Glyph18 } from "@/components/icons/nucleo";
 import AppShell from "@/components/layout/AppShell";
 import { RAIL_W } from "@/components/layout/Rail";
 import { Button } from "@/components/ui/button";
@@ -351,13 +352,13 @@ function Demo() {
   const picked = pick && frames.find((f) => f.id === pick.frame);
   const rail = (
     <nav aria-label="Navigation" className="flex shrink-0 flex-col items-center gap-1 pt-1 pb-2" style={{ width: RAIL_W }}>
-      {([["Home", <House3Glyph18 />], ["Spaces", <FilesGlyph18 />], ["Issues", <CircleDot />], ["Canvas", <Frame />]] as [string, ReactNode][]).map(([label, glyph]) => (
+      {([["Home", House3Glyph18], ["Spaces", SpacesIcon], ["Issues", CircleDot], ["Canvas", Frame]] as [string, ComponentType][]).map(([label, Glyph]) => (
         <Tooltip key={label}>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon" aria-label={label} aria-current={label === "Canvas" ? "page" : undefined}
               className={cn("size-9 text-muted-foreground transition-none hover:bg-sidebar-accent/50 hover:text-foreground [&_svg:not([class*='size-'])]:size-4.5",
                 label === "Canvas" && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent")}>
-              {glyph}
+              <Glyph />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right">{label}</TooltipContent>
