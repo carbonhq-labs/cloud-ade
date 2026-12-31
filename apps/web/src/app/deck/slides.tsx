@@ -49,6 +49,27 @@ function Step({ no, when, title, tone, visual, children }: {
   );
 }
 
+/// A week of merged pull requests, a dot each: solid up to the low end of the
+/// range, faint up to the high end. Both weeks share one dot size, so their
+/// areas compare.
+function Week({ name, low, high, columns, carbon }: { name: string; low: number; high: number; columns: number; carbon?: boolean }) {
+  const pitch = 17.6;
+  const radius = 5.2;
+  const rows = Math.ceil(high / columns);
+  return (
+    <div className={s.week} data-carbon={carbon || undefined}>
+      <p className={s.cardTitle}>{name}</p>
+      <p className={s.weekCount}>{low}–{high}</p>
+      <p className={s.weekUnit}>merged pull requests a week</p>
+      <svg width={(columns - 1) * pitch + radius * 2} height={(rows - 1) * pitch + radius * 2} aria-hidden>
+        {Array.from({ length: high }, (_, i) => (
+          <circle key={i} cx={(i % columns) * pitch + radius} cy={Math.floor(i / columns) * pitch + radius} r={radius} opacity={i < low ? 1 : 0.3} />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 function Mark({ v }: { v: string }) {
   if (v === "y") return <span className={s.dot} aria-label="Yes" />;
   if (v === "p") return <span className={s.half} aria-label="Partial" />;
@@ -417,6 +438,19 @@ export const SLIDES: Slide[] = [
           <p><span>Before</span>Six terminals, three apps, a canvas in another window and a bill from each.</p>
           <p><span>With Carbon</span>One window that runs them all, shows what changed, and keeps running on a Mac, a Linux server or Carbon&apos;s cloud.</p>
         </div>
+      </>
+    ),
+  },
+  {
+    id: "example", chapter: "Solution",
+    render: () => (
+      <>
+        <Title>What Carbon changed for Matthieu: at least five times as many pull requests merged.</Title>
+        <div className={s.weeks}>
+          <Week name="Before Carbon" low={70} high={80} columns={20} />
+          <Week name="With Carbon" low={400} high={600} columns={50} carbon />
+        </div>
+        <Source>One dot is one pull request; faint dots are the top of the range, which depends on their size. Founder&apos;s own count. Daily work moved to Carbon around 30 November 2026.</Source>
       </>
     ),
   },

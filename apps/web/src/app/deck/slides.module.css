@@ -273,6 +273,16 @@ td[data-carbon] .dot { background: var(--accent); }
 .callouts p { margin: 0; padding: 20px 22px; border-radius: 14px; background: var(--wash); font-size: 17px; line-height: 1.4; color: #3a3a3f; }
 .callouts strong { display: block; margin-bottom: 6px; font-size: 30px; font-weight: 500; letter-spacing: -0.03em; color: var(--accent); }
 
+/* The founder's own weeks, before and with Carbon. The dots sit on one baseline. */
+.weeks { display: grid; grid-template-columns: 456px 944px; gap: 24px; }
+.week { display: flex; flex-direction: column; height: 510px; padding: 28px 36px 32px; border-radius: 20px; background: var(--wash); }
+.week svg { flex: none; margin-top: auto; fill: var(--faint); }
+.weekCount { margin: 10px 0 8px; font-size: 72px; font-weight: 500; line-height: 0.9; letter-spacing: -0.05em; }
+.weekUnit { margin: 0; font-size: 16px; color: var(--muted); }
+.week[data-carbon] { background: var(--paper); box-shadow: var(--shadow-border); }
+.week[data-carbon] svg { fill: var(--accent); }
+.week[data-carbon] .weekCount { color: var(--accent); }
+
 /* Purpose path: one step a slide, its card beside what it looks like. */
 .path { display: grid; flex: 1; grid-template-columns: 456px 944px; gap: 24px; min-height: 0; }
 .step { display: flex; flex-direction: column; padding: 36px 36px 40px; border: 1px solid transparent; box-shadow: var(--shadow-border); border-radius: 20px; }
