@@ -363,7 +363,7 @@ const entMargin = marginRange(ENTERPRISE).reduce((sum, m) => sum + m, 0) / 2 - A
   - (INFRA_PER_USER * ASSUMPTIONS.enterpriseSeats) / ENTERPRISE.price;
 const ltvSelfServe = lifetimeValue(goal2029.arpu, selfServeMargin, ASSUMPTIONS.churn.selfServe);
 const ltvEnterprise = lifetimeValue(ENTERPRISE.price, entMargin, ASSUMPTIONS.churn.enterprise);
-/// "46–50%", low end first.
+/// "61–63%", low end first.
 const marginText = (offer: Parameters<typeof marginRange>[0]) => {
   const [high, low] = marginRange(offer);
   return `${Math.round(low * 100)}–${pct(high)}`;
