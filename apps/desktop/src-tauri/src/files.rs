@@ -80,8 +80,29 @@ const IDLE_DROP: Duration = Duration::from_secs(10 * 60);
 /// next keystroke anyway.
 const SCAN_WAIT: Duration = Duration::from_millis(1500);
 
-/// Each index beside when it was last asked for, keyed by directory.
-static INDEXES: OnceLock<Mutex<HashMap<String, (SharedFilePicker, Instant)>>> = OnceLock::new();
+/// Whether an index follows the tree by watching it. Not on Windows, where a file made
+/// or removed also reports its *folder* as modified. The crate takes that for a new
+/// folder and walks it again without the ignore rules above it, so one dependency
+/// install walked `node_modules` thousands of times and held a core for a minute.
+/// The index is rescanned when it is asked for instead.
+const WATCH: bool = !cfg!(windows);
+
+/// How old an unwatched index may be before a search rescans it. A rescan walks the
+/// whole project and reads its git status, over a second of CPU on this repo, so typing
+/// one mention should cost one.
+const RESCAN_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+
+/// How long a search waits on that rescan before it answers from the list it has.
+const RESCAN_WAIT: Duration = Duration::from_millis(250);
+
+struct Index {
+    picker: SharedFilePicker,
+    used: Instant,
+    scanned: Instant,
+}
+
+/// Each index, keyed by directory.
+static INDEXES: OnceLock<Mutex<HashMap<String, Index>>> = OnceLock::new();
 
 /// The index for `cwd`, built if this is the first time it has been asked for.
 ///
@@ -95,7 +116,7 @@ fn index_for(cwd: &str) -> Result<SharedFilePicker> {
             .spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(60));
                 if let Some(indexes) = INDEXES.get() {
-                    indexes.lock().unwrap().retain(|_, (_, used)| used.elapsed() < IDLE_DROP);
+                    indexes.lock().unwrap().retain(|_, index| index.used.elapsed() < IDLE_DROP);
                 }
             });
         Mutex::new(HashMap::new())
@@ -103,9 +124,13 @@ fn index_for(cwd: &str) -> Result<SharedFilePicker> {
 
     let mut indexes = indexes.lock().unwrap();
 
-    if let Some((hit, used)) = indexes.get_mut(cwd) {
-        *used = Instant::now();
-        return Ok(hit.clone());
+    if let Some(index) = indexes.get_mut(cwd) {
+        index.used = Instant::now();
+        if !WATCH && index.scanned.elapsed() > RESCAN_AFTER {
+            index.picker.trigger_full_rescan_async(&SharedFrecency::noop())?;
+            index.scanned = Instant::now();
+        }
+        return Ok(index.picker.clone());
     }
 
     let shared = SharedFilePicker::default();
@@ -122,7 +147,7 @@ fn index_for(cwd: &str) -> Result<SharedFilePicker> {
             // The picker outlives any one search, so a stale list is the failure
             // to avoid: with this on, a file the agent just wrote is mentionable
             // without a restart.
-            watch: true,
+            watch: WATCH,
             // Scoring tuned for an agent's paths rather than an editor's
             // buffers. `Neovim` is the crate's default and weights recency of
             // *editing* far higher, which this app cannot feed.
@@ -132,12 +157,13 @@ fn index_for(cwd: &str) -> Result<SharedFilePicker> {
     )
     .context("couldn't start indexing the project's files")?;
 
-    indexes.insert(cwd.to_string(), (shared.clone(), Instant::now()));
+    let now = Instant::now();
+    indexes.insert(cwd.to_string(), Index { picker: shared.clone(), used: now, scanned: now });
 
     while indexes.len() > MAX_INDEXES {
         let oldest = indexes
             .iter()
-            .min_by_key(|(_, (_, used))| *used)
+            .min_by_key(|(_, index)| index.used)
             .map(|(path, _)| path.clone());
         if let Some(oldest) = oldest {
             indexes.remove(&oldest);
@@ -187,7 +213,8 @@ fn search(cwd: &str, query: &str, limit: usize) -> Result<Vec<FileMatch>> {
     // flag is already clear and this returns at once. Its result is ignored on
     // purpose — a scan still in flight has a partial list, and a partial list is
     // a better answer than none.
-    shared.wait_for_scan(SCAN_WAIT);
+    let listed = !WATCH && shared.read().is_ok_and(|guard| guard.as_ref().is_some_and(|picker| picker.live_file_count() > 0));
+    shared.wait_for_scan(if listed { RESCAN_WAIT } else { SCAN_WAIT });
 
     let guard = shared.read().map_err(|e| anyhow::anyhow!("{e}"))?;
     let picker = guard
@@ -285,10 +312,10 @@ pub async fn list_dir(cwd: String, dir: String) -> Result<Vec<DirEntry>, String>
         // Read off the link's *target*, so a symlinked directory expands like
         // any other and a broken link lists as a file rather than as a folder
         // that answers nothing when opened.
-        let is_dir = tokio::fs::metadata(entry.path())
-            .await
-            .map(|meta| meta.is_dir())
-            .unwrap_or(false);
+        let is_dir = match entry.file_type().await {
+            Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+            _ => tokio::fs::metadata(entry.path()).await.is_ok_and(|meta| meta.is_dir()),
+        };
 
         let path = if dir.is_empty() {
             name.clone()
@@ -525,6 +552,28 @@ mod tests {
             Some(&"src-tauri/src/events/events.rs"),
             "got {paths:?}"
         );
+    }
+
+    /// Without a watcher this is the rescan's to get right, so it is asked on every platform.
+    #[test]
+    fn a_file_made_after_the_index_was_built_is_found_and_a_deleted_one_is_not() {
+        let dir = std::env::temp_dir().join(format!("carbon-index-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/alpha.ts"), "").unwrap();
+        let cwd = dir.to_string_lossy().into_owned();
+        let found = |query: &str, name: &str| search(&cwd, query, 10).unwrap().iter().any(|hit| hit.name == name);
+        assert!(found("alpha", "alpha.ts"));
+
+        std::fs::create_dir_all(dir.join("fresh")).unwrap();
+        std::fs::write(dir.join("fresh/bravo.ts"), "").unwrap();
+        std::fs::remove_file(dir.join("src/alpha.ts")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !(found("bravo", "bravo.ts") && !found("alpha", "alpha.ts")) {
+            assert!(Instant::now() < deadline, "the index never caught up");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        INDEXES.get().unwrap().lock().unwrap().remove(&cwd);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A query carrying a separator has to match against the whole relative

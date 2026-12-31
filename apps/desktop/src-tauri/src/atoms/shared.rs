@@ -15,8 +15,8 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
-    sync::Mutex,
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
@@ -59,6 +59,46 @@ impl Change {
 type Changes = BTreeMap<String, Change>;
 type HistoryStamp = (u64, i64, i64, i64, i64);
 type HistoryCache = BTreeMap<String, HistoryStamp>;
+
+/// Two writes this close together can share a timestamp.
+const SETTLE: Duration = Duration::from_secs(2);
+
+/// How long a version is believed on its stamp alone. A write through a memory map
+/// moves no timestamp on Windows, so only reading the file again finds it.
+const REREAD: Duration = Duration::from_secs(10 * 60);
+
+/// A file's version beside the stamp it was read under.
+#[derive(Clone)]
+struct Known {
+    stamp: HistoryStamp,
+    seen: Instant,
+    settled: bool,
+    expires: Instant,
+    version: Version,
+}
+
+type VersionCache = BTreeMap<String, Known>;
+
+/// [`version`], from memory while the file's stamp holds, for up to `REREAD`. A version
+/// counts only once it was read `SETTLE` after its stamp first showed, so a second
+/// write inside one clock tick is never missed. On Windows a save through a handle
+/// still open can show up only once that handle closes. `apply` reads the file
+/// itself, so a late answer here never overwrites a save.
+fn remembered(file: &File, path: &str, known: &VersionCache, next: &mut VersionCache) -> Result<Version> {
+    let stamp = disk::stamp(file)?;
+    let before = known.get(path).filter(|known| known.stamp == stamp);
+    let entry = match before {
+        Some(known) if known.settled && Instant::now() < known.expires => known.clone(),
+        _ => {
+            let seen = before.map_or_else(Instant::now, |known| known.seen);
+            let settled = seen.elapsed() >= SETTLE;
+            Known { stamp, seen, settled, expires: Instant::now() + REREAD, version: version(file)? }
+        }
+    };
+    let version = entry.version.clone();
+    next.insert(path.to_owned(), entry);
+    Ok(version)
+}
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Manifest {
@@ -110,6 +150,8 @@ pub(crate) enum Reply {
 struct Replica {
     home: PathBuf,
     id: Uuid,
+    /// Every linked machine asks for the whole folder's versions each `INTERVAL`.
+    versions: Arc<Mutex<VersionCache>>,
 }
 
 fn relative(path: &str) -> Result<(Vec<&str>, &str)> {
@@ -198,7 +240,7 @@ fn blocked(paths: &BTreeSet<String>, path: &str) -> bool {
         .any(|name| paths.contains(name))
 }
 
-fn scan(dir: &Directory, prefix: &str, result: &mut Scan) -> Result<()> {
+fn scan(dir: &Directory, prefix: &str, result: &mut Scan, known: &VersionCache, next: &mut VersionCache) -> Result<()> {
     for (name, kind) in disk::entries(dir)? {
         if name == ".DS_Store" {
             continue;
@@ -207,10 +249,10 @@ fn scan(dir: &Directory, prefix: &str, result: &mut Scan) -> Result<()> {
         let scanned = match kind {
             Kind::Directory => directory(dir, &name, false)
                 .map_err(anyhow::Error::from)
-                .and_then(|child| scan(&child, &format!("{path}/"), result)),
+                .and_then(|child| scan(&child, &format!("{path}/"), result, known, next)),
             Kind::File => file(dir, &name).and_then(|file| {
                 if let Some(file) = file {
-                    result.files.insert(path.clone(), version(&file)?);
+                    result.files.insert(path.clone(), remembered(&file, &path, known, next)?);
                 }
                 Ok(())
             }),
@@ -250,7 +292,7 @@ impl Replica {
                 id
             }
         };
-        let replica = Self { home, id };
+        let replica = Self { home, id, versions: Arc::default() };
         replica.uploads().context("Open shared uploads")?;
         Ok(replica)
     }
@@ -277,7 +319,13 @@ impl Replica {
     fn manifest(&self) -> Result<Manifest> {
         let _guard = MUTATION.lock().unwrap();
         let mut observed = Scan::default();
-        scan(&self.root()?, "", &mut observed).context("Scan shared files")?;
+        {
+            let mut known = self.versions.lock().unwrap();
+            let mut next = VersionCache::new();
+            scan(&self.root()?, "", &mut observed, &known, &mut next).context("Scan shared files")?;
+            // Replaced whole, so a file that is gone leaves with it.
+            *known = next;
+        }
         let mut changes = self.changes()?;
         let paths: BTreeSet<_> = observed
             .files
@@ -1134,6 +1182,57 @@ mod tests {
         for copy in copies {
             assert_eq!(fs::read_to_string(copy)?, "Local save");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_remembered_version_never_hides_an_edit() -> Result<()> {
+        let scratch = Scratch::new()?;
+        let (replica, folder) = scratch.replica("known")?;
+        let path = folder.join("plan.md");
+        let listed = || -> Result<Option<Version>> {
+            Ok(replica.manifest()?.changes.get("plan.md").and_then(|change| change.version.clone()))
+        };
+        let on_disk = || -> Result<Option<Version>> { Ok(Some(version(&File::open(&path)?)?)) };
+        let settled = || replica.versions.lock().unwrap().get("plan.md").is_some_and(|known| known.settled);
+        fs::write(&path, "one")?;
+        assert_eq!(listed()?, on_disk()?);
+        fs::write(&path, "two")?;
+        assert_eq!(listed()?, on_disk()?, "a write right behind the last");
+        assert!(!settled());
+        std::thread::sleep(SETTLE);
+        assert_eq!(listed()?, on_disk()?);
+        assert!(settled());
+
+        let modified = fs::metadata(&path)?.modified()?;
+        fs::write(&path, "six")?;
+        File::options().write(true).open(&path)?.set_modified(modified)?;
+        assert_eq!(listed()?, on_disk()?, "same size, old modified time put back");
+
+        std::thread::sleep(SETTLE);
+        listed()?;
+        assert!(settled());
+        let mut editor = File::options().write(true).open(&path)?;
+        editor.write_all(b"ten")?;
+        drop(editor);
+        assert_eq!(listed()?, on_disk()?, "saved in place through a handle now closed");
+
+        std::thread::sleep(SETTLE);
+        listed()?;
+        let real = on_disk()?;
+        let stale = Version { hash: [0; 32], size: 3 };
+        replica.versions.lock().unwrap().get_mut("plan.md").unwrap().version = stale.clone();
+        assert_eq!(listed()?, Some(stale), "answered from memory");
+        replica.versions.lock().unwrap().get_mut("plan.md").unwrap().expires = Instant::now();
+        assert_eq!(listed()?, real, "read again once expired, though its stamp never moved");
+
+        let other = folder.join("other.md");
+        fs::write(&other, "new")?;
+        fs::rename(&other, &path)?;
+        assert_eq!(listed()?, on_disk()?, "another file renamed over it");
+        fs::remove_file(&path)?;
+        assert_eq!(listed()?, None);
+        assert!(replica.versions.lock().unwrap().is_empty());
         Ok(())
     }
 
