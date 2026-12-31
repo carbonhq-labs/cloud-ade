@@ -784,7 +784,8 @@ not read your conversation.
 `--harness` defaults to yours and `--model` to that agent's own default. `--look`
 takes a shape and a color, like `halo-teal`. The name must be free. The Atom opens
 in `auto`, or in your own mode where that is narrower, so one made from a `manual`
-session asks before it acts.
+session asks before it acts. An `acp:` harness ignores that mode, so it is refused
+unless you run in `bypassPermissions`.
 
 `--machine <name>` creates it on a connected server. A Cloud Atom is made in the
 app. `carbon atom rm` works from the user's terminal alone, since it deletes the

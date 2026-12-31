@@ -525,6 +525,8 @@ pub struct AtomRequest {
 #[serde(tag = "action", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum AtomAction {
     List,
+    /// The one `id` names, for the CLI to show before it removes it.
+    Show { id: String },
     Create { fields: AtomFields },
     Rename { id: String, name: String },
     Remove { id: String },

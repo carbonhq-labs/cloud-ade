@@ -810,13 +810,16 @@ struct NewAtom {
     /// the user, from a terminal.
     prompt: Option<(String, Option<MessageSender>)>,
     opening_mode: Option<ApprovalPolicy>,
+    /// Numbers a name already saved. The CLI checks the live names itself and
+    /// takes the one asked for, or an Atom that renamed itself would still hold it.
+    numbered: bool,
 }
 
 /// Held across a check for a name and the save that takes it.
 static NAMED: Mutex<()> = Mutex::const_new(());
 
 async fn create_atom(service: &Service, new: NewAtom) -> Result<Atom> {
-    let NewAtom { id, name, look, harness, model, follows, role, prompt, opening_mode } = new;
+    let NewAtom { id, name, look, harness, model, follows, role, prompt, opening_mode, numbered } = new;
     let name = valid_name(&name)?;
     let look = look.unwrap_or_else(|| format!("auto-{}", Uuid::new_v4()));
     validate_look(&look)?;
@@ -852,7 +855,9 @@ async fn create_atom(service: &Service, new: NewAtom) -> Result<Atom> {
         for channel in &atom.board.follows {
             crate::board::archive::refuse_archived(channel)?;
         }
-        atom.name = unique_name(&s.atoms, name);
+        if numbered {
+            atom.name = unique_name(&s.atoms, name);
+        }
         let from = board::follow_point();
         for channel in atom.board.follows.clone() {
             atom.board.start_follow(&channel, shared.remove(&channel).or_else(|| from.clone()));
@@ -877,7 +882,10 @@ async fn create_atom(service: &Service, new: NewAtom) -> Result<Atom> {
             .await;
         return Err(e);
     }
-    write_roster(service).await?;
+    // Rebuilt each minute, so a failed write never costs the Atom its first message.
+    if let Err(e) = write_roster(service).await {
+        eprintln!("[atoms roster] {e:#}");
+    }
     board::reconcile();
     let (prompt, from) = match prompt {
         Some((prompt, from)) => (format!("{prompt}\n\nRead ATOM.md and AGENTS.md in your folder first."), from),
@@ -1329,7 +1337,7 @@ pub(crate) async fn create(id: Option<Uuid>, name: Option<String>, look: Option<
         }
     }
     let name = name.unwrap_or_else(|| "New Atom".into());
-    let new = NewAtom { id, name, look, harness, model, follows: follows.unwrap_or_default(), role: None, prompt: None, opening_mode: None };
+    let new = NewAtom { id, name, look, harness, model, follows: follows.unwrap_or_default(), role: None, prompt: None, opening_mode: None, numbered: true };
     Ok(create_atom(service()?, new).await?.id)
 }
 

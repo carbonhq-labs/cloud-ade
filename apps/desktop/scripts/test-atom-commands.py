@@ -5,7 +5,7 @@ Build both binaries first:
   (cd ../cli && cargo build)
 then run `python3 scripts/test-atom-commands.py` from apps/desktop.
 """
-import json, os, pathlib, shutil, signal, socket, subprocess, sys, tempfile, time, uuid
+import json, os, pathlib, pty, shutil, signal, socket, subprocess, sys, tempfile, time, uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -67,6 +67,20 @@ def terminal(*args, fails=None):
     return done.stdout
 
 
+def typed(answer, *args):
+    """Runs the CLI on a terminal of its own and types `answer`."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(str(CLI), [str(CLI), *args], {**env, 'CARBON_ENDPOINT': str(home / 'carbon.sock')})
+    said = b''
+    while b'[y/N]' not in said:
+        said += os.read(fd, 4096)
+    os.write(fd, answer.encode() + b'\n')
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    os.close(fd)
+    return said.decode(), code
+
+
 def agent(session, command, fails=None):
     """Has the agent of `session` run `command` as its own child."""
     tag = uuid.uuid4().hex
@@ -97,7 +111,7 @@ servers = [serve(home), serve(far)]
 try:
     for at in [home, far]:
         wait_for(lambda: request(dict(v=6, cmd='list_sessions', all=True), at).get('status') == 'listed', 'a server')
-    port = (far / 'serve-port').read_text().split()[0]
+    port = wait_for(lambda: (far / 'serve-port').read_text().split()[0], 'its port')
     terminal('machine', 'add', '--token-file', str(far / 'serve-token'), 'far', f'ws://127.0.0.1:{port}')
 
     id = terminal('atom', 'new', 'Plain').strip()
@@ -125,6 +139,31 @@ try:
     terminal('atom', 'rename', 'Plain', 'Ranger')
     assert atoms()['Ranger']['id'] == id
     print('PASS a taken name and bad values are refused with nothing left behind', flush=True)
+
+    # A name that is another Atom's id prefix names neither.
+    prefix = id[:13]
+    terminal('atom', 'new', prefix)
+    terminal('atom', 'rm', prefix, '--yes', fails='use its id')
+    lookalike = atoms()[prefix]['id']
+    said, code = typed('y', 'atom', 'rm', lookalike)
+    assert code == 0 and f'Delete "{prefix}"' in said, said
+    assert 'Ranger' in atoms() and prefix not in atoms()
+    print('PASS a name that looks like an id never deletes the other Atom', flush=True)
+
+    # An Atom renames itself in AGENTS.md, which frees the name it was made with.
+    (home / 'atoms' / id / 'AGENTS.md').write_text('# Live\n\nRenamed itself.\n\n## Standing rules\n')
+    terminal('atom', 'new', 'Ranger')
+    terminal('atom', 'new', 'Ranger', fails='already an Atom named Ranger')
+    assert sorted(atoms()) == ['Live', 'Ranger', 'Scout'], atoms()
+    print('PASS a freed name is taken once, as asked', flush=True)
+
+    roster = home / 'atoms/roster.md'
+    roster.unlink()
+    roster.mkdir()
+    terminal('atom', 'new', 'Kept', '--prompt', 'Keep this')
+    assert opened(atoms()['Kept'])[0]['text'].startswith('Keep this')
+    roster.rmdir()
+    print('PASS a roster that cannot be written costs no first message', flush=True)
 
     agent('manual', 'carbon atom new Narrow --prompt "Say hi"')
     prompt, mode = opened(atoms()['Narrow'])

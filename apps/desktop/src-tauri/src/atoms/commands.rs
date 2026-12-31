@@ -23,6 +23,11 @@ pub(crate) async fn list() -> Result<Value> {
     Ok(json!({ "atoms": rows }))
 }
 
+pub(crate) async fn show(key: &str) -> Result<Value> {
+    let service = service()?;
+    view(service, &named(service, key).await?).await
+}
+
 /// `ceiling` is the calling session's mode, `None` from a terminal.
 pub(crate) async fn create(
     fields: AtomFields,
@@ -41,7 +46,7 @@ pub(crate) async fn create(
     // The app numbers a second one. Here the name is how every command finds an
     // Atom, and a retry after a lost reply must not leave two.
     free_name(service, valid_name(&fields.name)?, None).await?;
-    let new = NewAtom { id: None, name: fields.name, look: fields.look, harness, model, follows: Vec::new(), role, prompt, opening_mode };
+    let new = NewAtom { id: None, name: fields.name, look: fields.look, harness, model, follows: Vec::new(), role, prompt, opening_mode, numbered: false };
     view(service, &create_atom(service, new).await?).await
 }
 
@@ -103,6 +108,14 @@ fn valid_role(role: &str) -> Result<&str> {
 
 /// The usual mode, stepped down where it would run freer than the agent asking.
 fn opening_mode(harness: Harness, ceiling: ApprovalPolicy) -> Result<ApprovalPolicy> {
+    // Carbon's mode never reaches an ACP agent, so nothing would hold it to the ceiling.
+    ensure!(
+        !matches!(harness, Harness::Acp(_)) || ceiling == ApprovalPolicy::BypassPermissions,
+        "{} picks its own permission mode, so an Atom on it could run freer than this session, which is in {}. \
+         Pick another --harness, or ask the user to create it on the Atoms page.",
+        harness.label(),
+        ceiling.as_arg(),
+    );
     let usual = auto_or_first(harness);
     let controls = harness.controls();
     if controls.effective(usual).rank() <= ceiling.rank() {
@@ -147,6 +160,9 @@ mod tests {
         use ApprovalPolicy as P;
         assert_eq!(opening_mode(Harness::ClaudeCode, P::BypassPermissions).unwrap(), P::Auto);
         assert_eq!(opening_mode(Harness::ClaudeCode, P::Manual).unwrap(), P::Manual);
+        let acp = Harness::from_wire_name("acp:fixture").unwrap();
+        assert!(opening_mode(acp, P::Auto).unwrap_err().to_string().contains("--harness"));
+        assert!(opening_mode(acp, P::BypassPermissions).is_ok());
         for harness in Harness::ALL {
             for ceiling in [P::Auto, P::BypassPermissions] {
                 let mode = opening_mode(harness, ceiling).unwrap();

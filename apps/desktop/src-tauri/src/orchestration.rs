@@ -336,8 +336,8 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
         Request::Automation(A::Create { parent_session_id, .. }) => parent_session_id.as_deref(),
         Request::Automation(A::Edit { .. } | A::Run { .. } | A::Resume { .. }) => None,
         Request::Routine(routine) => routine.session_id.as_deref(),
-        // Listing is anybody's, so a caller this index lost can still do it.
-        Request::Atom(atom) if matches!(atom.action, carbon_proto::AtomAction::List) => return Ok(None),
+        // Reading is anybody's, so a caller this index lost can still do it.
+        Request::Atom(atom) if matches!(atom.action, carbon_proto::AtomAction::List | carbon_proto::AtomAction::Show { .. }) => return Ok(None),
         Request::Atom(atom) => atom.session_id.as_deref(),
         // Its session is the one whose simulator it is, not a claim of who asks.
         Request::Simulator(simulator) if builds(simulator) => None,
@@ -2667,6 +2667,7 @@ async fn atom(request: carbon_proto::AtomRequest, carried: Option<MessageSender>
     use carbon_proto::AtomAction as A;
     let data = match request.action {
         A::List => commands::list().await?,
+        A::Show { id } => commands::show(&id).await?,
         A::Create { fields } => {
             let caller = ceiling.map(|c| c.session_id.as_str());
             let parent = match caller {

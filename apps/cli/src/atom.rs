@@ -137,10 +137,19 @@ pub fn run(command: AtomCommand) -> Result<(), String> {
             say(&row, args.json, format!("Renamed it \"{}\".", str_of(&row, "name")))
         }
         AtomCommand::Rm(args) => {
-            if !args.yes {
-                confirm(&args.atom)?;
-            }
-            let row = ask(AtomAction::Remove { id: args.atom })?;
+            // Asked about by name and deleted by id, so the answer is about this one.
+            let id = match args.yes {
+                true => args.atom,
+                false => {
+                    if !std::io::stdin().is_terminal() {
+                        return Err("Deleting an Atom removes its chat, folder and memory for good. Pass --yes to confirm.".into());
+                    }
+                    let row = ask(AtomAction::Show { id: args.atom })?;
+                    confirm(&row)?;
+                    str_of(&row, "id").to_owned()
+                }
+            };
+            let row = ask(AtomAction::Remove { id })?;
             say(&row, args.json, format!("Deleted \"{}\".", str_of(&row, "name")))
         }
     }
@@ -162,11 +171,9 @@ fn say(row: &Value, json: bool, text: String) -> Result<(), String> {
     Ok(())
 }
 
-fn confirm(atom: &str) -> Result<(), String> {
-    if !std::io::stdin().is_terminal() {
-        return Err("Deleting an Atom removes its chat, folder and memory for good. Pass --yes to confirm.".into());
-    }
-    eprint!("Delete the Atom \"{atom}\" with its chat, folder and memory? This can't be undone. [y/N] ");
+fn confirm(row: &Value) -> Result<(), String> {
+    eprintln!("{}", line(row));
+    eprint!("Delete \"{}\" with its chat, folder and memory? This can't be undone. [y/N] ", str_of(row, "name"));
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer).map_err(|e| format!("could not read the answer: {e}"))?;
     match answer.trim().to_lowercase().as_str() {
