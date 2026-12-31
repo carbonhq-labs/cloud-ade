@@ -33,8 +33,8 @@ const PULSES = Array.from({ length: 46 }, (_, i) => ({
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/// Draws one moment: machines below, the gateway's ring over them, a model on
-/// top, and the work rising through all three.
+/// Draws one moment: a model on top, the gateway's ring under it, machines
+/// below, and the work flowing down through all three.
 function paint(ctx: CanvasRenderingContext2D, time: number) {
   const dot = (x: number, y: number, r: number, blue: boolean, alpha: number) => {
     ctx.globalAlpha = alpha;
@@ -78,10 +78,10 @@ function paint(ctx: CanvasRenderingContext2D, time: number) {
     for (let tail = 0; tail < 9; tail++) {
       const t = ((pulse.start + time * pulse.speed) % 1) - tail * 0.007;
       if (t < 0) continue;
-      const low = t < 0.5;
-      const u = smooth(low ? t * 2 : t * 2 - 1);
-      const x = low ? mix(fx, gx, u) : mix(gx, CX, u);
-      const y = low ? mix(fy, gy, u) : mix(gy, CORE + 70, u);
+      const high = t < 0.5;
+      const u = smooth(high ? t * 2 : t * 2 - 1);
+      const x = high ? mix(CX, gx, u) : mix(gx, fx, u);
+      const y = high ? mix(CORE + 70, gy, u) : mix(gy, fy, u);
       dot(x, y, 2.3 - tail * 0.18, true, (1 - tail / 9) * Math.min(1, t * 12, (1 - t) * 8));
     }
   }
@@ -117,7 +117,7 @@ export function Stack() {
   }, []);
 
   return (
-    <div className={s.stack} role="img" aria-label="Carbon's own machines feed an AI gateway, which feeds Carbon's own models">
+    <div className={s.stack} role="img" aria-label="Carbon's own models send work through its AI gateway to Carbon's own machines">
       <canvas ref={canvas} aria-hidden />
       <p style={{ top: CORE }}><strong>Models</strong>Carbon&apos;s own coding models</p>
       <p style={{ top: RING }}><strong>Gateway</strong>Cheaper AI credits</p>
