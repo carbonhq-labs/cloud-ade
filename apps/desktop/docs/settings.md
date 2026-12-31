@@ -26,8 +26,9 @@
 
 **A desktop build with Cloud has no way in without an account** ([FirstLaunch.tsx](../src/components/onboarding/FirstLaunch.tsx), #436). Local-only builds never ask. A browser client can still choose Continue with Free, since it has nowhere safe to keep a login.
 
-- **A saved login opens the app before Cloud answers.** Local work must not wait on the network, so only a 401 brings sign-in back. Two cases still wait for the account: a login typed just now, and setup that is not finished, since its steps depend on the plan.
+- **A saved login opens the app before Cloud answers.** Local work must not wait on the network, so only a 401 brings sign-in back. Two cases still wait for the account: a login typed just now, and setup that is not finished, since its steps depend on the plan. `carbon.account-setup.<endpoint>` records the second, or quitting on the plan step and relaunching offline would skip it.
 - **The login lives in the system's store** ([provider_connections.rs](../src-tauri/src/provider_connections.rs)): Keychain, Windows Credential Manager, or the Secret Service on Linux. A Linux desktop with no keyring running saves nothing and asks at each launch.
+- **A removed login never comes back**, though the store can refuse the removal or a locked keyring can finish an old save late. `carbon.login.<endpoint>` in local storage says "dropped" from logout until a new login is saved, and a dropped one is never restored. `Writes` runs saves and removals in order and skips one a later call replaced.
 
 ## Accounts
 

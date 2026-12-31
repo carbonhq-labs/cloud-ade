@@ -151,6 +151,11 @@ let revision = 0;
 let active = "";
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const preference = (user: string) => "carbon.workspace." + endpoint + "." + user;
+/// What this computer's store is known to hold. "dropped" from the moment a login must not come back, since removing it
+/// can fail or finish late, until a new one is saved. Unset on a login saved before this was recorded.
+const loginKey = "carbon.login." + endpoint;
+/// Set until the account is known to have finished its setup, which a saved login alone can't say.
+const setupKey = "carbon.account-setup." + endpoint;
 const signupKey = (user: string) => "carbon.signup." + endpoint + "." + user;
 
 function publish(overview?: Overview, selected = "", signup = account.signup) {
@@ -159,6 +164,7 @@ function publish(overview?: Overview, selected = "", signup = account.signup) {
     if (!account.overview && !signup) signup = readLocalStorage<SignupStep>(key, null);
     if (!overview.sandbox && !overview.hosted && signup === "plans" && overview.workspaces.some(w => w.plan)) signup = "setup";
     if (signup && (!account.overview || signup !== account.signup)) writeLocalStorage(key, signup);
+    writeLocalStorage(setupKey, !!signup);
   }
   account = { overview, selected, hasSession: signedIn(), signup };
   syncBoard();
@@ -187,6 +193,7 @@ function publish(overview?: Overview, selected = "", signup = account.signup) {
 export function advanceSignup(step: "setup" | null) {
   if (!account.overview || !account.signup) return;
   writeLocalStorage(signupKey(account.overview.user.id), step);
+  writeLocalStorage(setupKey, !!step);
   account = { ...account, signup: step };
   changed.emit();
 }
@@ -254,7 +261,7 @@ export function useCloudAccount(scope: boolean | "tasks" = false) {
   return { overview, w, hasSession: snapshot.hasSession, signup: overview ? snapshot.signup : null, plan, ready };
 }
 
-/// Whether the login came off this computer rather than from signing in just now.
+/// Whether the login came off this computer, for an account that finished its setup, rather than from signing in just now.
 export function useSavedLogin() {
   return useSyncExternalStore(changed.subscribe, () => restored);
 }
@@ -298,19 +305,33 @@ export function useCloudSync() {
 
 async function setSession(value: string, source: "login" | "restore" | "signup" = "login") {
   token = value;
-  restored = source === "restore";
+  if (value && source !== "restore") writeLocalStorage(setupKey, true);
+  restored = source === "restore" && !readLocalStorage(setupKey, false);
   revision++;
   active = "";
   publish(undefined, "", value && source === "signup" ? "plans" : null);
-  if (source !== "restore" && nativeDesktop && endpoint) {
-    await invoke("cloud_session", { endpoint, write: true, token: value || null }, LOCAL).catch(() => {
-      if (!value) throw new Error("Couldn’t remove the saved login from this computer.");
-    });
+  if (source !== "restore" && nativeDesktop && endpoint) await saveLogin(value);
+}
+
+async function saveLogin(value: string) {
+  const before = readLocalStorage<"kept" | "dropped" | null>(loginKey, null);
+  writeLocalStorage(loginKey, "dropped");
+  try {
+    await invoke("cloud_session", { endpoint, write: true, token: value || null }, LOCAL);
+  } catch {
+    if (!value && before !== "dropped") throw new Error("Couldn’t remove the saved login from this computer.");
+    return;
   }
+  if (value && value === token) writeLocalStorage(loginKey, "kept");
 }
 
 export async function restoreCloudSession() {
   if (!nativeDesktop || !endpoint || token) return;
+  if (readLocalStorage(loginKey, null) === "dropped") {
+    // One may be left from a removal that failed. Nothing waits on this, and a new sign-in replaces it.
+    void invoke("cloud_session", { endpoint, write: true, token: null }, LOCAL).catch(() => {});
+    return;
+  }
   const previous = revision;
   const saved = await invoke<string | null>("cloud_session", { endpoint, write: false, token: null }, LOCAL).catch(() => null);
   if (saved && previous === revision) await setSession(saved, "restore");
