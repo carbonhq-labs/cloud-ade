@@ -14,7 +14,7 @@ export const overview = {
   versions: {}, connections: [], user: { id: "sam", name: "Sam" }, workspaces: [workspace],
 };
 
-mockIPC((command) => command === "mac_cloud_session" ? "demo-token" : null);
+mockIPC((command) => command === "cloud_session" ? "demo-token" : null);
 const realFetch = window.fetch;
 window.fetch = async (input, init) => {
   const url = new URL(String(input));

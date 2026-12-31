@@ -46,7 +46,7 @@ mockIPC(async (command, payload) => {
     case "local_machine_name": return "MacBook";
     case "agent_availability": return ["claude_code", "codex"].map(harness => ({ harness, available: true, label: harness }));
     case "list_session_index_items": return [];
-    case "mac_cloud_session": return null;
+    case "cloud_session": return null;
     case "mac_provider_connection": return [];
     case "sync_cloud_threads": {
       const wanted = args.threads as { server: string; running: boolean }[];

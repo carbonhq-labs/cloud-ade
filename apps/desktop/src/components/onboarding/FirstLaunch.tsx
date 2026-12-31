@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WindowControls } from "@/components/layout/WindowControls";
 import { readLocalStorage, useLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
-import { invoke, LOCAL } from "@/lib/transport";
-import { advanceSignup, managedCloud, restoreCloudSession, useCloudAccount } from "@/lib/workspaceCloud";
+import { invoke, isWebClient, LOCAL } from "@/lib/transport";
+import { advanceSignup, managedCloud, restoreCloudSession, useCloudAccount, useSavedLogin } from "@/lib/workspaceCloud";
 import { readUserProfile, saveUserProfile, setOwnerProfile, syncOwnerProfile, type UserProfile } from "@/lib/userProfile";
 import LandingMorph from "./LandingMorph";
 import LocalSetup from "./LocalSetup";
@@ -25,11 +25,17 @@ const currentVersion = 2;
 
 export default function FirstLaunch({ children }: { children: ReactNode }) {
   const { overview, signup } = useCloudAccount();
+  const saved = useSavedLogin();
   const invite = useOpenedInvite();
-  const [localOnly, setLocalOnly] = useLocalStorage("carbon.local-only", false);
+  // A browser has nowhere safe to keep a login, so it alone can go without an account.
+  const web = isWebClient();
+  const [skipped, setLocalOnly] = useLocalStorage("carbon.local-only", false);
+  const localOnly = web && skipped;
   const [started, setStarted] = useState(false);
   const [version, setVersion] = useState<number>();
   const [landing, setLanding] = useState(false);
+  // A saved login opens the app before Cloud confirms it, so local work never waits on the network. A 401 clears it.
+  const open = !!overview || localOnly || (saved && version === currentVersion);
   useEffect(() => {
     let live = true;
     const cached = readLocalStorage<boolean | number>(completionKey, false);
@@ -55,13 +61,13 @@ export default function FirstLaunch({ children }: { children: ReactNode }) {
   }, [invite.code]);
   useEffect(() => {
     if (overview && localOnly) setLocalOnly(false);
-    if (managedCloud && !overview && !localOnly) setLanding(false);
-  }, [overview, localOnly, setLocalOnly]);
+    if (managedCloud && !open) setLanding(false);
+  }, [overview, localOnly, open, setLocalOnly]);
   if (version === undefined) return null;
   const invitation = invite.code && <Invitation {...invite} />;
-  if (invitation && (!version || signup || (!overview && !localOnly))) return <Screen>{invitation}</Screen>;
+  if (invitation && (!version || signup || !open)) return <Screen>{invitation}</Screen>;
   if (!version && !started) return <Screen><Intro start={() => setStarted(true)} /></Screen>;
-  if (managedCloud && !overview && !localOnly) return <Screen><SignIn skip={() => setLocalOnly(true)} /></Screen>;
+  if (managedCloud && !open) return <Screen><SignIn onboarding skip={web ? () => setLocalOnly(true) : undefined} /></Screen>;
   if (overview && signup === "plans") return <Screen><WorkspaceSetup onFree={() => advanceSignup("setup")} /></Screen>;
   const complete = !signup && version >= currentVersion;
   return <>
@@ -105,7 +111,7 @@ function Onboarding({ finish, catchUp, landing, land, back }: {
   const next = tour[index + 1];
   return <Screen landing={landing}>
     {catchUp && <Button className="fixed top-11 right-5 z-10" size="sm" variant="ghost" onClick={finish}>Skip onboarding</Button>}
-    {stage === "auth" && <SignIn next={() => setStage("profile")} />}
+    {stage === "auth" && <SignIn onboarding next={() => setStage("profile")} />}
     {stage === "profile" && <ProfileStep next={() => { setStop(tour[0].name); setStage("tour"); }}
       back={catchUp ? undefined : overview ? () => setStage("auth") : back} />}
     {stage === "tour" && <div className="text-center">

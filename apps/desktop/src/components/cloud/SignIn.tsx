@@ -6,11 +6,10 @@ import { Input } from "@/components/ui/input";
 import { request, signInAfterVerification, socialLogin, type Catalog } from "@/lib/workspaceCloud";
 import { useCloud, type Run } from "./useCloud";
 
-export default function SignIn({ next, skip }: { next?: () => void; skip?: () => void }) {
+export default function SignIn({ onboarding, next, skip }: { onboarding?: boolean; next?: () => void; skip?: () => void }) {
   const { catalog, overview, hasSession, busy, error, setError, run, refresh, logout } = useCloud();
-  const onboarding = next || skip;
   return <div className="mx-auto max-w-sm text-center">
-    {onboarding ? <CarbonIcon className="mx-auto mb-2 size-12" /> :
+    {onboarding ? <CarbonIcon className="mx-auto mb-2 size-12" /> : !hasSession &&
       <p className="text-ui text-muted-foreground">You’re using Carbon Free on this computer.</p>}
     {hasSession && <Button className={onboarding ? "fixed top-11 right-5" : "mt-2"} disabled={busy} size="sm" variant="ghost" onClick={() => run(async () => {
       await logout();

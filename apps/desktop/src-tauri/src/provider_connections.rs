@@ -1,17 +1,115 @@
 use crate::harness::Harness;
 use tokio::process::Command;
 
+#[cfg(feature = "desktop")]
+const SERVICE: &str = if cfg!(debug_assertions) {
+    "Carbon Dev Providers"
+} else {
+    "Carbon Providers"
+};
+
+/// Where a sign-in is kept: scoped to its Cloud service and Carbon home.
+#[cfg(feature = "desktop")]
+async fn session_name(endpoint: &str) -> Option<String> {
+    let home = crate::store::get_home_app_dir().await.ok()?;
+    let name = format!("session/{}/{endpoint}", home.display());
+    Some(if cfg!(target_os = "macos") {
+        name
+    } else {
+        hashed(&name)
+    })
+}
+
+/// Windows refuses a credential name past 513 bytes, which a long home can reach.
+#[cfg(feature = "desktop")]
+fn hashed(name: &str) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(name.as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("session/{hex}")
+}
+
+/// Saves and removals of the login, one at a time and the latest winning. A locked keyring can hold a save long after
+/// its caller gave up, and finishing then would bring back a login that was removed meanwhile.
+#[cfg(feature = "desktop")]
+struct Writes {
+    latest: std::sync::atomic::AtomicU64,
+    running: std::sync::Mutex<()>,
+}
+
+#[cfg(feature = "desktop")]
+static WRITES: Writes = Writes::new();
+
+#[cfg(feature = "desktop")]
+impl Writes {
+    const fn new() -> Self {
+        Self {
+            latest: std::sync::atomic::AtomicU64::new(0),
+            running: std::sync::Mutex::new(()),
+        }
+    }
+
+    /// Takes a place in line. Call it before the first await, so places follow the order of the calls.
+    fn place(&self) -> u64 {
+        self.latest.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    }
+
+    /// Does the work unless a later place was taken, whose own work then settles what is saved.
+    fn run<E>(&self, place: u64, work: impl FnOnce() -> Result<(), E>) -> Result<(), E> {
+        let _running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if self.latest.load(std::sync::atomic::Ordering::SeqCst) != place {
+            return Ok(());
+        }
+        work()
+    }
+}
+
+#[cfg(all(test, feature = "desktop"))]
+#[test]
+fn a_late_save_never_undoes_a_removal() {
+    use std::sync::{mpsc, Mutex};
+    let writes = Writes::new();
+    let saved = Mutex::new(None);
+    let set = |value| Ok::<_, ()>(*saved.lock().unwrap() = value);
+    let (started, has_started) = mpsc::channel();
+    let (unlock, unlocked) = mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let save = writes.place();
+        let writes = &writes;
+        // Past the check when the removal is asked for, as a save behind an unlock prompt is.
+        scope.spawn(move || {
+            writes.run(save, || {
+                started.send(()).unwrap();
+                unlocked.recv().unwrap();
+                set(Some("old"))
+            })
+        });
+        has_started.recv().unwrap();
+        let waiting = writes.place();
+        let removal = writes.place();
+        let remove = scope.spawn(move || writes.run(removal, || set(None)));
+        unlock.send(()).unwrap();
+        remove.join().unwrap().unwrap();
+        writes.run(waiting, || set(Some("older"))).unwrap();
+    });
+    assert_eq!(*saved.lock().unwrap(), None);
+}
+
+#[cfg(all(test, feature = "desktop"))]
+#[test]
+fn a_login_name_stays_short_and_its_own() {
+    let long = "é".repeat(2000);
+    assert!(hashed(&long).len() < 100);
+    assert_ne!(hashed(&long), hashed("é"));
+}
+
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod mac {
+    use super::SERVICE;
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password,
     };
     use zeroize::Zeroizing;
-    const SERVICE: &str = if cfg!(debug_assertions) {
-        "Carbon Dev Providers"
-    } else {
-        "Carbon Providers"
-    };
     const ERROR: &str = "Couldn’t access your Mac Keychain.";
     const MISSING: i32 = -25300;
 
@@ -133,20 +231,22 @@ mod mac {
         .map_err(|_| ERROR.to_string())?
     }
 
-    /// Keep a desktop sign-in scoped to its Cloud service and Carbon home.
+    /// Reads or replaces the saved Carbon login.
     #[tauri::command]
-    pub async fn mac_cloud_session(
+    pub async fn cloud_session(
         endpoint: String,
         write: bool,
         token: Option<String>,
     ) -> Result<Option<String>, String> {
-        let home = crate::store::get_home_app_dir().await.map_err(|_| ERROR)?;
-        let name = format!("session/{}/{endpoint}", home.display());
+        let place = write.then(|| super::WRITES.place());
+        let name = super::session_name(&endpoint).await.ok_or(ERROR)?;
         let slot = subscription_slot().await?;
         tokio::task::spawn_blocking(move || {
-            if write {
-                save(&slot, None)?;
-                save(&name, token.as_deref())?;
+            if let Some(place) = place {
+                super::WRITES.run(place, || {
+                    save(&slot, None)?;
+                    save(&name, token.as_deref())
+                })?;
                 Ok(None)
             } else {
                 load(&name)
@@ -190,6 +290,75 @@ mod mac {
 
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 pub(crate) use mac::*;
+
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
+mod system {
+    use super::SERVICE;
+    use keyring::{Entry, Error};
+    use std::time::Duration;
+
+    const ERROR: &str = "Couldn’t access this computer’s saved logins.";
+    /// A locked Linux keyring asks in a dialog that may never be answered, and the app shows nothing until this returns.
+    const WAIT: Duration = Duration::from_secs(30);
+
+    fn read(name: &str) -> Result<Option<String>, Error> {
+        match Entry::new(SERVICE, name)?.get_password() {
+            Ok(token) => Ok(Some(token)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn replace(name: &str, token: Option<&str>) -> Result<(), Error> {
+        let entry = Entry::new(SERVICE, name)?;
+        match token {
+            Some(token) => entry.set_password(token),
+            None => match entry.delete_credential() {
+                Err(Error::NoEntry) => Ok(()),
+                done => done,
+            },
+        }
+    }
+
+    /// Reads or replaces the saved Carbon login.
+    #[tauri::command]
+    pub async fn cloud_session(
+        endpoint: String,
+        write: bool,
+        token: Option<String>,
+    ) -> Result<Option<String>, String> {
+        let place = write.then(|| super::WRITES.place());
+        let name = super::session_name(&endpoint).await.ok_or(ERROR)?;
+        let work = tokio::task::spawn_blocking(move || {
+            if let Some(place) = place {
+                super::WRITES
+                    .run(place, || replace(&name, token.as_deref()))
+                    .map(|()| None)
+            } else {
+                read(&name)
+            }
+        });
+        match tokio::time::timeout(WAIT, work).await {
+            Ok(Ok(Ok(found))) => Ok(found),
+            _ => Err(ERROR.into()),
+        }
+    }
+
+    #[cfg(all(test, windows))]
+    #[test]
+    fn a_login_is_kept_until_it_is_removed() {
+        let name = format!("test/{}", uuid::Uuid::new_v4());
+        assert_eq!(read(&name).unwrap(), None);
+        replace(&name, Some("fixture")).unwrap();
+        assert_eq!(read(&name).unwrap().as_deref(), Some("fixture"));
+        replace(&name, None).unwrap();
+        replace(&name, None).unwrap();
+        assert_eq!(read(&name).unwrap(), None);
+    }
+}
+
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
+pub(crate) use system::*;
 
 /// Keep Models in sync with the credentials used for new sessions.
 pub(crate) async fn connected(harness: Harness) -> Vec<&'static str> {

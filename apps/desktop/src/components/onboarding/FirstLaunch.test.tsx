@@ -41,6 +41,7 @@ async function click(label: string) {
   expect(button, label).toBeDefined();
   await act(async () => button!.click());
 }
+const inBrowser = () => vi.spyOn(transport, "isWebClient").mockReturnValue(true);
 async function signIn() {
   input("email").value = "dev@example.test";
   input("password").value = "test-only";
@@ -110,7 +111,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("remembers local Free access until sign-in from Profile", async () => {
+it("remembers a browser's local Free access until sign-in from Profile", async () => {
+  inBrowser();
   await click("Get started");
   await click("Continue with Free");
   expect(host.textContent).toContain("Set up your profile");
@@ -140,7 +142,8 @@ it("remembers local Free access until sign-in from Profile", async () => {
   expect(host.textContent).toContain("Continue with Free");
 });
 
-it("lets returning users work locally when sign-in is offline", async () => {
+it("lets returning browser users work locally when sign-in is offline", async () => {
+  inBrowser();
   localStorage.setItem("carbon.cloud-onboarding.complete", "2");
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   await render(2);
@@ -173,7 +176,8 @@ it("offers plans after signup and keeps Free signed in without checkout", async 
   expect(host.textContent).not.toContain("Choose a plan");
 });
 
-it("offers Free when creating an account from Settings after local setup", async () => {
+it("offers Free when creating an account from a browser's Settings after local setup", async () => {
+  inBrowser();
   localStorage.setItem("carbon.cloud-onboarding.complete", "2");
   await render(2);
   await click("Continue with Free");
@@ -261,7 +265,7 @@ it("takes signed-in Free users directly to local setup", async () => {
   expect(host.textContent).toContain("Continue with Google");
   await click("Create an account");
   expect(input("name")).toBeTruthy();
-  expect(host.textContent).toContain("Continue with Free");
+  expect(host.textContent).not.toContain("Continue with Free");
   await click("Use an existing account");
   await signIn();
   expect(host.textContent).toContain("Set up your profile");
@@ -479,7 +483,7 @@ it("can return to a signed-in account, log out and finish on Free", async () => 
   expect(host.textContent).toContain("Continue as Sam");
   await click("Log out");
   expect(input("email")).toBeTruthy();
-  expect(host.textContent).toContain("Continue with Free");
+  expect(host.textContent).not.toContain("Continue with Free");
   membership = undefined;
   await signIn();
   await click("Skip for now");
@@ -508,11 +512,12 @@ it("checks a restored token before mounting the desktop and locks again on 401",
   expect(input("email")).toBeTruthy();
 });
 
-it("still asks returning users to sign in or explicitly choose Free", async () => {
+it("asks returning users to sign in, even those who chose Free without an account", async () => {
   localStorage.setItem("carbon.cloud-onboarding.complete", "2");
+  localStorage.setItem("carbon.local-only", "true");
   await render(2);
   expect(host.textContent).not.toContain("Desktop");
-  expect(host.textContent).toContain("Continue with Free");
+  expect(host.textContent).not.toContain("Continue with Free");
   await signIn();
   expect(host.textContent).toContain("Desktop");
 });

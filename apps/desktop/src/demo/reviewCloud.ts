@@ -36,7 +36,7 @@ function listed() {
     editable: rule.project ? true : !member })) };
 }
 
-mockIPC(command => command === "mac_cloud_session" ? "demo-token" : null);
+mockIPC(command => command === "cloud_session" ? "demo-token" : null);
 const realFetch = window.fetch;
 window.fetch = async (input, init) => {
   const url = new URL(String(input));

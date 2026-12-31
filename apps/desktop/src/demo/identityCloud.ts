@@ -46,7 +46,7 @@ function run(action: string, domain: string) {
   return { state: "succeeded", status: 200, result: row };
 }
 
-mockIPC(command => command === "mac_cloud_session" ? "demo-token" : null);
+mockIPC(command => command === "cloud_session" ? "demo-token" : null);
 const realFetch = window.fetch;
 window.fetch = async (input, init) => {
   const url = new URL(String(input));

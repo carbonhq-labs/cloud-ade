@@ -1197,8 +1197,7 @@ pub fn run() {
             servers::local_server,
             servers::local_machine_name,
             cloud::cloud_onboarding_complete,
-            #[cfg(target_os = "macos")]
-            provider_connections::mac_cloud_session,
+            provider_connections::cloud_session,
             cloud::prepare_cloud,
             cloud::discard_cloud,
             #[cfg(target_os = "macos")]

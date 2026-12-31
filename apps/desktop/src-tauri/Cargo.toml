@@ -217,6 +217,12 @@ gio = { version = "0.18", optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 transcribe-cpp = { version = "0.4", default-features = false, optional = true }
+# Holds the Carbon login, as Keychain does on a Mac. libdbus is already linked through tao.
+keyring = { version = "3.6.3", default-features = false, features = [
+  "windows-native",
+  "sync-secret-service",
+  "crypto-rust",
+], optional = true }
 
 # Embedded Chromium for the in-app browser. Behind a
 # feature so a build without the CEF binaries on disk still compiles: the
@@ -242,6 +248,7 @@ desktop = [
   "dep:tauri-plugin-updater",
   "dep:tauri-plugin-macos-permissions",
   "dep:security-framework",
+  "dep:keyring",
   "dep:tempfile",
   "dep:tauri-plugin-window-state",
   "dep:notify-rust",
