@@ -386,7 +386,7 @@ export const SLIDES: Slide[] = [
     id: "stack", chapter: "Purpose",
     render: () => (
       <Step no="03" when="The business next · 2028+" title="Own infrastructure, gateway and models" tone="ink" visual={<Stack />}>
-        Carbon&apos;s own machines under the cloud plans, an AI gateway that makes credits cheaper, then Carbon&apos;s own coding models.
+        Carbon&apos;s own machines under the cloud plans, an AI gateway that makes credits cheaper, then Carbon&apos;s own coding and design models.
       </Step>
     ),
   },
@@ -731,7 +731,7 @@ export const SLIDES: Slide[] = [
           </div>
           <div className={s.card}>
             <p className={s.cardKicker}>Intellectual property</p>
-            <ul className={s.list}><li>Apache-2.0 code: the moat is brand, design and pace, not the licence</li><li>The Carbon brand and the Carbon Sans typeface</li><li>Know-how across six agent protocols</li><li>Future: Carbon&apos;s agent CLI, infrastructure, gateway and coding models stay proprietary</li></ul>
+            <ul className={s.list}><li>Apache-2.0 code: the moat is brand, design and pace, not the licence</li><li>The Carbon brand and the Carbon Sans typeface</li><li>Know-how across six agent protocols</li><li>Future: Carbon&apos;s agent CLI, infrastructure, gateway, coding and design models stay proprietary</li></ul>
           </div>
         </div>
       </>
@@ -746,9 +746,9 @@ export const SLIDES: Slide[] = [
           <li data-done><span>Shipped · 2026</span><p className={s.cardTitle}>The workspace</p><p>Every agent in one app, a worktree per session, changes and PRs, issues, crew, browser, sessions that outlive the app, Linux servers, remote access, the CLI. Then a redesign and the Product Hunt launch.</p></li>
           <li data-now><span>Now</span><p className={s.cardTitle}>Cloud and team workspace polish</p><p>Simpler sign-in and machine sizes for every agent on Carbon Cloud. Projects, Pages, canvases and Atoms shared with a team, with members and roles.</p></li>
           <li><span>H1 2027</span><p className={s.cardTitle}>Cloud plans and every desktop</p><p>Plus, Pro and Max on a VM provider. Windows and Linux leave beta. Atoms, Board and the iPhone app go stable.</p></li>
-          <li><span>Mid 2027</span><p className={s.cardTitle}>Enterprise</p><p>Custom compute minutes, admin and one bill. Shared Atoms, Carbon Mods, design alternatives.</p></li>
-          <li><span>2028</span><p className={s.cardTitle}>Own infrastructure and AI gateway</p><p>Carbon&apos;s own machines take over from the VM provider where they cost less. The gateway routes each request to the cheapest model that fits.</p></li>
-          <li><span>2029</span><p className={s.cardTitle}>Carbon coding models</p><p>Models trained by Carbon, served inside Carbon, as Cursor did with Composer.</p></li>
+          <li><span>Mid 2027</span><p className={s.cardTitle}>Enterprise plans and features</p><p>Custom compute minutes, admin and one bill. Shared Atoms, Carbon Mods, design alternatives.</p></li>
+          <li><span>2028</span><p className={s.cardTitle}>Own infra and AI gateway</p><p>Carbon&apos;s own machines take over from the VM provider where they cost less. The gateway routes each request to the cheapest model that fits.</p></li>
+          <li><span>2029</span><p className={s.cardTitle}>Carbon coding &amp; design models</p><p>Models trained by Carbon, served inside Carbon, as Cursor did with Composer.</p></li>
         </ol>
       </>
     ),
