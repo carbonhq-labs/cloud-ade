@@ -1,33 +1,86 @@
-/// The deck's financial model. Revenue inputs are the year-end figures of the
-/// December 2026 ADE market research (reports/ADE market research TAM SAM SOM.md,
-/// "SOM in revenue"); every cost, the cap table and the deal are proposals made
-/// for the deck and are marked as such on the slides. Change a number here and
-/// every slide that reads it follows.
+/// The deck's financial model. Subscribers, plan mix and enterprise accounts are
+/// the year-end figures of the December 2026 ADE market research (reports/ADE
+/// market research TAM SAM SOM.md); plan prices were raised after it, so revenue
+/// and margins are worked out here. Every cost, the cap table and the deal are
+/// proposals made for the deck and are marked as such on the slides. Change a
+/// number here and every slide that reads it follows.
 
 export const YEARS = [2027, 2028, 2029] as const;
 export type ScenarioId = "low" | "mid" | "high" | "goal";
 
+type Offer = {
+  price: number;
+  minutes: number;
+  /// AI credits at face value.
+  credits: number;
+  /// What Carbon Brain costs Carbon a month with its document limit full.
+  brain: number;
+};
+
+/// Carbon's cloud plans. Documents and Brain costs are proposals from
+/// `apps/desktop/BRAIN-STORIES.md`.
+export const PLANS = [
+  { name: "Plus", price: 19, minutes: 10_000, credits: 5, documents: 50_000, brain: 3 },
+  { name: "Pro", price: 100, minutes: 65_000, credits: 20, documents: 500_000, brain: 17 },
+  { name: "Max", price: 200, minutes: 270_000, credits: 50, documents: 1_000_000, brain: 35 },
+] as const;
+
+/// The goal's average enterprise account. Its Brain is assumed to cost what Max's does.
+export const ENTERPRISE: Offer = { price: 1_000, minutes: 1_500_000, credits: 1_000, brain: 35 };
+
+/// What a weighted machine minute and a dollar of AI credits cost Carbon.
+const UNIT_COST = { minute: 0.0003, credit: 0.1 };
+
+type CostShare = Record<"machines" | "credits" | "brain", number>;
+
+/// What an offer costs Carbon, as shares of its price, with this much of its
+/// minutes used and its credits and documents fully used.
+function costShare(o: Offer, used: number): CostShare {
+  return { machines: (o.minutes * used * UNIT_COST.minute) / o.price, credits: (o.credits * UNIT_COST.credit) / o.price, brain: o.brain / o.price };
+}
+
+const total = (c: CostShare) => c.machines + c.credits + c.brain;
+
+/// The research's planning range for machine minutes used; the forecasts sit in the middle.
+const USED = [0.75, 0.85] as const;
+const PLANNED_USE = (USED[0] + USED[1]) / 2;
+
+/// Gross margin at 75% and at 85% of minutes used.
+export const marginRange = (o: Offer) => USED.map((used) => 1 - total(costShare(o, used)));
+
+/// Share of subscribers on Plus, Pro and Max.
+type Mix = readonly [number, number, number];
+
+/// Average monthly price a subscriber pays.
+const averagePrice = (mix: Mix) => PLANS.reduce((sum, p, i) => sum + mix[i] * p.price, 0);
+
+function blendedCostShare(mix: Mix): CostShare {
+  const price = averagePrice(mix);
+  const blend = (key: keyof CostShare) =>
+    PLANS.reduce((sum, p, i) => sum + mix[i] * p.price * costShare(p, PLANNED_USE)[key], 0) / price;
+  return { machines: blend("machines"), credits: blend("credits"), brain: blend("brain") };
+}
+
 type YearInput = {
-  /// Year-end self-serve subscribers and their ARR.
+  /// Year-end self-serve subscribers, their plan mix, average price and ARR.
   subs: number;
+  mix: Mix;
+  arpu: number;
   ssArr: number;
+  ssCost: CostShare;
   /// Year-end enterprise accounts and their ARR. Enterprise starts mid 2027.
   accts: number;
   entArr: number;
-  /// Blended gross margin with subscribers using 75% and 85% of their machine
-  /// minutes; the plan sits at the middle of that range.
-  gm75: number;
-  gm85: number;
-  /// Average monthly self-serve price paid, from the plan mix.
-  arpu: number;
 };
+
+const yearEnd = (subs: number, mix: Mix, accts: number, entArr: number): YearInput =>
+  ({ subs, mix, arpu: averagePrice(mix), ssArr: subs * averagePrice(mix) * 12, ssCost: blendedCostShare(mix), accts, entArr });
 
 export type Scenario = {
   id: ScenarioId;
   name: string;
   entPrice: number;
   entMinutes: number;
-  entShare: readonly [number, number, number];
   /// Yearly growth of tools and infrastructure (AI plans, Workspace, other
   /// software, Ramp, Neon, Cloudflare) after their 2027 figure.
   toolsGrowth: number;
@@ -44,38 +97,52 @@ export type Scenario = {
 
 export const SCENARIOS: readonly Scenario[] = [
   {
-    id: "low", marketingShare: 0.1, spendCap: Infinity, toolsGrowth: 3, name: "Low", entPrice: 500, entMinutes: 650_000, entShare: [0.03, 0.08, 0.15],
+    id: "low", marketingShare: 0.1, spendCap: Infinity, toolsGrowth: 3, name: "Low", entPrice: 500, entMinutes: 650_000,
     years: [
-      { subs: 2_515, ssArr: 875_256, accts: 5, entArr: 27_070, gm75: 0.731, gm85: 0.701, arpu: 29 },
-      { subs: 5_852, ssArr: 2_036_381, accts: 30, entArr: 177_077, gm75: 0.725, gm85: 0.694, arpu: 29 },
-      { subs: 12_763, ssArr: 4_441_590, accts: 131, entArr: 783_810, gm75: 0.716, gm85: 0.685, arpu: 29 },
+      yearEnd(2_515, [0.7, 0.23, 0.07], 5, 27_070),
+      yearEnd(5_852, [0.7, 0.23, 0.07], 30, 177_077),
+      yearEnd(12_763, [0.7, 0.23, 0.07], 131, 783_810),
     ],
   },
   {
-    id: "mid", team: [10, 38, 90], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "Medium", entPrice: 800, entMinutes: 1_000_000, entShare: [0.05, 0.12, 0.2],
+    id: "mid", team: [10, 38, 90], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "Medium", entPrice: 800, entMinutes: 1_000_000,
     years: [
-      { subs: 5_869, ssArr: 2_200_716, accts: 12, entArr: 115_827, gm75: 0.724, gm85: 0.693, arpu: 31.25 },
-      { subs: 15_674, ssArr: 6_395_038, accts: 91, entArr: 872_051, gm75: 0.708, gm85: 0.676, arpu: 34 },
-      { subs: 44_671, ssArr: 19_968_012, accts: 520, entArr: 4_992_003, gm75: 0.692, gm85: 0.658, arpu: 37.25 },
+      yearEnd(5_869, [0.65, 0.27, 0.08], 12, 115_827),
+      yearEnd(15_674, [0.6, 0.3, 0.1], 91, 872_051),
+      yearEnd(44_671, [0.55, 0.32, 0.13], 520, 4_992_003),
     ],
   },
   {
-    id: "high", team: [10, 50, 120], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "High", entPrice: 1_500, entMinutes: 2_500_000, entShare: [0.08, 0.2, 0.35],
+    id: "high", team: [10, 50, 120], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "High", entPrice: 1_500, entMinutes: 2_500_000,
     years: [
-      { subs: 12_576, ssArr: 6_111_703, accts: 30, entArr: 531_452, gm75: 0.688, gm85: 0.652, arpu: 40.5 },
-      { subs: 37_618, ssArr: 19_975_088, accts: 277, entArr: 4_993_772, gm75: 0.659, gm85: 0.62, arpu: 44.25 },
-      { subs: 163_369, ssArr: 94_100_455, accts: 2_815, entArr: 50_669_476, gm75: 0.628, gm85: 0.587, arpu: 48 },
+      yearEnd(12_576, [0.5, 0.34, 0.16], 30, 531_452),
+      yearEnd(37_618, [0.45, 0.35, 0.2], 277, 4_993_772),
+      yearEnd(163_369, [0.4, 0.36, 0.24], 2_815, 50_669_476),
     ],
   },
   {
-    id: "goal", team: [10, 25, 60], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "Goal", entPrice: 1_000, entMinutes: 1_500_000, entShare: [0.05, 0.15, 0.25],
+    id: "goal", team: [10, 25, 60], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "Goal", entPrice: 1_000, entMinutes: 1_500_000,
     years: [
-      { subs: 6_752, ssArr: 2_755_000, accts: 12, entArr: 145_000, gm75: 0.713, gm85: 0.68, arpu: 34 },
-      { subs: 16_544, ssArr: 7_395_000, accts: 109, entArr: 1_305_000, gm75: 0.688, gm85: 0.653, arpu: 37.25 },
-      { subs: 67_130, ssArr: 32_625_000, accts: 906, entArr: 10_875_000, gm75: 0.667, gm85: 0.63, arpu: 40.5 },
+      yearEnd(6_752, [0.6, 0.3, 0.1], 12, 145_000),
+      yearEnd(16_544, [0.55, 0.32, 0.13], 109, 1_305_000),
+      yearEnd(67_130, [0.5, 0.34, 0.16], 906, 10_875_000),
     ],
   },
 ];
+
+/// An enterprise account's credits match its price.
+const enterpriseCostShare = (s: Scenario) =>
+  costShare({ price: s.entPrice, minutes: s.entMinutes, credits: s.entPrice, brain: ENTERPRISE.brain }, PLANNED_USE);
+
+/// Machines, AI credits and Carbon Brain for a period's revenue.
+function serviceCosts(s: Scenario, y: YearInput, ssRevenue: number, entRevenue: number): CostShare {
+  const ent = enterpriseCostShare(s);
+  const cost = (key: keyof CostShare) => ssRevenue * y.ssCost[key] + entRevenue * ent[key];
+  return { machines: cost("machines"), credits: cost("credits"), brain: cost("brain") };
+}
+
+/// Enterprise's share of year-end ARR.
+export const enterpriseShare = (y: YearInput) => y.entArr / (y.ssArr + y.entArr);
 
 /// Cost and funding assumptions: proposals, not commitments.
 export const ASSUMPTIONS = {
@@ -107,9 +174,6 @@ export const ASSUMPTIONS = {
   otherSoftwarePerHead: 1_560,
   /// Ramp Plus, per user a month; Ramp's platform fee is unpublished.
   rampPerUser: 15,
-  /// AI credits cost a tenth of face value. Face value is 33–50% of a self-serve
-  /// plan's price (4.2% blended at the goal's mix) and all of enterprise's.
-  creditCost: { selfServe: 0.042, enterprise: 0.1 },
   /// Neon Postgres and Cloudflare: a yearly base (always-on primary, Workers Paid,
   /// zones, R2) plus a monthly cost per user. An enterprise account counts as 20.
   neon: { fixed: 4_000, perUser: 0.25 },
@@ -175,10 +239,11 @@ export type YearResult = {
   revenue: number;
   ssRevenue: number;
   entRevenue: number;
-  /// The VM provider, AI credits, Neon and Cloudflare together.
+  /// The VM provider, AI credits, Carbon Brain, Neon and Cloudflare together.
   cogs: number;
   machines: number;
   credits: number;
+  brain: number;
   neon: number;
   cloudflare: number;
   fees: number;
@@ -247,7 +312,7 @@ const opening = (cash: number, headcount: number): Carry => ({ ssArr: 0, entArr:
   payables: 0, deferred: 0, vatOwed: 0, paidIn: cash, retained: 0, nol: 0, totalAssets: cash, rndCost: 0, marketing: 0 });
 
 /// What a year sold and spent, before tax and working capital.
-type YearActivity = Record<"ssRevenue" | "entRevenue" | "machines" | "credits" | "neon" | "cloudflare" | "engineers" | "others" | "headcount"
+type YearActivity = Record<"ssRevenue" | "entRevenue" | "machines" | "credits" | "brain" | "neon" | "cloudflare" | "engineers" | "others" | "headcount"
   | "aiPlans" | "workspace" | "otherSoftware" | "ramp" | "marketing" | "office", number> & {
   financing: number;
   /// Cash topped up to at year-end by a new round; none for a company that never raises.
@@ -262,10 +327,10 @@ const delawareTax = (assets: number) =>
 
 /// Taxes, balance sheet and cash for one year of either branch.
 function settle(i: number, y: YearInput, prev: Carry, foreignResearch: readonly number[], c: YearActivity) {
-  const { ssRevenue, entRevenue, machines, credits, neon, cloudflare, engineers, others, headcount,
+  const { ssRevenue, entRevenue, machines, credits, brain, neon, cloudflare, engineers, others, headcount,
     aiPlans, workspace, otherSoftware, ramp, marketing, office, financing } = c;
   const revenue = ssRevenue + entRevenue;
-  const cogs = machines + credits + neon + cloudflare;
+  const cogs = machines + credits + brain + neon + cloudflare;
   const fees = revenue * A.paymentFees;
   const grossProfit = revenue - cogs - fees;
   const arr = y.ssArr + y.entArr;
@@ -328,7 +393,7 @@ function settle(i: number, y: YearInput, prev: Carry, foreignResearch: readonly 
   const carry: Carry = { ssArr: y.ssArr, entArr: y.entArr, subs: y.subs, headcount, cash, receivables, cirDue, payables, deferred, vatOwed,
     paidIn, retained, nol, totalAssets, rndCost, marketing };
   const result: YearResult = {
-    year: YEARS[i], arr, revenue, ssRevenue, entRevenue, cogs, machines, credits, neon, cloudflare, fees,
+    year: YEARS[i], arr, revenue, ssRevenue, entRevenue, cogs, machines, credits, brain, neon, cloudflare, fees,
     grossProfit, grossMargin: grossProfit / revenue, headcount, avgHeadcount,
     payroll, salaries, employerCharges, jei, cir, workspace, delaware, frenchTax, federalTax, stateTax, vatCollected,
     aiPlans, otherSoftware, ramp, marketing, office, rnd, sm, ga, opex, ebitda, tax, netIncome,
@@ -349,15 +414,12 @@ export function run(s: Scenario): YearResult[] {
     const ssRevenue = (prev.ssArr + y.ssArr) / 2;
     const entRevenue = i === 0 ? y.entArr / 4 : (prev.entArr + y.entArr) / 2;
     const revenue = ssRevenue + entRevenue;
-    const gm = (y.gm75 + y.gm85) / 2;
-    const machinesAndCredits = revenue * (1 - gm);
-    const credits = ssRevenue * A.creditCost.selfServe + entRevenue * A.creditCost.enterprise;
-    const machines = machinesAndCredits - credits;
+    const service = serviceCosts(s, y, ssRevenue, entRevenue);
     // Users ramp like revenue: linear through the year, enterprise from mid 2027.
     const userMonths = 12 * ((prev.subs + y.subs) / 2 + (i === 0 ? y.accts / 4 : (y.accts + s.years[i - 1].accts) / 2) * A.enterpriseSeats);
     const neon = i === 0 ? A.neon.fixed + userMonths * A.neon.perUser : prevTools.neon * s.toolsGrowth;
     const cloudflare = i === 0 ? A.cloudflare.fixed + userMonths * A.cloudflare.perUser : prevTools.cloudflare * s.toolsGrowth;
-    const cogs = machinesAndCredits + neon + cloudflare;
+    const cogs = total(service) + neon + cloudflare;
     const fees = revenue * A.paymentFees;
     const grossProfit = revenue - cogs - fees;
 
@@ -392,7 +454,7 @@ export function run(s: Scenario): YearResult[] {
       const marketing = mkt * (i === 0 || s.spendCap === Infinity
         ? marketingPlan : Math.min(marketingPlan, Math.max(prev.marketing, A.marketingFixed) * s.spendCap));
       const settled = settle(i, y, prev, foreignResearch, {
-        ssRevenue, entRevenue, machines, credits, engineers, others, headcount, ...tools, marketing,
+        ssRevenue, entRevenue, ...service, engineers, others, headcount, ...tools, marketing,
         office: A.gaFixed + avgHeadcount * A.gaPerHead, financing: i === 0 ? A.financing : 0, minCash: A.minCash,
       });
       return { ...settled, tools };
@@ -469,9 +531,8 @@ function bootstrap(s: Scenario): BootstrapCase {
   let prevAccts = 0, hires = 0, salaried = false, arr = 0, cash: number = B.openingCash;
 
   const results = years.map((y, i) => {
-    const sum = { ssRevenue: 0, entRevenue: 0, machines: 0, credits: 0, neon: 0, cloudflare: 0, engineers: 0, others: 0,
+    const sum = { ssRevenue: 0, entRevenue: 0, machines: 0, credits: 0, brain: 0, neon: 0, cloudflare: 0, engineers: 0, others: 0,
       aiPlans: 0, workspace: 0, otherSoftware: 0, ramp: 0, marketing: 0, office: 0 };
-    const gm = (y.gm75 + y.gm85) / 2;
     let profit = 0, jeiToDate = 0, cirToDate = 0, supplierCosts = 0;
     /// Share of the year's growth done by the end of month k; both start late in 2027.
     const grown = (k: number, start: number) => Math.min(1, Math.max(0, (k + 1 - start) / (12 - start)));
@@ -482,7 +543,7 @@ function bootstrap(s: Scenario): BootstrapCase {
       const ssOpen = between(prev.ssArr, y.ssArr, k - 1, B.launchMonth), ssClose = between(prev.ssArr, y.ssArr, k, B.launchMonth);
       const entOpen = between(prev.entArr, y.entArr, k - 1, 6), entClose = between(prev.entArr, y.entArr, k, 6);
       const ssRevenue = (ssOpen + ssClose) / 24, entRevenue = (entOpen + entClose) / 24, revenue = ssRevenue + entRevenue;
-      const credits = ssRevenue * A.creditCost.selfServe + entRevenue * A.creditCost.enterprise;
+      const service = serviceCosts(s, y, ssRevenue, entRevenue);
       const users = (between(prev.subs, y.subs, k - 1, B.launchMonth) + between(prev.subs, y.subs, k, B.launchMonth)) / 2
         + ((between(prevAccts, y.accts, k - 1, 6) + between(prevAccts, y.accts, k, 6)) / 2) * A.enterpriseSeats;
 
@@ -494,13 +555,13 @@ function bootstrap(s: Scenario): BootstrapCase {
           ? { aiPlans: (paid * aiPlanPerHead()) / 12, workspace: paid * A.workspacePerUser, otherSoftware: (paid * A.otherSoftwarePerHead) / 12, ramp: paid * A.rampPerUser }
           : { aiPlans: B.founders * B.lean.aiPlan, workspace: B.founders * A.workspacePerUser, otherSoftware: 0, ramp: 0 };
         const line = {
-          ssRevenue, entRevenue, credits, machines: revenue * (1 - gm) - credits, engineers, others, ...tools,
+          ssRevenue, entRevenue, ...service, engineers, others, ...tools,
           neon: users * A.neon.perUser + (salaried ? A.neon.fixed / 12 : 0),
           cloudflare: users * A.cloudflare.perUser + (salaried ? A.cloudflare.fixed / 12 : 0),
           marketing: salaried ? revenue * B.marketingShare : 0,
           office: salaried ? (A.gaFixed + paid * A.gaPerHead) / 12 : B.lean.admin,
         };
-        const suppliers = line.credits + line.machines + line.neon + line.cloudflare + line.aiPlans + line.workspace + line.otherSoftware
+        const suppliers = total(service) + line.neon + line.cloudflare + line.aiPlans + line.workspace + line.otherSoftware
           + line.ramp + line.marketing + line.office + revenue * A.paymentFees + (k === 11 ? delawareTax(prev.totalAssets) : 0);
         const cir = T.cirRate * (1 + T.cirOverhead) * (engineers * A.costPerHead - jei);
         return { line, jei, cir, suppliers, payroll: (paid / 12) * A.costPerHead - jei };
@@ -564,14 +625,3 @@ export const CAP_TABLE = {
   ],
   company: { holding: 0.9, employees: 0.1 },
 } as const;
-
-/// Carbon's cloud plans. Margins are with AI credits fully used at a tenth of
-/// face value and 75% / 85% of machine minutes used (the report's planning range).
-export const PLANS = [
-  { name: "Plus", price: 15, minutes: 10_000, credits: 5, margin: [0.82, 0.8], hours: 167 },
-  { name: "Pro", price: 50, minutes: 50_000, credits: 20, margin: [0.74, 0.7], hours: 833 },
-  { name: "Max", price: 100, minutes: 150_000, credits: 50, margin: [0.61, 0.57], hours: 2_500 },
-] as const;
-
-/// The goal's average enterprise account, and its margin over the same range.
-export const ENTERPRISE = { price: 1_000, minutes: 1_500_000, credits: 1_000, margin: [0.56, 0.52] } as const;

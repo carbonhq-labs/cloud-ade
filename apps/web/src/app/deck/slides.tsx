@@ -4,12 +4,15 @@ import { GrokGlyph } from "@/components/GrokGlyph";
 import { OpenAIGlyph } from "@/components/OpenAIGlyph";
 import { OrbMark } from "@/components/Wordmark";
 import { REPO } from "@/lib/links";
+import { BrainGlyph } from "./BrainGlyph";
+import { BrainWindow } from "./BrainWindow";
+import { CanvasWindow } from "./CanvasWindow";
 import { count, money, pct } from "./format";
 import { Molecule } from "./Molecule";
 import { Stack } from "./Stack";
 import { CloudWindow, WorkspaceWindow } from "./Windows";
 import {
-  ASSUMPTIONS, BOOTSTRAP, BOOTSTRAP_CASES, BOOTSTRAP_RUNWAY, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, lifetimeValue,
+  ASSUMPTIONS, BOOTSTRAP, BOOTSTRAP_CASES, BOOTSTRAP_RUNWAY, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, enterpriseShare, lifetimeValue, marginRange,
   type BootstrapCase, type BootstrapMonth, type ScenarioId, type YearResult,
 } from "./model";
 import s from "./slides.module.css";
@@ -30,15 +33,15 @@ function Source({ children }: { children: ReactNode }) {
   return <p className={s.source}>{children}</p>;
 }
 
-function Tag({ kind = "proposal" }: { kind?: "proposal" | "placeholder" | "assumption" }) {
-  const text = { proposal: "Proposal", placeholder: "Placeholder", assumption: "Assumption" }[kind];
+function Tag({ kind = "proposal" }: { kind?: "proposal" | "placeholder" | "assumption" | "development" }) {
+  const text = { proposal: "Proposal", placeholder: "Placeholder", assumption: "Assumption", development: "In development" }[kind];
   return <span className={s.tag} data-kind={kind}>{text}</span>;
 }
 
 /// One cell of the feature matrix: a filled dot, a half dot, or a dash.
 /// One step of the plan: its card, and what it looks like beside it.
 function Step({ no, when, title, tone, visual, children }: {
-  no: string; when: string; title: string; tone?: "wash" | "ink"; visual: ReactNode; children: ReactNode;
+  no: ReactNode; when: ReactNode; title: string; tone?: "wash" | "ink"; visual: ReactNode; children: ReactNode;
 }) {
   return (
     <div className={s.path}>
@@ -107,7 +110,7 @@ const MAIN_CASES: readonly Case[] = SCENARIOS.map((sc) => ({ id: sc.id, name: sc
 /// the cases side by side.
 function Statement({ rows, cases = MAIN_CASES }: { rows: Row[]; cases?: readonly Case[] }) {
   return (
-    <table className={s.stmt}>
+    <table className={s.stmt} data-dense={rows.length > 14 || undefined}>
       <thead>
         <tr>
           <th />
@@ -139,10 +142,10 @@ function Statement({ rows, cases = MAIN_CASES }: { rows: Row[]; cases?: readonly
 }
 
 /// Year-end ARR per scenario on a log scale, so the low case stays readable
-/// beside the high case's $145M.
+/// beside the high case's $230M.
 function ArrChart() {
   const W = 720, H = 400, left = 64, bottom = 34, top = 16;
-  const min = Math.log10(5e5), max = Math.log10(2e8);
+  const min = Math.log10(5e5), max = Math.log10(3e8);
   const y = (v: number) => top + (H - top - bottom) * (1 - (Math.log10(v) - min) / (max - min));
   const group = (W - left) / 3;
   const bar = 34;
@@ -228,7 +231,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /// Month-end cash through the first year, when $2,500 is all there is.
 function BootstrapCash() {
   const W = 690, H = 345, left = 58, right = 130, top = 12, bottom = 30;
-  const lo = Math.log10(1e3), hi = Math.log10(1e6);
+  const lo = Math.log10(1e3), hi = Math.log10(2e6);
   const x = (i: number) => Math.round((left + 14 + ((W - left - right - 26) * i) / 11) * 10) / 10;
   const y = (v: number) => Math.round((top + (H - top - bottom) * (1 - (Math.log10(v) - lo) / (hi - lo))) * 10) / 10;
   return (
@@ -259,7 +262,7 @@ function BootstrapCash() {
 const PNL_ROWS: Row[] = [
   { label: "Revenue", get: (r) => money(r.revenue), strong: true },
   { label: "of which enterprise", get: (r) => money(r.entRevenue), sub: true },
-  { label: "VM provider, AI credits, Neon, Cloudflare", get: (r) => money(-r.cogs) },
+  { label: "VM provider, AI credits, Brain, Neon, Cloudflare", get: (r) => money(-r.cogs) },
   { label: "Payment fees", get: (r) => money(-r.fees) },
   { label: "Gross profit", get: (r) => money(r.grossProfit), strong: true },
   { label: "Gross margin", get: (r) => pct(r.grossMargin), sub: true },
@@ -276,6 +279,7 @@ const PNL_ROWS: Row[] = [
 const COST_ROWS: Row[] = [
   { label: "VM provider", get: (r) => money(r.machines) },
   { label: "AI credits", get: (r) => money(r.credits) },
+  { label: "Carbon Brain", get: (r) => money(r.brain) },
   { label: "Neon database", get: (r) => money(r.neon) },
   { label: "Cloudflare", get: (r) => money(r.cloudflare) },
   { label: "Payment fees", get: (r) => money(r.fees) },
@@ -349,16 +353,24 @@ function range(cases: readonly Case[], get: (c: readonly YearResult[]) => number
 }
 
 const goal = RESULTS.goal;
-const goal2029 = SCENARIOS.find((sc) => sc.id === "goal")!.years[2];
+const goalYears = SCENARIOS.find((sc) => sc.id === "goal")!.years;
+const goal2029 = goalYears[2];
 const lowestCash = SCENARIOS.flatMap((sc) => RESULTS[sc.id].map((r) => ({ name: sc.name, year: r.year, cash: r.cash })))
   .reduce((a, b) => (b.cash < a.cash ? b : a));
-const selfServeMargin =
-  PLANS.reduce((sum, p, i) => sum + [0.5, 0.34, 0.16][i] * p.price * (p.margin[0] + p.margin[1]) / 2, 0) / goal2029.arpu
+const selfServeMargin = 1 - goal2029.ssCost.machines - goal2029.ssCost.credits - goal2029.ssCost.brain
   - ASSUMPTIONS.paymentFees - INFRA_PER_USER / goal2029.arpu;
-const entMargin = (ENTERPRISE.margin[0] + ENTERPRISE.margin[1]) / 2 - ASSUMPTIONS.paymentFees
+const entMargin = marginRange(ENTERPRISE).reduce((sum, m) => sum + m, 0) / 2 - ASSUMPTIONS.paymentFees
   - (INFRA_PER_USER * ASSUMPTIONS.enterpriseSeats) / ENTERPRISE.price;
 const ltvSelfServe = lifetimeValue(goal2029.arpu, selfServeMargin, ASSUMPTIONS.churn.selfServe);
 const ltvEnterprise = lifetimeValue(ENTERPRISE.price, entMargin, ASSUMPTIONS.churn.enterprise);
+/// "46–50%", low end first.
+const marginText = (offer: Parameters<typeof marginRange>[0]) => {
+  const [high, low] = marginRange(offer);
+  return `${Math.round(low * 100)}–${pct(high)}`;
+};
+/// The research's serviceable market in 2029.
+const SAM_2029 = 3.1e9;
+const dollars = (n: number) => `$${n.toFixed(2)}`;
 
 export const SLIDES: Slide[] = [
   {
@@ -398,7 +410,7 @@ export const SLIDES: Slide[] = [
     id: "cloud", chapter: "Purpose",
     render: () => (
       <Step no="02" when="The business today · 2027" title="Cloud plans for the agents" tone="wash" visual={<CloudWindow />}>
-        The app stays free. Cloud plans sell machine minutes and AI credits from $15 a month, and enterprise plans follow in mid 2027.
+        The app stays free. Cloud plans sell machine minutes and AI credits from ${PLANS[0].price} a month, and enterprise plans follow in mid 2027. Carbon Brain, now in development, will join every plan.
       </Step>
     ),
   },
@@ -459,6 +471,24 @@ export const SLIDES: Slide[] = [
           <p><span>With Carbon</span>One window that runs them all, shows what changed, and keeps running on a Mac, a Linux server or Carbon&apos;s cloud.</p>
         </div>
       </>
+    ),
+  },
+  {
+    id: "canvas", chapter: "Solution",
+    render: () => (
+      <>
+        <Title wide>The canvas: a real design tool beside the agents and the code.</Title>
+        <CanvasWindow />
+        <Source>The canvas editor that ships in Carbon today, open on a sample design. Layers are real web elements, agents edit the same file, and designs export as code.</Source>
+      </>
+    ),
+  },
+  {
+    id: "brain", chapter: "Solution",
+    render: () => (
+      <Step no={<BrainGlyph name="brain" className="size-28" />} when={<Tag kind="development" />} title="Carbon Brain: one memory for the team" visual={<BrainWindow />}>
+        It syncs the company&apos;s documents, writes down short facts that each name their source, and answers every agent from them. Slack and similar apps are read live. Every cloud plan will include it.
+      </Step>
     ),
   },
   {
@@ -587,7 +617,7 @@ export const SLIDES: Slide[] = [
     id: "sizing", chapter: "Market",
     render: () => (
       <>
-        <Title>TAM $6.6B and SAM $1.6B today; SOM $43.5M ARR by 2029.</Title>
+        <Title>TAM $6.6B and SAM $1.6B today; SOM {money(goal[2].arr)} ARR by 2029.</Title>
         <div className={s.sizing}>
           <div className={s.rings} aria-hidden>
             <div className={s.ringTam}><span>TAM</span></div>
@@ -607,12 +637,12 @@ export const SLIDES: Slide[] = [
             </div>
             <div className={s.sizingRow} data-som>
               <p className={s.cardKicker}>SOM · the goal</p>
-              <p className={s.sizingNum}>$2.9M → $8.7M → $43.5M <small>ARR, 2027–2029</small></p>
-              <p className={s.calc}>67,130 self-serve subscribers at $40.50 a month + 906 enterprise accounts at $1,000 = 1.4% of the 2029 SAM</p>
+              <p className={s.sizingNum}>{goal.map((r) => money(r.arr)).join(" → ")} <small>ARR, 2027–2029</small></p>
+              <p className={s.calc}>{count(goal2029.subs)} self-serve subscribers at {dollars(goal2029.arpu)} a month + {count(goal2029.accts)} enterprise accounts at ${count(ENTERPRISE.price)} = {pct(goal[2].arr / SAM_2029, 1)} of the 2029 SAM</p>
             </div>
           </div>
         </div>
-        <Source>Sources: Menlo Ventures 2026; SlashData; JetBrains; Figma S-1; model in {REPORT}.</Source>
+        <Source>Sources: Menlo Ventures 2026; SlashData; JetBrains; Figma S-1; subscribers and accounts from {REPORT}, at today&apos;s plan prices.</Source>
       </>
     ),
   },
@@ -637,14 +667,14 @@ export const SLIDES: Slide[] = [
                     <td>{count(y.subs)}</td>
                     <td>{count(y.accts)} at ${count(sc.entPrice)}</td>
                     <td>{money(y.ssArr + y.entArr)}</td>
-                    <td>{pct(sc.entShare[2])}</td>
+                    <td>{pct(enterpriseShare(y))}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-        <Source>Low, Medium and High are forecasts; Goal is the plan. Counts are paying customers only. {REPORT}.</Source>
+        <Source>Low, Medium and High are forecasts; Goal is the plan. Counts are paying customers only, from {REPORT}; ARR is at today&apos;s plan prices.</Source>
       </>
     ),
   },
@@ -697,7 +727,7 @@ export const SLIDES: Slide[] = [
         ["Remote and headless", ["y", "y", "y", "p", "y", "p", "y"]],
         ["Windows and Linux", ["Beta", "y", "y", "y", "y", "n", "p"]],
         ["Open source", ["Apache-2.0", "MIT", "MIT", "Apache-2.0", "n", "n", "CLI only"]],
-        ["Paid tier", ["$15–100", "n", "Enterprise", "Team", "$20–200", "Bundled", "Bundled"]],
+        ["Paid tier", [`$${PLANS[0].price}–${PLANS[2].price}`, "n", "Enterprise", "Team", "$20–200", "Bundled", "Bundled"]],
       ];
       return (
         <>
@@ -724,7 +754,7 @@ export const SLIDES: Slide[] = [
           <li><p className={s.cardTitle}>Neutral by construction</p><p>Carbon spawns the official, unmodified agent CLIs, the setup Anthropic&apos;s terms allow, so users keep their own subscriptions. No lab can be neutral about its rivals. Carbon&apos;s own agent CLI will be one choice among all the others.</p></li>
           <li><p className={s.cardTitle}>Beyond code</p><p>The only ADE with a design canvas, Pages, slides and video beside the agents. It opens a second market of designers who code.</p></li>
           <li><p className={s.cardTitle}>Always on</p><p>Sessions outlive the app, Atoms keep a memory and routines, and Board gives people and agents one place to hand off work.</p></li>
-          <li><p className={s.cardTitle}>Cheaper compute</p><p>Machines run on Carbon&apos;s VM provider, which keeps cloud plans at a 63–67% gross margin in 2029. On a retail sandbox, every plan would lose money.</p></li>
+          <li><p className={s.cardTitle}>Cheaper compute</p><p>Machines run on Carbon&apos;s VM provider, which leaves a {pct(goal[2].grossMargin)} gross margin in 2029 with every Brain full. On a retail sandbox, every plan would lose money.</p></li>
           <li><p className={s.cardTitle}>Built to outlast</p><p>Apache-2.0 and local first. After Conductor, Bloop and Terragon shut down, &ldquo;it keeps working if we disappear&rdquo; is a reason to choose Carbon.</p></li>
         </ol>
       </>
@@ -742,7 +772,7 @@ export const SLIDES: Slide[] = [
           </div>
           <div className={s.card}>
             <p className={s.cardKicker}>Features</p>
-            <ul className={s.list}><li>Sessions and crews, a worktree each</li><li>Changes, pull requests, Linear and GitHub issues</li><li>Design canvas: Figma import, vectors, React layers, code out</li><li>Spaces: Pages, slides, video</li><li>Atoms, Board, automations, browser, dictation</li></ul>
+            <ul className={s.list}><li>Sessions and crews, a worktree each</li><li>Changes, pull requests, Linear and GitHub issues</li><li>Design canvas: Figma import, vectors, React layers, code out</li><li>Spaces: Pages, slides, video</li><li>Atoms, Board, automations, browser, dictation</li><li>Carbon Brain: one memory for the team, in development</li></ul>
           </div>
           <div className={s.card}>
             <p className={s.cardKicker}>Architecture</p>
@@ -763,7 +793,7 @@ export const SLIDES: Slide[] = [
         <Title>Roadmap: the cloud and teams now, then the stack beneath.</Title>
         <ol className={s.roadmap}>
           <li data-done><span>Shipped · 2026</span><p className={s.cardTitle}>The workspace</p><p>Every agent in one app, a worktree per session, changes and PRs, issues, crew, browser, sessions that outlive the app, Linux servers, remote access, the CLI. Then a redesign and the Product Hunt launch.</p></li>
-          <li data-now><span>Now</span><p className={s.cardTitle}>Cloud and team workspace polish</p><p>Simpler sign-in and machine sizes for every agent on Carbon Cloud. Projects, Pages, canvases and Atoms shared with a team, with members and roles.</p></li>
+          <li data-now><span>Now</span><p className={s.cardTitle}>Cloud, teams and Carbon Brain</p><p>Simpler sign-in and machine sizes on Carbon Cloud. Projects, Pages, canvases and Atoms shared with a team. Carbon Brain in development: a team&apos;s documents, synced and ready for every agent.</p></li>
           <li><span>H1 2027</span><p className={s.cardTitle}>Cloud plans and every desktop</p><p>Plus, Pro and Max on a VM provider. Windows and Linux leave beta. Atoms, Board and the iPhone app go stable.</p></li>
           <li><span>Mid 2027</span><p className={s.cardTitle}>Enterprise plans and features</p><p>Custom compute minutes, admin and one bill. Shared Atoms, Carbon Mods, design alternatives.</p></li>
           <li><span>2028</span><p className={s.cardTitle}>Own infra and AI gateway</p><p>Carbon&apos;s own machines take over from the VM provider where they cost less. The gateway routes each request to the cheapest model that fits.</p></li>
@@ -779,8 +809,8 @@ export const SLIDES: Slide[] = [
         <Title>Free and open-source app, paid cloud.</Title>
         <div className={s.grid4}>
           <div className={s.card}><p className={s.cardKicker}>Open source · free</p><p className={s.cardTitle}>The app</p><p>Apache-2.0, every local feature, the user&apos;s own agent subscriptions. This is distribution, not revenue.</p></div>
-          <div className={s.card} data-accent><p className={s.cardKicker}>Subscriptions · now</p><p className={s.cardTitle}>Cloud plans</p><p>Plus, Pro and Max sell machine minutes from a VM provider plus AI credits. In the goal: 75% of ARR in 2029.</p></div>
-          <div className={s.card} data-accent><p className={s.cardKicker}>Enterprise · mid 2027</p><p className={s.cardTitle}>Custom compute</p><p>Minutes and credits sized per team, ~$1,000 a month on average. 5% → 15% → 25% of ARR in the goal.</p></div>
+          <div className={s.card} data-accent><p className={s.cardKicker}>Subscriptions · now</p><p className={s.cardTitle}>Cloud plans</p><p>Plus, Pro and Max sell machine minutes from a VM provider, AI credits and, once it ships, documents synced to Carbon Brain. In the goal: {pct(1 - enterpriseShare(goal2029))} of ARR in 2029.</p></div>
+          <div className={s.card} data-accent><p className={s.cardKicker}>Enterprise · mid 2027</p><p className={s.cardTitle}>Custom compute</p><p>Minutes and credits sized per team, ~$1,000 a month on average. {goalYears.map((y) => pct(enterpriseShare(y))).join(" → ")} of ARR in the goal.</p></div>
           <div className={s.card} data-next><p className={s.cardKicker}>Next · 2028+</p><p className={s.cardTitle}>Infrastructure, gateway and models</p><p>Higher margin on owned machines and routed inference, then Carbon&apos;s own models. Not counted in any figure in this deck.</p></div>
         </div>
         <Lead>Users already pay a lab $100–200 a month. Carbon charges for what labs don&apos;t sell: machines that run any agent, at a price its VM provider makes possible.</Lead>
@@ -791,7 +821,7 @@ export const SLIDES: Slide[] = [
     id: "pricing", chapter: "Business model",
     render: () => (
       <>
-        <Title>Pricing.</Title>
+        <Title>Pricing: machines, AI credits and a shared Brain.</Title>
         <div className={s.prices}>
           <div className={s.price}>
             <p className={s.cardTitle}>Free</p><p className={s.priceNum}>$0</p>
@@ -801,20 +831,20 @@ export const SLIDES: Slide[] = [
             <div key={p.name} className={s.price} data-accent={p.name === "Pro" || undefined}>
               <p className={s.cardTitle}>{p.name}</p><p className={s.priceNum}>${p.price}<small>/mo</small></p>
               <ul className={s.list}>
-                <li>{count(p.minutes)} machine minutes</li>
+                <li>{count(p.minutes)} machine minutes, ~{count(p.minutes / 60)} hours on a small machine</li>
                 <li>${p.credits} of AI credits</li>
-                <li>~{count(p.hours)} hours on a small machine</li>
+                <li>{count(p.documents)} documents synced to Carbon Brain</li>
               </ul>
-              <p className={s.margin}>Gross margin {Math.round(p.margin[1] * 100)}–{pct(p.margin[0])}</p>
+              <p className={s.margin}>Gross margin {marginText(p)}</p>
             </div>
           ))}
           <div className={s.price}>
             <p className={s.cardTitle}>Enterprise</p><p className={s.priceNum}>Custom</p>
-            <ul className={s.list}><li>~1.5M minutes for ~$1,000/mo</li><li>AI credits worth the price</li><li>From mid 2027</li></ul>
-            <p className={s.margin}>Gross margin {Math.round(ENTERPRISE.margin[1] * 100)}–{pct(ENTERPRISE.margin[0])}</p>
+            <ul className={s.list}><li>~1.5M minutes for ~$1,000/mo</li><li>AI credits worth the price</li><li>Documents sized to the team</li><li>From mid 2027</li></ul>
+            <p className={s.margin}>Gross margin {marginText(ENTERPRISE)}</p>
           </div>
         </div>
-        <Source>Margins with AI credits fully used (they cost Carbon a tenth of face value) and 75–85% of machine minutes used. Minutes are weighted by machine size. {REPORT}.</Source>
+        <Source>Carbon Brain is in development; its document limits and costs are proposals. Margins with AI credits fully used (they cost Carbon a tenth of face value), every document synced and 75–85% of machine minutes used. Minutes are weighted by machine size. Machine costs from {REPORT}.</Source>
       </>
     ),
   },
@@ -827,9 +857,9 @@ export const SLIDES: Slide[] = [
           <div className={s.card}>
             <p className={s.cardKicker}>Self-serve subscriber</p>
             <div className={s.kv}>
-              <p><span>Average price, 2027 → 2029</span><strong>$34 → $40.50 a month</strong></p>
-              <p><span>Plan mix, 2029</span><strong>50% Plus · 34% Pro · 16% Max</strong></p>
-              <p><span>Gross margin after fees and hosting</span><strong>{pct(selfServeMargin)}</strong></p>
+              <p><span>Average price, 2027 → 2029</span><strong>{dollars(goalYears[0].arpu)} → {dollars(goal2029.arpu)} a month</strong></p>
+              <p><span>Plan mix, 2029</span><strong>{PLANS.map((p, i) => `${pct(goal2029.mix[i])} ${p.name}`).join(" · ")}</strong></p>
+              <p><span>Gross margin after fees, hosting and Brain</span><strong>{pct(selfServeMargin)}</strong></p>
               <p><span>Monthly churn <Tag kind="assumption" /></span><strong>{pct(ASSUMPTIONS.churn.selfServe)}</strong></p>
               <p data-total><span>Lifetime value (gross profit)</span><strong>${count(ltvSelfServe)}</strong></p>
               <p><span>Most it can pay to win one, at 3:1</span><strong>${count(ltvSelfServe / 3)}</strong></p>
@@ -840,7 +870,7 @@ export const SLIDES: Slide[] = [
             <div className={s.kv}>
               <p><span>Average price, goal</span><strong>$1,000 a month · $12,000 a year</strong></p>
               <p><span>Compute included</span><strong>1.5M minutes + $1,000 of credits</strong></p>
-              <p><span>Gross margin after fees and hosting</span><strong>{pct(entMargin)}</strong></p>
+              <p><span>Gross margin after fees, hosting and Brain</span><strong>{pct(entMargin)}</strong></p>
               <p><span>Monthly churn <Tag kind="assumption" /></span><strong>{pct(ASSUMPTIONS.churn.enterprise, 1)}</strong></p>
               <p data-total><span>Lifetime value (gross profit)</span><strong>${count(ltvEnterprise)}</strong></p>
               <p><span>Most it can pay to win one, at 3:1</span><strong>${count(ltvEnterprise / 3)}</strong></p>
@@ -944,7 +974,7 @@ export const SLIDES: Slide[] = [
             <p className={s.cardTitle}>What the money changes</p>
             <ul className={s.list}>
               <li>Salaries start in January 2027. The team ends the year at {range(MAIN_CASES, (c) => c[0].headcount, count)} people, against {range(BOOTSTRAP_CASES, (c) => c[0].headcount, count)} if we bootstrap.</li>
-              <li>Marketing starts in the first year, except in the Low case: up to {money(Math.max(...MAIN_CASES.map((c) => c.results[0].marketing)))}, against {money(Math.max(...BOOTSTRAP_CASES.map((c) => c.results[0].marketing)))} if we bootstrap.</li>
+              <li>Marketing starts in the first year in every case: up to {money(Math.max(...MAIN_CASES.map((c) => c.results[0].marketing)))}, against {money(Math.max(...BOOTSTRAP_CASES.map((c) => c.results[0].marketing)))} if we bootstrap.</li>
               <li>A slow start is survivable. Revenue covers costs every year in the plan, so most of the {raised} stays in the bank.</li>
             </ul>
           </div>
@@ -979,7 +1009,7 @@ export const SLIDES: Slide[] = [
       <>
         <Title wide>Four scenarios, side by side: the goal reaches {money(goal[2].revenue)} of revenue in 2029.</Title>
         <div className={s.lineGrid}>
-          <ScenarioLines title="Revenue" get={(r) => r.revenue} min={3e5} max={1.2e8} ticks={[1e6, 1e7, 1e8]} />
+          <ScenarioLines title="Revenue" get={(r) => r.revenue} min={3e5} max={2e8} ticks={[1e6, 1e7, 1e8]} />
           <ScenarioLines title="Total costs, before research credit" get={(r) => r.cogs + r.fees + r.opex + r.cir} min={3e5} max={1.2e8} ticks={[1e6, 1e7, 1e8]} />
           <ScenarioLines title="Net income" get={(r) => r.netIncome} min={6e3} max={5e7} ticks={[1e4, 1e5, 1e6, 1e7]} />
           <ScenarioLines title="Cash, year-end" get={(r) => r.cash} min={1e6} max={1.2e8} ticks={[1e6, 1e7, 1e8]} />
@@ -1003,7 +1033,7 @@ export const SLIDES: Slide[] = [
       <>
         <Title wide>Costs: every line the company pays, from machines to the team&apos;s AI plans.</Title>
         <Statement rows={COST_ROWS} />
-        <Source>Proposals. AI plans: Claude, Codex and Gemini at $200 a month each for engineers ({pct(ASSUMPTIONS.engineerShare)} of the team), Claude and Codex at $100 each for everyone else. AI credits cost a tenth of face value. Neon ${count(ASSUMPTIONS.neon.fixed / 1000)}k a year + ${ASSUMPTIONS.neon.perUser.toFixed(2)} per user a month, Cloudflare ${count(ASSUMPTIONS.cloudflare.fixed / 1000)}k + ${ASSUMPTIONS.cloudflare.perUser.toFixed(2)}, an enterprise account counting as {ASSUMPTIONS.enterpriseSeats} users. Google Workspace ${ASSUMPTIONS.workspacePerUser} and Ramp Plus ${ASSUMPTIONS.rampPerUser} per user a month. Other software (GitHub, Linear, Figma) ${count(ASSUMPTIONS.otherSoftwarePerHead)} per person a year. Tools, Neon and Cloudflare are sized for 2027, then grow 3x a year in Low and 2x in the other cases.</Source>
+        <Source>Proposals. AI plans: Claude, Codex and Gemini at $200 a month each for engineers ({pct(ASSUMPTIONS.engineerShare)} of the team), Claude and Codex at $100 each for everyone else. AI credits cost a tenth of face value. Carbon Brain costs ${PLANS.map((p) => p.brain).join(", $")} a month on Plus, Pro and Max with every document synced, and ${ENTERPRISE.brain} per enterprise account. Neon ${count(ASSUMPTIONS.neon.fixed / 1000)}k a year + ${ASSUMPTIONS.neon.perUser.toFixed(2)} per user a month, Cloudflare ${count(ASSUMPTIONS.cloudflare.fixed / 1000)}k + ${ASSUMPTIONS.cloudflare.perUser.toFixed(2)}, an enterprise account counting as {ASSUMPTIONS.enterpriseSeats} users. Google Workspace ${ASSUMPTIONS.workspacePerUser} and Ramp Plus ${ASSUMPTIONS.rampPerUser} per user a month. Other software (GitHub, Linear, Figma) ${count(ASSUMPTIONS.otherSoftwarePerHead)} per person a year. Tools, Neon and Cloudflare are sized for 2027, then grow 3x a year in Low and 2x in the other cases.</Source>
       </>
     ),
   },
@@ -1129,7 +1159,7 @@ export const SLIDES: Slide[] = [
             ["Net income", (r) => r.netIncome],
             ["Cash, year-end", (r) => r.cash],
           ] as [string, (r: YearResult) => number][]).map(([title, get]) => (
-            <ScenarioLines key={title} title={title} get={get} min={5e4} max={6e7} ticks={[1e5, 1e6, 1e7]} cases={BOOTSTRAP_CASES} />
+            <ScenarioLines key={title} title={title} get={get} min={5e4} max={1e8} ticks={[1e5, 1e6, 1e7]} cases={BOOTSTRAP_CASES} />
           ))}
         </div>
         <Source>Log scale: each gridline is ten times the one below. The four charts share one scale.</Source>
