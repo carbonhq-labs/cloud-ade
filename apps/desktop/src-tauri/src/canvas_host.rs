@@ -130,9 +130,19 @@ async fn start(sink: &Sink) -> Result<Running> {
 }
 
 /// Sends one request and waits for its answer, starting the process where none runs.
-async fn ask(mut request: Value, sink: &Sink) -> Result<Value> {
+async fn ask(request: Value, sink: &Sink) -> Result<Value> {
+    ask_with(request, None, sink).await
+}
+
+/// The same with a canvas's conversion, which is JSON already and goes into the line as it is.
+async fn ask_with(mut request: Value, converted: Option<&str>, sink: &Sink) -> Result<Value> {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     request["id"] = id.into();
+    let mut line = request.to_string();
+    if let Some(converted) = converted {
+        line.pop();
+        line.extend([",\"converted\":", converted, "}"]);
+    }
     let answer = {
         let mut running = RUNNING.lock().await;
         if running.as_ref().is_none_or(|r| held(&r.waiting).is_none()) {
@@ -141,7 +151,7 @@ async fn ask(mut request: Value, sink: &Sink) -> Result<Value> {
         let running = running.as_ref().expect("just started");
         let (tx, rx) = oneshot::channel();
         held(&running.waiting).as_mut().context("Carbon's canvas editor stopped while it started")?.insert(id, tx);
-        running.lines.send(request.to_string())?;
+        running.lines.send(line)?;
         rx
     };
     let mut said = answer.await.context("Carbon's canvas editor stopped. Try again.")?;
@@ -166,8 +176,10 @@ async fn ask_of(path: &Path, mut request: Value, sink: &Sink) -> Result<Value> {
     if answer["legacy"] != true {
         return Ok(answer);
     }
-    request["converted"] = convert(tokio::fs::read_to_string(path).await?).await?;
-    ask(request, sink).await
+    let raw = tokio::fs::read_to_string(path).await?;
+    let kept = store::get_home_app_dir().await?.join("canvas/converted");
+    let converted = tokio::task::spawn_blocking(move || crate::canvas_cache::converted(&kept, &raw)).await??;
+    ask_with(request, Some(&converted), sink).await
 }
 
 /// Opens a canvas file. One from before Design changes on disk at the first edit, not here.
@@ -546,5 +558,40 @@ pub(crate) mod remote {
         }
         let body = StreamBody::new(answer.bytes_stream().map_ok(Frame::data).map_err(std::io::Error::other));
         res.body(BodyExt::boxed(body)).unwrap_or_else(|e| plain(StatusCode::BAD_GATEWAY, &e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `CARBON_HOME=$(mktemp -d) CARBON_CANVAS_BIN=… CARBON_CANVASES=a.canvas.json:b.canvas.json
+    /// cargo test --release opening_real_canvases -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs canvases of your own, and carbon-canvas"]
+    async fn opening_real_canvases_takes() {
+        assert!(std::env::var_os("CARBON_HOME").is_some(), "needs a data folder of its own");
+        let sink = Sink::new(|_, _| {});
+        tools(&sink).await.unwrap();
+        for path in std::env::split_paths(&std::env::var_os("CARBON_CANVASES").unwrap()) {
+            let before = std::fs::read(&path).unwrap();
+            let (mut opens, mut pictures) = (vec![], vec![]);
+            for _ in 0..8 {
+                let started = std::time::Instant::now();
+                open_path(path.clone(), &sink).await.unwrap();
+                opens.push(started.elapsed().as_millis());
+                close(&path, &sink).await.unwrap();
+            }
+            for _ in 0..3 {
+                let started = std::time::Instant::now();
+                let to = std::env::temp_dir().join(format!("{}.png", uuid::Uuid::new_v4()));
+                ask_of(&path, json!({ "do": "thumbnail", "to": to }), &sink).await.unwrap();
+                pictures.push(started.elapsed().as_millis());
+                std::fs::remove_file(to).unwrap();
+            }
+            assert!(std::fs::read(&path).unwrap() == before, "an open changed the file");
+            println!("{:.2} MB: open {opens:?} ms, thumbnail {pictures:?} ms", before.len() as f64 / 1e6);
+        }
+        stop().await;
     }
 }

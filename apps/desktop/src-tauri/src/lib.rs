@@ -77,6 +77,7 @@ mod session_canvases;
 mod surfaces;
 mod reply_start;
 mod canvas_commands;
+mod canvas_cache;
 mod canvas_convert;
 mod canvas_host;
 pub mod docs;

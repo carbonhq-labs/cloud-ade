@@ -7,7 +7,7 @@ use anyhow::{anyhow, Result};
 use rquickjs::{CatchResultExt, Function};
 use serde_json::Value;
 
-const CONVERTER: &str = include_str!("canvas_convert.generated.js");
+pub(crate) const CONVERTER: &str = include_str!("canvas_convert.generated.js");
 const STACK: usize = 64 << 20;
 const MEMORY: usize = 1 << 30;
 const LIMIT: Duration = Duration::from_secs(60);
@@ -47,7 +47,7 @@ fn run(raw: &str) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -60,11 +60,11 @@ mod tests {
         layer
     }
 
-    #[test]
-    fn layers_pages_tokens_comments_and_pictures_come_across() {
+    /// A canvas with one of everything the converter takes.
+    pub(crate) fn old() -> Value {
         let png = format!("data:image/png;base64,{}", "A".repeat(3 << 20));
         let fill = |fields: Value| json!([{ "id": uuid::Uuid::new_v4(), "kind": "Fill", "enabled": true, "fields": fields }]);
-        let old = json!({
+        json!({
             "version": 1,
             "pages": [
                 { "id": "p1", "name": "Home", "background": "#fff", "strokes": [{ "id": "s", "points": [[1, 2], [3, 4]] }],
@@ -78,8 +78,12 @@ mod tests {
                 layer("photo", "Rectangle", json!({ "page": "p2", "effects": fill(json!({ "type": "Image", "image": png, "fit": "cover", "opacity": "40%" })) })),
                 layer("shape", "Vector", json!({ "path": { "d": "M0 0 L100 0 L100 50 Z", "width": 100, "height": 50, "fillRule": "nonzero" }, "effects": fill(json!({ "type": "Solid", "color": "#ff0000", "opacity": "50%" })) })),
             ],
-        });
-        let new = convert(&old.to_string()).unwrap();
+        })
+    }
+
+    #[test]
+    fn layers_pages_tokens_comments_and_pictures_come_across() {
+        let new = convert(&old().to_string()).unwrap();
         let nodes = &new["document"]["nodes"];
         assert_eq!(nodes["card"]["styles"]["background"], "var(--ink-dark)");
         assert_eq!(nodes["words"]["parentId"], "card");

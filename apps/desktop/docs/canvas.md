@@ -65,13 +65,14 @@
 - **Both ways at once**: edits are written 250ms after they pause, 1.5s at the latest, and the file is looked at every 500ms. A file changed from outside is joined to what the board holds, three ways; where both changed one field, **the file wins**. A file that no longer reads is left alone and named in `lost`; what the board held goes to `conflicts/`. **Reading the board and replacing it is one step no edit can enter** (`Db::alone`), and a file that changed just before it is written is read again first. A file under 2.5s old is told apart by its contents, since two quick writes can carry one time. Each gap lost an edit with nothing said. An agent's edit caught by such a change is answered `stale`, and it draws again.
 - `MOVING` is held while a file moves, so a canvas is never opened at a path it is about to leave. A rename, move or archive closes the canvas first and `canvas_file` tells the windows where it went.
 
-`<CARBON_HOME>/canvas/` holds all of the above: `open/` (thrown away at start), `ports.json`, `thumbnails/`, `conflicts/`, `originals/`, `shared/`.
+`<CARBON_HOME>/canvas/` holds all of the above: `open/` (thrown away at start), `ports.json`, `thumbnails/`, `converted/`, `conflicts/`, `originals/`, `shared/`.
 
 ## Canvases from before Design
 
 A file with an `elements` list is version 1. `carbon-canvas` answers `legacy`, and the server converts it in QuickJS ([canvas_convert.rs](../src-tauri/src/canvas_convert.rs), from [convert.ts](../src/canvasConvert/convert.ts)) and asks again. **Rebuild with `node scripts/bundle-canvas-convert.mjs` after touching either `canvasConvert/` or `apps/cloud/canvas/`**; `--check` fails where that was forgotten.
 
-- **Opening changes nothing on disk.** The first edit writes the new form, and copies the old bytes to `originals/` before it.
+- **Opening does not change the canvas's file.** The first edit writes the new form, and copies the old bytes to `originals/` before it.
+- **A conversion is kept in `converted/`** ([canvas_cache.rs](../src-tauri/src/canvas_cache.rs)), named by the hash of the converter and of the file, 256 MB in all. The converter writes the time it ran at into the canvas, so a kept one gets the time of its open instead. Anything else it takes from outside the file would be frozen there.
 - Not everything has a counterpart: React layers become empty boxes, videos their still picture, a conic fill on a vector one colour.
 - An older Carbon cannot open a file once it is in the new form.
 
