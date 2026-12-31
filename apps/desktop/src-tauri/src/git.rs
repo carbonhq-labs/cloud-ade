@@ -605,7 +605,10 @@ pub async fn created_tree(project_path: &str, cwd: &str) -> Option<String> {
     let untouched = { let _ = project_path; None };
     let tree = match untouched {
         Some(tree) => Some(tree),
-        None => snapshot_tree(cwd).await,
+        None => match snapshot_new_tree(cwd).await {
+            Some((tree, true)) => return Some(tree),
+            compared => compared.map(|(tree, _)| tree),
+        },
     };
     let cwd = cwd.to_string();
     // Or the first read of the tree would make the comparison and wait on it.
@@ -617,6 +620,26 @@ pub async fn created_tree(project_path: &str, cwd: &str) -> Option<String> {
     tree
 }
 
+/// [`snapshot_tree`] of a tree nobody works in yet, and whether later reads were
+/// left its index: with nothing staged, every file in it was compared and equal,
+/// and comparing them again would run a repository's filters twice.
+async fn snapshot_new_tree(cwd: &str) -> Option<(String, bool)> {
+    let real = real_index_path(cwd).await?;
+    let stamp = FileStamp::of(&real).await?;
+    let copy = IndexCopy::unwritten().await.ok()?;
+    let written = copy_index(&real, &copy.0).await.ok()?;
+    let tree = stage_all(cwd, &copy.0).await?;
+    let compared = SystemTime::now() - CLOCK_LAG;
+    // One dated in the second of the checkout would have every read compare again.
+    let keep = whole_seconds(compared) > whole_seconds(written)
+        && git(cwd, &["diff-index", "--cached", "--quiet", &tree, "--"]).await.is_some()
+        && set_modified(&copy.0, compared).is_ok();
+    if keep {
+        *verified_slot(&real).lock().await = Some((stamp, Arc::new(copy)));
+    }
+    Some((tree, keep))
+}
+
 async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
     // A repo that has never been staged has no index file yet; `add` builds one
     // from nothing, so a failed copy is not fatal.
@@ -625,7 +648,11 @@ async fn write_snapshot(cwd: &str, index: &Path) -> Option<String> {
     } else if let Some(real) = real_index_path(cwd).await {
         let _ = copy_index(&real, index).await;
     }
+    stage_all(cwd, index).await
+}
 
+/// Stages the whole working tree in `index` and answers the tree that makes.
+async fn stage_all(cwd: &str, index: &Path) -> Option<String> {
     let index = index.to_str()?;
     git_with_index(cwd, index, &["add", "-A"]).await?;
     let tree = git_with_index(cwd, index, &["write-tree"]).await?;
@@ -735,16 +762,7 @@ const CLOCK_LAG: std::time::Duration = std::time::Duration::from_millis(100);
 /// reads the real one. Nothing is staged in it, so it stands for the real index.
 async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
     let real = real_index_path(cwd).await?;
-    let slot = {
-        let mut verified = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
-        if verified.len() >= MAX_VERIFIED && !verified.contains_key(&real) {
-            verified.retain(|index, _| index.exists());
-            if verified.len() >= MAX_VERIFIED {
-                verified.clear();
-            }
-        }
-        verified.entry(real.clone()).or_default().clone()
-    };
+    let slot = verified_slot(&real);
 
     // Held across the refresh, so readers arriving together share one.
     let mut slot = slot.lock().await;
@@ -786,6 +804,18 @@ async fn verified_index(cwd: &str) -> Option<Arc<IndexCopy>> {
 
 fn whole_seconds(time: SystemTime) -> u64 {
     time.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// Where `real`'s verified copy is kept, making room for it first.
+fn verified_slot(real: &Path) -> Arc<tokio::sync::Mutex<VerifiedIndex>> {
+    let mut verified = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    if verified.len() >= MAX_VERIFIED && !verified.contains_key(real) {
+        verified.retain(|index, _| index.exists());
+        if verified.len() >= MAX_VERIFIED {
+            verified.clear();
+        }
+    }
+    verified.entry(real.to_owned()).or_default().clone()
 }
 
 /// Where this repo keeps its index. Not hardcoded to `.git/index`: a `-w`
@@ -3202,6 +3232,57 @@ mod tests {
         let copy = copy.expect("nothing was checked");
         assert!(Arc::ptr_eq(&copy, &verified_index(&tree).await.unwrap()), "checked again");
         assert_eq!(porcelain(&tree).await.unwrap(), " M keep.txt\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A tree that takes a snapshot is compared once: its filter runs no second time
+    /// for the background check or a later read, and a later edit is still seen.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_trees_snapshot_is_its_only_comparison() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        for n in 0..8 {
+            std::fs::write(dir.join(format!("f{n}.big")), "aaaa").unwrap();
+        }
+        std::fs::write(dir.join(".gitattributes"), "*.big filter=slow\n").unwrap();
+        run(at, &["add", "-A"]).await.unwrap();
+        run(at, &["commit", "-qm", "big"]).await.unwrap();
+        // Slow enough together to end in a later second than the checkout.
+        let count = dir.join("count");
+        let clean = format!("echo x >>'{}'; sleep 0.2; cat", count.display());
+        run(at, &["config", "filter.slow.clean", &clean]).await.unwrap();
+        let ran = || std::fs::read_to_string(&count).unwrap_or_default().lines().count();
+
+        let mut tree = String::new();
+        for attempt in 0..10 {
+            std::fs::write(&count, "").unwrap();
+            tree = create_worktree(at, &format!("new{attempt}"), "HEAD").await.unwrap();
+            assert_eq!(created_tree(at, &tree).await, head_tree(&tree).await);
+            if ran() == 8 {
+                break;
+            }
+            // The checkout crossed a second, and git compared only the files after it.
+            // Any background check has to end before the next count.
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        }
+        assert_eq!(ran(), 8, "never compared them all");
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        assert_eq!(porcelain(&tree).await.unwrap(), "");
+        assert!(snapshot_tree(&tree).await.is_some());
+        assert_eq!(ran(), 8, "compared again");
+        std::fs::write(Path::new(&tree).join("f1.big"), "bbbb").unwrap();
+        std::fs::write(Path::new(&tree).join("keep.txt"), "a\nb\nd\n").unwrap();
+        assert_eq!(porcelain(&tree).await.unwrap(), " M f1.big\n M keep.txt\n");
+
+        // What a hook left is staged in the snapshot, and never in what reads use.
+        let hook = dir.join(".git/hooks/post-checkout");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\necho x >left.txt\n").unwrap();
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let tree = create_worktree(at, "hooked", "HEAD").await.unwrap();
+        assert_ne!(created_tree(at, &tree).await, head_tree(&tree).await);
+        assert_eq!(porcelain(&tree).await.unwrap(), "?? left.txt\n");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
