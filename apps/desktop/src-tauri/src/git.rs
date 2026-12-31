@@ -2052,7 +2052,8 @@ pub async fn create_worktree(project_path: &str, name: &str, base: &str) -> Resu
     // Checked before the tree, not after: `worktree add` on an unresolvable
     // start point leaves the branch and directory behind on some git versions,
     // and this way the reader gets the ref they typed named back at them.
-    if resolve_commit(project_path, base).await.is_none() {
+    let (commit, parallel) = tokio::join!(resolve_commit(project_path, base), parallel_checkout(project_path));
+    if commit.is_none() {
         bail!("{base} is not a branch, tag or commit in this repository");
     }
 
@@ -2062,22 +2063,42 @@ pub async fn create_worktree(project_path: &str, name: &str, base: &str) -> Resu
     // `--no-track` so the branch takes no upstream from the base. Without it a
     // base that is a remote-tracking ref makes every later `git push` on this
     // session's branch aim at the *base's* branch.
-    run(
-        project_path,
-        &[
-            "worktree",
-            "add",
-            "--no-track",
-            "-B",
-            &branch,
-            "--end-of-options",
-            worktree_argument(project_path, &path),
-            base,
-        ],
-    )
-    .await?;
+    let mut args: Vec<&str> = parallel.iter().flat_map(|setting| ["-c", setting]).collect();
+    args.extend([
+        "worktree",
+        "add",
+        "--no-track",
+        "-B",
+        &branch,
+        "--end-of-options",
+        worktree_argument(project_path, &path),
+        base,
+    ]);
+    run(project_path, &args).await?;
 
     Ok(path)
+}
+
+/// Settings that have git write a checkout from several processes, less any the
+/// user has set. A git from before them, 2.32, ignores them.
+async fn parallel_checkout(project_path: &str) -> Vec<String> {
+    let set = git(project_path, &["config", "--get-regexp", r"^checkout\.(workers|thresholdforparallelism)$"]).await;
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    parallel_settings(cores, set.as_deref().unwrap_or_default())
+}
+
+fn parallel_settings(cores: usize, set: &str) -> Vec<String> {
+    // Git's own advice is to stay with one process on few cores.
+    if cores < 4 || set.contains("checkout.workers") {
+        return Vec::new();
+    }
+    // Measured on ten cores: eight is the fastest, and ten is slower.
+    let mut settings = vec![format!("checkout.workers={}", cores.min(8))];
+    if !set.contains("checkout.thresholdforparallelism") {
+        // At git's own 100 files, starting the processes costs more than they save.
+        settings.push("checkout.thresholdForParallelism=1000".into());
+    }
+    settings
 }
 
 /// Deletes a worktree directory and the branch it was checked out on.
@@ -2608,6 +2629,74 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).await.ok();
+    }
+
+    #[test]
+    fn a_parallel_checkout_leaves_the_users_settings_alone() {
+        let both = ["checkout.workers=8", "checkout.thresholdForParallelism=1000"];
+        assert_eq!(parallel_settings(10, ""), both);
+        assert_eq!(parallel_settings(4, "")[0], "checkout.workers=4");
+        assert!(parallel_settings(2, "").is_empty());
+        assert!(parallel_settings(10, "checkout.workers 1\n").is_empty());
+        assert_eq!(parallel_settings(10, "checkout.thresholdforparallelism 5\n"), both[..1]);
+    }
+
+    /// Several processes write the same tree one does: names, bytes, modes, links.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_parallel_checkout_writes_the_same_tree() {
+        use std::os::unix::fs::PermissionsExt;
+
+        fn listing(root: &Path, at: &Path, into: &mut Vec<(PathBuf, u32, Vec<u8>)>) {
+            for entry in std::fs::read_dir(at).unwrap().flatten() {
+                let (path, meta) = (entry.path(), entry.path().symlink_metadata().unwrap());
+                let name = path.strip_prefix(root).unwrap().to_owned();
+                if meta.is_dir() {
+                    into.push((name, meta.permissions().mode(), Vec::new()));
+                    listing(root, &path, into);
+                } else if meta.is_symlink() {
+                    let to = std::fs::read_link(&path).unwrap();
+                    into.push((name, 0, to.into_os_string().into_encoded_bytes()));
+                } else if name != Path::new(".git") {
+                    into.push((name, meta.permissions().mode(), std::fs::read(&path).unwrap()));
+                }
+            }
+        }
+
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        for n in 0..1500 {
+            let path = dir.join(format!("d{}/e{}/caf\u{e9} {n}.txt", n % 7, n % 31));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, format!("{n}\n").repeat(n % 300)).unwrap();
+            if n % 10 == 0 {
+                std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            if n % 50 == 0 {
+                std::os::unix::fs::symlink(&path, dir.join(format!("link{n}"))).unwrap();
+            }
+        }
+        std::fs::write(dir.join(".gitattributes"), "d1/** text eol=crlf\nd2/** ident\nd3/** filter=up\n").unwrap();
+        run(at, &["config", "filter.up.smudge", "tr 0-9 a-j"]).await.unwrap();
+        run(at, &["config", "filter.up.clean", "tr a-j 0-9"]).await.unwrap();
+        run(at, &["add", "-A"]).await.unwrap();
+        run(at, &["commit", "-qm", "many"]).await.unwrap();
+
+        let mut trees = Vec::new();
+        for workers in [None, Some("1"), Some("8")] {
+            if let Some(workers) = workers {
+                run(at, &["config", "checkout.workers", workers]).await.unwrap();
+                assert!(parallel_checkout(at).await.is_empty());
+            }
+            let tree = create_worktree(at, &format!("w{}", workers.unwrap_or_default()), "HEAD").await.unwrap();
+            let mut files = Vec::new();
+            listing(Path::new(&tree), Path::new(&tree), &mut files);
+            files.sort();
+            trees.push((files, git(&tree, &["ls-files", "-s"]).await.unwrap(), porcelain(&tree).await.unwrap()));
+        }
+        assert!(trees[0].0.len() > 1500);
+        assert!(trees[0] == trees[1] && trees[1] == trees[2], "the trees differ");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Refused before anything is on disk, so a typo costs an error rather than
