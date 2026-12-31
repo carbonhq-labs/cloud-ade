@@ -54,6 +54,9 @@ pub mod passwords;
 #[cfg(target_os = "macos")]
 #[path = "extensions/extensions.rs"]
 pub mod extensions;
+#[cfg(target_os = "macos")]
+#[path = "rest.rs"]
+mod rest;
 #[path = "annotate.rs"]
 mod annotate;
 #[path = "downloads.rs"]
@@ -93,7 +96,8 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 /// off-screen rather than hidden, because a hidden view drops its painted
 /// frame and draws white until Chromium paints again — the flash on every tab
 /// switch. Parked, the frame is still there and coming back is a move.
-/// Capped, since a parked tab keeps running as if on screen.
+/// Capped, since a parked tab keeps running as if on screen, and on the Mac
+/// hidden after all once unseen for a while (`rest`).
 static WARM: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
 const WARM_TABS: usize = 4;
 
@@ -407,6 +411,7 @@ fn start() -> Option<bool> {
     {
         start_pump(app.clone());
         extensions::started(starting);
+        rest::init();
     }
     #[cfg(target_os = "linux")]
     linux::READY.store(true, Ordering::Release);
@@ -673,8 +678,8 @@ wrap_app! {
         /// page whose window is covered, and a `carbon browser record` then
         /// records nothing — measured, zero frames with Carbon behind another
         /// app. Recording is done while the reader is elsewhere, so that is
-        /// the case that matters. Only the presented tab is affected; the
-        /// others are hidden views and stay throttled.
+        /// the case that matters. The switch is for the whole process, so on
+        /// the Mac `rest` hides the pages nobody can see instead.
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
             let is_browser = process_type.map(|p| p.to_string().is_empty()).unwrap_or(true);
             let Some(command_line) = command_line.filter(|_| is_browser) else { return };
@@ -687,6 +692,15 @@ wrap_app! {
             };
             command_line.append_switch_with_value(Some(&enable_features), Some(&CefString::from(features.as_str())));
             command_line.append_switch(Some(&CefString::from("disable-backgrounding-occluded-windows")));
+            // Five minutes hidden, a page's timers drop from once a second to
+            // once a minute, which is too slow for a socket's heartbeat.
+            #[cfg(target_os = "macos")]
+            {
+                let disable = CefString::from("disable-features");
+                let set = CefString::from(&command_line.switch_value(Some(&disable))).to_string();
+                let set = if set.is_empty() { "IntensiveWakeUpThrottling".to_owned() } else { format!("{set},IntensiveWakeUpThrottling") };
+                command_line.append_switch_with_value(Some(&disable), Some(&CefString::from(set.as_str())));
+            }
             // DirectComposition crashes the GPU process on some Windows hosts.
             #[cfg(windows)]
             command_line.append_switch(Some(&CefString::from("disable-direct-composition")));
@@ -1090,8 +1104,13 @@ fn shown_tab() -> Option<i32> {
 #[cfg(target_os = "macos")]
 fn apply_layout() {
     let shown = shown_tab();
+    let window_visible = rest::window_visible();
     if let Some(id) = shown {
-        touch(id);
+        // Seen means drawn where the reader can see it, or a chat growing
+        // under a covered window would keep its page from resting.
+        if window_visible {
+            touch(id);
+        }
         wake(id);
     }
     let layout = LAYOUT.lock().unwrap().as_ref().map(|(_, l)| l.clone());
@@ -1117,6 +1136,8 @@ fn apply_layout() {
         // A covered tab stays out of the pane even while active: it is laid
         // out at a shot's or recording's size, and the pane draws a still.
         let show = shown == Some(id) && !automation::covered(id);
+        // In the pane but nobody can see the window: its still stands in.
+        let asleep = rest::resting(id) && !(show && window_visible);
         if show {
             if let (Some(layout), Some(parent)) = (layout.as_ref(), unsafe { view.superview() }) {
                 let parent_height = parent.bounds().size.height;
@@ -1127,6 +1148,7 @@ fn apply_layout() {
                 view.setFrame(frame);
                 cut_hole(view, layout, parent_height);
                 round_foot(view, layout.radius);
+                rest::cover(id, view, &parent, layout);
             }
             if let Some(host) = browser.host() {
                 host.notify_move_or_resize_started();
@@ -1139,15 +1161,22 @@ fn apply_layout() {
         if let Some((w, h)) = parked {
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), NSSize::new(w as f64, h as f64)));
             view.setHidden(false);
-        } else if !show && warm.contains(&id) {
+        } else if !show && warm.contains(&id) && !asleep {
             // At its own size, so coming back is a move and never a relayout.
             let size = view.frame().size;
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), size));
             view.setHidden(false);
         } else {
-            view.setHidden(!show);
+            if show && asleep && !view.isHidden() && holds_focus(view) {
+                rest::keep_focus(id);
+            }
+            view.setHidden(!show || asleep);
+        }
+        if !view.isHidden() {
+            rest::unhidden(id);
         }
     }
+    rest::uncover_all_but(shown.filter(|&id| !automation::covered(id)));
 }
 
 /// The page sits at the foot of a rounded sheet, and being a native view it
@@ -1194,7 +1223,18 @@ static HOLE: Mutex<Option<HitArea>> = Mutex::new(None);
 /// reach the webview under them while retaining the page's own corner rounding.
 #[cfg(target_os = "macos")]
 fn cut_hole(view: &NSView, layout: &Layout, parent_height: f64) {
-    let view_ptr = view as *const NSView as usize;
+    let shapes = mask_hole(view, layout, parent_height);
+    if shapes.is_empty() {
+        *HOLE.lock().unwrap() = None;
+        return;
+    }
+    adopt_hole_class(view);
+    *HOLE.lock().unwrap() = Some(HitArea { view: view as *const NSView as usize, shapes });
+}
+
+/// The drawing half of `cut_hole`: masks the view's layer and answers what was cut.
+#[cfg(target_os = "macos")]
+fn mask_hole(view: &NSView, layout: &Layout, parent_height: f64) -> Vec<CutShape> {
     // AppKit's origin is the bottom left; the layout's is the top left.
     let in_parent = |x: f64, y: f64, width: f64, height: f64| {
         NSRect::new(NSPoint::new(x, parent_height - y - height), NSSize::new(width, height))
@@ -1219,7 +1259,6 @@ fn cut_hole(view: &NSView, layout: &Layout, parent_height: f64) {
     }
     view.setWantsLayer(true);
     if shapes.is_empty() {
-        *HOLE.lock().unwrap() = None;
         unsafe {
             let layer: *mut AnyObject = msg_send![view, layer];
             if !layer.is_null() {
@@ -1227,10 +1266,8 @@ fn cut_hole(view: &NSView, layout: &Layout, parent_height: f64) {
                 let _: () = msg_send![layer, setMask: none];
             }
         }
-        return;
+        return shapes;
     }
-    adopt_hole_class(view);
-    *HOLE.lock().unwrap() = Some(HitArea { view: view_ptr, shapes: shapes.clone() });
     let bounds = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(layout.width, layout.height));
     let view_y = parent_height - layout.y - layout.height;
     let in_view = |rect: NSRect| {
@@ -1238,9 +1275,9 @@ fn cut_hole(view: &NSView, layout: &Layout, parent_height: f64) {
     };
     unsafe {
         let layer: *mut AnyObject = msg_send![view, layer];
-        let Some(shape) = AnyClass::get(c"CAShapeLayer") else { return };
+        let Some(shape) = AnyClass::get(c"CAShapeLayer") else { return shapes };
         if layer.is_null() {
-            return;
+            return shapes;
         }
         let rule = objc2_foundation::NSString::from_str("even-odd");
         let make_mask = |cut: &CutShape| {
@@ -1263,6 +1300,7 @@ fn cut_hole(view: &NSView, layout: &Layout, parent_height: f64) {
         }
         let _: () = msg_send![layer, setMask: masks[0]];
     }
+    shapes
 }
 
 #[repr(transparent)]
@@ -1480,14 +1518,10 @@ fn sweep() {
 /// tab being put back must not take focus off the presented page.
 #[cfg(target_os = "macos")]
 fn refocus_webview(from: &NSView) {
-    let Some(window) = from.window() else { return };
-    let holds = window
-        .firstResponder()
-        .and_then(|r| r.downcast_ref::<NSView>().map(|v| v.isDescendantOf(from)))
-        .unwrap_or(false);
-    if !holds {
+    if !holds_focus(from) {
         return;
     }
+    let Some(window) = from.window() else { return };
     let Some(parent) = (unsafe { from.superview() }) else { return };
     // By kind, not name: wry subclasses it as `WryWebView`.
     let Some(wk) = AnyClass::get(c"WKWebView") else { return };
@@ -1497,19 +1531,22 @@ fn refocus_webview(from: &NSView) {
     }
 }
 
+/// Whether the first responder sits inside this view.
+#[cfg(target_os = "macos")]
+fn holds_focus(view: &NSView) -> bool {
+    view.window()
+        .and_then(|w| w.firstResponder())
+        .and_then(|r| r.downcast_ref::<NSView>().map(|v| v.isDescendantOf(view)))
+        .unwrap_or(false)
+}
+
 /// Whether the first responder sits inside one of the session's tab views.
 /// Main thread only.
 #[cfg(target_os = "macos")]
 fn browser_holds_focus(session: &str) -> bool {
     let views: Vec<usize> =
         TABS.lock().unwrap().iter().filter(|t| t.session == session && t.view != 0).map(|t| t.view).collect();
-    views.into_iter().any(|view| {
-        let view: &NSView = unsafe { &*(view as *const NSView) };
-        view.window()
-            .and_then(|w| w.firstResponder())
-            .and_then(|r| r.downcast_ref::<NSView>().map(|v| v.isDescendantOf(view)))
-            .unwrap_or(false)
-    })
+    views.into_iter().any(|view| holds_focus(unsafe { &*(view as *const NSView) }))
 }
 
 /// Unhides a tab's view off-screen, so Chromium treats it as visible and
@@ -1557,8 +1594,28 @@ wrap_client! {
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(downloads::CarbonDownload::new(self.session.clone(), self.tab))
         }
+        #[cfg(target_os = "macos")]
+        fn audio_handler(&self) -> Option<AudioHandler> {
+            Some(CarbonAudio::new(self.tab))
+        }
         fn focus_handler(&self) -> Option<FocusHandler> {
             Some(CarbonFocus::new(self.session.clone()))
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+wrap_audio_handler! {
+    struct CarbonAudio {
+        tab: i32,
+    }
+
+    impl AudioHandler {
+        /// Asked each time the page starts to make a sound. `0` takes no copy
+        /// of it, so it plays as if nobody had asked.
+        fn audio_parameters(&self, _browser: Option<&mut Browser>, _params: Option<&mut AudioParameters>) -> ::std::os::raw::c_int {
+            rest::heard(self.tab);
+            0
         }
     }
 }
@@ -1746,6 +1803,7 @@ wrap_life_span_handler! {
             {
                 passwords::forget(id);
                 extensions::tab_closed(id);
+                rest::forget(id);
             }
             let session = self.session.clone();
             // A discarded tab keeps its entry; only the browser goes.
@@ -1931,6 +1989,12 @@ wrap_display_handler! {
                 t.url = url;
             });
         }
+
+        #[cfg(target_os = "macos")]
+        fn on_media_access_change(&self, _browser: Option<&mut Browser>, video: ::std::os::raw::c_int, audio: ::std::os::raw::c_int) {
+            rest::in_call(self.tab, video != 0 || audio != 0);
+        }
+
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(CefString::to_string).unwrap_or_default();
             if let Some((session, url)) = history_target(self.tab) {
@@ -2053,6 +2117,7 @@ wrap_load_handler! {
         fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
             let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
             passwords::watch(self.tab, &CefString::from(&frame.url()).to_string());
+            rest::new_page(self.tab);
         }
 
         /// A new main-frame document: the page colour script goes in, and an
@@ -2507,6 +2572,8 @@ fn tab_state(tab: i32) -> Option<(String, String, bool)> {
 /// on a live one. The wake is asked for again each round: a tab still
 /// closing when the verb arrived is not a ghost yet, and `wake` skips it.
 async fn awake(tab: i32) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    rest::roused(tab).await;
     let waking = TABS.lock().unwrap().iter().any(|t| t.id == tab && t.waking);
     if browser_of(tab).is_some() && !waking {
         return Ok(());
@@ -2829,6 +2896,8 @@ fn load(session_id: String, url: String, target: LoadTarget, activate: bool) -> 
             },
         };
         if let Some((id, frame)) = tab.and_then(|id| Some((id, browser_of(id)?.main_frame()?))) {
+            #[cfg(target_os = "macos")]
+            rest::rouse(id);
             frame.load_url(Some(&CefString::from(url.as_str())));
             // Drawn at once, as a browser does: the address otherwise
             // waits for the commit, and a page that never answers never
