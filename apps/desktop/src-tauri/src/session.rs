@@ -1205,6 +1205,9 @@ impl SessionManager {
         mut dispatch: Option<&mut crate::orchestration::inbox::Dispatch>,
     ) -> Result<SendOutcome> {
         let is_new_session = target != PromptTarget::Existing;
+        // An Atom's routine reaches its chat as a message from the chat itself.
+        let unattended = target == PromptTarget::Automation
+            || from.as_ref().is_some_and(|from| from.session_id == session_id);
         let _counted = Sending::enter().await;
         let model = if matches!(harness, Harness::Acp(_)) && !is_new_session && !model.is_unset()
             && get_session_index_item(session_id).await?.is_some_and(|item| item.model == model) {
@@ -1419,6 +1422,10 @@ impl SessionManager {
                 &session_cwd,
             );
 
+            // Asked where the child is spawned: a worktree the CLI makes
+            // itself does not exist yet, and its checked-in config is the
+            // project's anyway.
+            let mcp_servers = crate::mcp_mentions::mentioned(harness, spawn_cwd, prompt).await;
             let mut session = Session::init(
                 session_id,
                 harness,
@@ -1431,6 +1438,7 @@ impl SessionManager {
                 spawn_worktree,
                 is_new_session,
                 None,
+                claude_code::mcp_wait::needs_servers(prompt, &mcp_servers, unattended),
                 app,
             )
             .await.inspect_err(|_| product_metrics::launch_failed())?;
@@ -1442,10 +1450,6 @@ impl SessionManager {
                 let _ = session.kill_tree().await;
                 return Err(error);
             }
-            // Asked where the child was spawned: a worktree the CLI makes
-            // itself does not exist yet, and its checked-in config is the
-            // project's anyway.
-            let mcp_servers = crate::mcp_mentions::mentioned(harness, spawn_cwd, prompt).await;
             let (seq, status, queued) = (session.seq.clone(), session.status.clone(), session.queued.clone());
             status.lock().await.joining = true;
             if let Err(error) = session
@@ -1897,6 +1901,7 @@ impl SessionManager {
             pending_worktree.as_deref(),
             handoff.is_some() || indexed.as_ref().is_some_and(|i| i.handoff_pending && harness == Harness::ClaudeCode),
             cli_fork,
+            claude_code::mcp_wait::needs_servers(prompt, mcp_servers, unattended),
             app,
         )
         .await.inspect_err(|_| product_metrics::launch_failed())?;
@@ -1967,7 +1972,7 @@ impl SessionManager {
         // The startup handshake reads the new pick and writes its native thread id back.
         crate::store::save_agent(&next).await?;
         let started = Session::init(id, harness, spec.as_ref(), effort, permission_mode, fast,
-            &old.cwd, &old.cwd, None, true, None, app).await;
+            &old.cwd, &old.cwd, None, true, None, true, app).await;
         let child = match started {
             Ok(child) => child,
             Err(error) => {
@@ -2320,6 +2325,7 @@ impl SessionManager {
                     None,
                     false,
                     None,
+                    true,
                     app,
                 )
                 .await?,
@@ -3078,6 +3084,8 @@ impl Session {
         worktree_name: Option<&str>,
         is_new_session: bool,
         fork_from: Option<&str>,
+        // Claude Code alone reads it: see `claude_code::mcp_wait`.
+        waits_for_mcp: bool,
         app: &Sink,
     ) -> Result<Session> {
         if cfg!(windows) && harness == Harness::Fx {
@@ -3100,6 +3108,7 @@ impl Session {
                     worktree_name,
                     is_new_session,
                     fork_from,
+                    waits_for_mcp,
                     app,
                     &mcp,
                 )

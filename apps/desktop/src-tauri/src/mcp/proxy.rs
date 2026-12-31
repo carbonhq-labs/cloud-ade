@@ -1352,6 +1352,123 @@ mod tests {
         });
     }
 
+    /// Starts after a delay, and lists one tool: `argv` is delay, tool, tracker.
+    const SERVER: &str = r#"
+import json, sys, time
+time.sleep(float(sys.argv[1]))
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    k = m.get("method")
+    if k == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "fixture", "version": "1"}}
+    elif k == "tools/list": r = {"tools": [{"name": sys.argv[2], "description": "Look up a ticket in the " + sys.argv[3] + " tracker", "inputSchema": {"type": "object", "properties": {"number": {"type": "integer"}}}}]}
+    elif k == "tools/call": r = {"content": [{"type": "text", "text": "Ticket: zebra"}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "Method not found"}}), flush=True); continue
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"#;
+
+    fn server(name: &str, args: &[&str]) -> Definition {
+        let mut definition = stdio();
+        definition.server.name = name.into();
+        definition.server.args = args.iter().map(|arg| arg.to_string()).collect();
+        definition
+    }
+
+    struct LiveTurn { init: u128, text: u128, tools: Vec<String>, servers: Value }
+
+    impl LiveTurn {
+        fn reached(&self, server: &str) -> bool {
+            self.tools.iter().any(|call| call.contains(&format!("mcp__{server}__")))
+        }
+    }
+
+    /// One turn of Claude Code started as a thread starts it, behind this proxy, with
+    /// a server that takes 3s to start and one that dies at once. Timed from the spawn.
+    async fn live_turn(id: &str, new: bool, waits: bool, model: &str, plan: bool, cwd: &str, tree: Option<&str>, prompt: &str) -> LiveTurn {
+        use crate::events::ApprovalPolicy;
+        use crate::harness::claude_code;
+        use std::time::Instant;
+        let proxy = SessionProxy::from_definitions(vec![
+            server("acme", &["-u", "-c", SERVER, "3", "lookup_ticket", "Acme"]),
+            server("notes", &["-u", "-c", SERVER, "0", "lookup_note", "Notes"]),
+            server("broken", &["-c", "raise SystemExit(1)"]),
+        ], cwd).await.unwrap();
+        let (events, mut seen) = mpsc::unbounded_channel();
+        let sink = Sink::new(move |name, value| if name == "agent_event" { let _ = events.send((Instant::now(), value)); });
+        let model = claude_code::models::find(&crate::models::ModelId::new(model)).unwrap();
+        let mode = if plan { ApprovalPolicy::Plan } else { ApprovalPolicy::BypassPermissions };
+        let session_cwd = tree.map_or(cwd.to_owned(), |name| format!("{cwd}/.claude/worktrees/{name}"));
+        let started = Instant::now();
+        let mut session = claude_code::init(id, &model, None, mode, false, cwd, &session_cwd, tree, new, None, waits, &sink, &proxy).await.unwrap();
+        session.send_msg(prompt, &[], &[], &[], None, &[], None, None, None, &sink).await.unwrap();
+        let mut out = LiveTurn { init: 0, text: 0, tools: vec![], servers: Value::Null };
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while let Some((at, event)) = seen.recv().await {
+                let (at, payload) = ((at - started).as_millis(), &event["payload"]);
+                match payload["type"].as_str().unwrap() {
+                    "turn_started" if out.init == 0 => (out.init, out.servers) = (at, payload["mcpServers"].clone()),
+                    "assistant_text" if out.text == 0 => out.text = at,
+                    "tool_call_started" => out.tools.push(payload.to_string()),
+                    // Nobody answers a card here, and by then the tool was reached.
+                    "permission_requested" | "turn_completed" => break,
+                    _ => {}
+                }
+            }
+        }).await.unwrap();
+        session.kill_tree().await.unwrap();
+        println!("new={new} waits={waits} plan={plan} tree={} init={}ms text={}ms tools={} servers={}", tree.is_some(), out.init, out.text, out.tools.len(), out.servers);
+        out
+    }
+
+    /// An empty repository, and `CARBON_HOME` checked, for the live turns below.
+    fn live_folder() -> PathBuf {
+        assert!(std::env::var_os("CARBON_HOME").is_some(), "set CARBON_HOME to a scratch folder");
+        let dir = std::env::temp_dir().join(format!("carbon-mcp-wait-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for args in [&["init", "-q"][..], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]] {
+            assert!(std::process::Command::new("git").args(args).current_dir(&dir).status().unwrap().success());
+        }
+        dir.canonicalize().unwrap()
+    }
+
+    const ASK: &str = "What does ticket 42 say in our Acme tracker? One short sentence.";
+
+    /// Run with `--nocapture` for the timings.
+    #[test]
+    #[ignore = "uses a signed-in Claude Code account for 10 short prompts"]
+    fn live_first_turn_does_not_wait_for_a_slow_server() {
+        runtime().block_on(async {
+            let dir = live_folder();
+            let cwd = dir.to_str().unwrap();
+            for waits in [true, false, true, false] {
+                let id = uuid::Uuid::now_v7().to_string();
+                for new in [true, false] {
+                    let turn = live_turn(&id, new, waits, "haiku", false, cwd, None, "Reply with just: ok").await;
+                    assert_eq!(turn.init > 2500, waits, "init came at {}ms", turn.init);
+                }
+            }
+            let id = uuid::Uuid::now_v7().to_string();
+            for (new, ask) in [(true, ASK), (false, "Look up ticket 43 there too. One short sentence.")] {
+                let turn = live_turn(&id, new, false, "opus", false, cwd, None, ask).await;
+                assert!(turn.init < 2500 && turn.reached("acme"), "{:?}", turn.tools);
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+        });
+    }
+
+    #[test]
+    #[ignore = "uses a signed-in Claude Code account for 1 short prompt"]
+    fn live_plan_mode_in_a_new_worktree_reaches_a_slow_server() {
+        runtime().block_on(async {
+            let dir = live_folder();
+            let id = uuid::Uuid::now_v7().to_string();
+            let turn = live_turn(&id, true, false, "opus", true, dir.to_str().unwrap(), Some("calm-owl"), ASK).await;
+            assert!(turn.init < 2500 && turn.reached("acme"), "{:?}", turn.tools);
+            std::fs::remove_dir_all(dir).unwrap();
+        });
+    }
+
     #[test]
     #[ignore = "requires installed Codex, Claude Code and an existing native Figma login"]
     fn installed_figma_fallback_calls_and_calling_agent_permissions() {
