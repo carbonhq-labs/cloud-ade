@@ -63,31 +63,36 @@ type HistoryCache = BTreeMap<String, HistoryStamp>;
 /// Two writes this close together can share a timestamp.
 const SETTLE: Duration = Duration::from_secs(2);
 
+/// How long a version is believed on its stamp alone. A write through a memory map
+/// moves no timestamp on Windows, so only reading the file again finds it.
+const REREAD: Duration = Duration::from_secs(10 * 60);
+
 /// A file's version beside the stamp it was read under.
 #[derive(Clone)]
 struct Known {
     stamp: HistoryStamp,
     seen: Instant,
     settled: bool,
+    expires: Instant,
     version: Version,
 }
 
 type VersionCache = BTreeMap<String, Known>;
 
-/// [`version`], from memory while the file's stamp holds. A version counts only once
-/// it was read `SETTLE` after its stamp first showed, so a second write inside one
-/// clock tick is never missed. On Windows a save through a handle still open can
-/// show up only when that handle closes, which moves the stamp; `apply` reads the
-/// file itself, so a late answer here never overwrites that save.
+/// [`version`], from memory while the file's stamp holds, for up to `REREAD`. A version
+/// counts only once it was read `SETTLE` after its stamp first showed, so a second
+/// write inside one clock tick is never missed. On Windows a save through a handle
+/// still open can show up only once that handle closes. `apply` reads the file
+/// itself, so a late answer here never overwrites a save.
 fn remembered(file: &File, path: &str, known: &VersionCache, next: &mut VersionCache) -> Result<Version> {
     let stamp = disk::stamp(file)?;
     let before = known.get(path).filter(|known| known.stamp == stamp);
     let entry = match before {
-        Some(known) if known.settled => known.clone(),
+        Some(known) if known.settled && Instant::now() < known.expires => known.clone(),
         _ => {
             let seen = before.map_or_else(Instant::now, |known| known.seen);
             let settled = seen.elapsed() >= SETTLE;
-            Known { stamp, seen, settled, version: version(file)? }
+            Known { stamp, seen, settled, expires: Instant::now() + REREAD, version: version(file)? }
         }
     };
     let version = entry.version.clone();
@@ -1211,6 +1216,15 @@ mod tests {
         editor.write_all(b"ten")?;
         drop(editor);
         assert_eq!(listed()?, on_disk()?, "saved in place through a handle now closed");
+
+        std::thread::sleep(SETTLE);
+        listed()?;
+        let real = on_disk()?;
+        let stale = Version { hash: [0; 32], size: 3 };
+        replica.versions.lock().unwrap().get_mut("plan.md").unwrap().version = stale.clone();
+        assert_eq!(listed()?, Some(stale), "answered from memory");
+        replica.versions.lock().unwrap().get_mut("plan.md").unwrap().expires = Instant::now();
+        assert_eq!(listed()?, real, "read again once expired, though its stamp never moved");
 
         let other = folder.join("other.md");
         fs::write(&other, "new")?;
