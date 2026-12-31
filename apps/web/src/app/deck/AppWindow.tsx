@@ -12,6 +12,7 @@ import { FilesGlyph, HomeGlyph, PenNibGlyph, TerminalGlyph, TimerGlyph } from "@
 import { TrafficLights, cx } from "@/components/app/Window";
 import { AtomAvatar } from "@/components/atoms/AtomAvatar";
 import type { ATOM_COLORS, AtomLook } from "@/components/atoms/looks";
+import { BrainGlyph } from "./BrainGlyph";
 import a from "./app-window.module.css";
 
 /// The desktop app's window as it ships today, copied by class from
@@ -148,14 +149,18 @@ const Door = ({ lit, children }: { lit?: boolean; children: ReactNode }) => (
   <span className={cx("grid size-9 place-items-center rounded-lg", lit ? "bg-sidebar-accent text-foreground" : "text-muted-foreground")}>{children}</span>
 );
 
-/// The doors a released build draws: Brain and Board stay off until switched on.
-function Rail() {
+export type Place = "home" | "brain" | "design";
+
+/// The doors a released build draws: Brain and Board stay off until switched on,
+/// so Brain's shows on its own page alone.
+function Rail({ place = "home" }: { place?: Place }) {
   return (
     <div className="flex shrink-0 flex-col items-center gap-1 pt-1" style={{ width: RAIL }}>
-      <Door lit><HomeGlyph /></Door>
+      <Door lit={place === "home"}><HomeGlyph /></Door>
+      {place === "brain" && <Door lit><BrainGlyph name="brain" className="size-4.5" /></Door>}
       <Door><FilesGlyph /></Door>
       <Door><TimerGlyph /></Door>
-      <Door><PenNibGlyph /></Door>
+      <Door lit={place === "design"}><PenNibGlyph /></Door>
       <Door><CircleDot className="size-4.5" /></Door>
       <span className="flex-1" />
       <Door>
@@ -207,20 +212,50 @@ export function Tool({ lit, children }: { lit?: boolean; children: ReactNode }) 
   return <span className={cx("grid size-7 shrink-0 place-items-center rounded-lg", lit ? "bg-accent text-foreground" : "text-muted-foreground")}>{children}</span>;
 }
 
+const WINDOW = "app-frame relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-border text-foreground shadow-window select-none";
+
+/// The titlebar over the rail and the sidebar, with the divider standing on the sidebar's edge.
+function TitlebarStart({ sidebar }: { sidebar: number }) {
+  return (
+      <div className="flex shrink-0 items-center" style={{ width: RAIL + sidebar + 1 }}>
+        <TrafficLights className="w-[84px] shrink-0 pl-[19px]" />
+        <Tool><ArrowLeft className="size-4" /></Tool>
+        <span className="opacity-40"><Tool><ArrowRight className="size-4" /></Tool></span>
+        <Tool><SidebarGlyph /></Tool>
+        <span className="absolute h-4 w-px bg-hairline" style={{ left: RAIL + sidebar }} />
+      </div>
+  );
+}
+
+/// The window on a page of its own, whose sheet is all the page's: Design, Brain.
+export function PageWindow({ place, tabs, tools, sidebar, children }: {
+  place: Place; tabs: ReactNode; tools?: ReactNode;
+  /// How wide the page's own sidebar is.
+  sidebar: number; children: ReactNode;
+}) {
+  return (
+    <div data-app-window className={WINDOW}>
+      <div className="relative flex h-(--titlebar-h) shrink-0 items-center pr-2">
+        <TitlebarStart sidebar={sidebar} />
+        <div data-tab-strip className="-ml-0.5 flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-hidden pl-2.5">{tabs}</div>
+        {tools}
+      </div>
+      <div className="flex min-h-0 flex-1 pr-2 pb-2">
+        <Rail place={place} />
+        <div className={cx("app-sheet flex min-w-0 flex-1 overflow-hidden rounded-[8px]", a.sheet)}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
 /// The whole window: titlebar, rail, then the sheet holding the sidebar and the chat.
 export function AppWindow({ tabs, atoms, threads, panel, panelBar, panelWidth = 0, children }: {
   tabs: ReactNode; atoms: ReactNode; threads: ReactNode; panel?: ReactNode; panelBar?: ReactNode; panelWidth?: number; children: ReactNode;
 }) {
   return (
-    <div data-app-window className="app-frame relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-border text-foreground shadow-window select-none">
+    <div data-app-window className={WINDOW}>
       <div className="relative flex h-(--titlebar-h) shrink-0 items-center pr-2">
-        <div className="flex shrink-0 items-center" style={{ width: RAIL + SIDEBAR + 1 }}>
-          <TrafficLights className="w-[84px] shrink-0 pl-[19px]" />
-          <Tool><ArrowLeft className="size-4" /></Tool>
-          <span className="opacity-40"><Tool><ArrowRight className="size-4" /></Tool></span>
-          <Tool><SidebarGlyph /></Tool>
-          <span className="absolute h-4 w-px bg-hairline" style={{ left: RAIL + SIDEBAR }} />
-        </div>
+        <TitlebarStart sidebar={SIDEBAR} />
         <div data-tab-strip className="-ml-0.5 flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-hidden pl-2.5">{tabs}</div>
         <div className="flex shrink-0 items-center gap-0.5 pr-1 pl-2">
           <Tool><FileDiff className="size-4" /></Tool>

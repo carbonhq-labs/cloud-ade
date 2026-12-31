@@ -260,6 +260,7 @@ td[data-carbon] .dot { background: var(--accent); }
 /* Financial statements: four scenarios × three years */
 .stmt { width: 100%; border-collapse: collapse; font: 400 15px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 .stmt th, .stmt td { padding: 9px 8px; border-bottom: 1px solid #0c0c0d10; }
+.stmt[data-dense] tbody :is(th, td) { padding-block: 7px; }
 .stmt td { text-align: right; color: #3a3a3f; }
 .stmt td[data-first], .stmt .yearHead[data-first] { border-left: 1px solid var(--line); padding-left: 14px; }
 .stmt tbody th { text-align: left; font: 500 15px/1.2 var(--font-sans); white-space: nowrap; padding-left: 0; }
@@ -292,6 +293,7 @@ td[data-carbon] .dot { background: var(--accent); }
 .step[data-tone="ink"] { background: var(--ink); color: var(--paper); box-shadow: none; }
 .stepNo { font-size: 112px; font-weight: 500; line-height: 0.8; letter-spacing: -0.06em; color: var(--accent); }
 .stepWhen { margin: auto 0 14px; font: 500 14px/1 var(--font-sans); color: var(--muted); }
+.stepWhen .tag { margin-left: 0; }
 .step[data-tone="ink"] .stepWhen { color: #ffffff8c; }
 .stepTitle { margin: 0 0 14px; font-size: 34px; font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; }
 .stepText { margin: 0; font-size: 19px; line-height: 1.45; color: #3a3a3f; }

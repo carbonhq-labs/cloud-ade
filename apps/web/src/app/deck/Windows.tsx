@@ -11,11 +11,11 @@ const PANEL = 344;
 
 /// The app at a laptop's size. Inert: a focused control would take the arrow
 /// keys the deck turns slides with.
-function Frame({ label, width, children }: { label: string; width: number; children: ReactNode }) {
+export function Frame({ label, width, height = Math.round((width * 710) / 944), children }: { label: string; width: number; height?: number; children: ReactNode }) {
   return (
     <div role="img" aria-label={label}>
       <div inert>
-        <ScaledWindow width={width} height={Math.round((width * 710) / 944)}>{children}</ScaledWindow>
+        <ScaledWindow width={width} height={height}>{children}</ScaledWindow>
       </div>
     </div>
   );
