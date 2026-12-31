@@ -672,6 +672,7 @@ export const SLIDES: Slide[] = [
                 <p className={s.cardKicker}>Co-founder · founding designer</p>
                 <ul className={s.list}>
                   <li>Designed Carbon&apos;s visual branding and built the website</li>
+                  <li>Built an AI product to save and reproduce designs and animations</li>
                   <li>Freelance product designer, LuHu, 2023–2025</li>
                   <li>Founding designer, Hyperloop Global, 2022–2023: owned its design system, after a year as design lead</li>
                   <li>UX lead, mobile, VoGro, 2020–2021: led the mobile app from zero to MVP</li>
