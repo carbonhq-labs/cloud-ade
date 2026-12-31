@@ -277,6 +277,17 @@ function firstMonth(c: BootstrapCase, test: (m: BootstrapMonth) => boolean) {
   return i < 0 ? "After 2029" : `${MONTHS[i % 12]} ${YEARS[Math.floor(i / 12)]}`;
 }
 
+const raised = `$${ASSUMPTIONS.financing / 1e6}M`;
+/// Months the opening cash and the raise would cover a year's spending on team, tools, marketing and office.
+function monthsFunded(r: YearResult) {
+  return (ASSUMPTIONS.openingCash + ASSUMPTIONS.financing) / ((r.opex + r.cir) / 12);
+}
+/// "3 to 10" across a set of cases.
+function range(cases: readonly Case[], get: (c: readonly YearResult[]) => number, format: (n: number) => string) {
+  const values = cases.map((c) => get(c.results));
+  return `${format(Math.min(...values))} to ${format(Math.max(...values))}`;
+}
+
 const goal = RESULTS.goal;
 const goal2029 = SCENARIOS.find((sc) => sc.id === "goal")!.years[2];
 const lowestCash = SCENARIOS.flatMap((sc) => RESULTS[sc.id].map((r) => ({ name: sc.name, year: r.year, cash: r.cash })))
@@ -296,8 +307,8 @@ export const SLIDES: Slide[] = [
       <div className={s.cover}>
         <div className={s.coverText}>
           <p className={s.kicker}>Business plan · December 2026</p>
-          <h1 className={s.coverTitle}>Carbon is code, design and every agent, in one workspace.</h1>
-          <p className={s.coverMeta}>Matthieu Duchatellier, founder · carbonhq.sh</p>
+          <h1 className={s.coverTitle}>Build what&apos;s next</h1>
+          <p className={s.coverMeta}>Matthieu Duchatellier and Lucas Huang, founders · carbonhq.sh</p>
         </div>
         <Molecule size={560} />
       </div>
@@ -857,24 +868,41 @@ export const SLIDES: Slide[] = [
     ),
   },
   {
-    id: "board", chapter: "Team",
+    id: "raise", chapter: "Funding",
     render: () => (
       <>
-        <Title>Board of directors and advisors.</Title>
-        <div className={s.grid2}>
+        <Title wide>If we raise {raised}: hire from January 2027, with cash in reserve. <Tag /></Title>
+        <div className={s.split}>
           <div>
-            <p className={s.cardKicker}>Board of directors</p>
-            <div className={s.slot} data-filled><span>Seat 1</span>Matthieu Duchatellier, founder</div>
-            <div className={s.slot}><span>Seat 2</span>Lead investor <Tag kind="placeholder" /></div>
-            <div className={s.slot}><span>Seat 3</span>Independent director <Tag kind="placeholder" /></div>
+            <p className={s.cardTitle}>What the money changes</p>
+            <ul className={s.list}>
+              <li>Salaries start in January 2027. The team ends the year at {range(MAIN_CASES, (c) => c[0].headcount, count)} people, against {range(BOOTSTRAP_CASES, (c) => c[0].headcount, count)} if we bootstrap.</li>
+              <li>Marketing starts in the first year, except in the Low case: up to {money(Math.max(...MAIN_CASES.map((c) => c.results[0].marketing)))}, against {money(Math.max(...BOOTSTRAP_CASES.map((c) => c.results[0].marketing)))} if we bootstrap.</li>
+              <li>A slow start is survivable. Revenue covers costs every year in the plan, so most of the {raised} stays in the bank.</li>
+            </ul>
           </div>
-          <div>
-            <p className={s.cardKicker}>Advisors</p>
-            {["Developer-tools go-to-market", "AI infrastructure and model training", "Enterprise sales", "Design tools"].map((area) => (
-              <div key={area} className={s.slot}><span>Advisor</span>{area} <Tag kind="placeholder" /></div>
-            ))}
-          </div>
+          <table className={s.table} data-compact>
+            <thead><tr><th />{MAIN_CASES.map((c) => <th key={c.id}>{c.name}</th>)}</tr></thead>
+            <tbody>
+              {([
+                ["ARR, end of 2027", (c) => money(c[0].arr)],
+                ["Team, end of 2027", (c) => count(c[0].headcount)],
+                ["Lowest year-end cash", (c) => money(Math.min(...c.map((r) => r.cash)))],
+                ["Months funded, no revenue", (c) => count(Math.floor(monthsFunded(c[0])))],
+                ["ARR, end of 2029", (c) => money(c[2].arr)],
+                ["Net income, 2029", (c) => money(c[2].netIncome)],
+                ["Team, end of 2029", (c) => count(c[2].headcount)],
+              ] as [string, (c: readonly YearResult[]) => string][]).map(([label, get]) => (
+                <tr key={label}><th scope="row">{label}</th>{MAIN_CASES.map((c) => <td key={c.id}>{get(c.results)}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+        <div className={s.callouts}>
+          <p><strong>{money(RESULTS.mid[2].arr)}</strong> of ARR at the end of 2029 in the Medium case, against {money(BOOTSTRAP_CASES[1].results[2].arr)} if we bootstrap.</p>
+          <p><strong>{count(Math.floor(monthsFunded(RESULTS.mid[0])))} months</strong> is how long the cash would pay the 2027 team, tools and marketing in the Medium case with no revenue at all.</p>
+        </div>
+        <Source>This is the main plan: the financials that follow assume {raised} arrives in 2027. The Bootstrap chapter shows the company without it, and assumes {pct(BOOTSTRAP.growth)} of the customers. The terms of the round are not set.</Source>
       </>
     ),
   },
