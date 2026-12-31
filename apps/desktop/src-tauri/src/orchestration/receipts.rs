@@ -817,6 +817,8 @@ mod tests {
     }
 
     /// A process of its own, since the stack no system can give is set for all of one.
+    /// Not on Windows, where the test runner itself stops when it is refused a thread.
+    #[cfg(unix)]
     #[test]
     fn items_are_read_in_order_when_threads_are_refused() {
         if std::env::var_os("CARBON_TEST_NO_THREADS").is_some() {
