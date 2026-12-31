@@ -1,0 +1,102 @@
+/* Copied from the desktop app: threads.css, activity-dots.css, conversation.css
+   and thread-pull-panel.css, with only the dark values and the rules drawn. */
+
+.sheet { box-shadow: 0 0 0 1px var(--color-hairline); }
+
+.fade {
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+}
+
+.dots circle { animation: dot linear infinite; }
+@keyframes dot {
+  0%, 75%, 100% { opacity: 0; }
+  88% { opacity: 1; }
+}
+
+.shine {
+  color: transparent;
+  background: linear-gradient(110deg, #939397 38%, #e3e3e5 50%, #939397 62%) 150% 0 / 240% 100%;
+  background-clip: text;
+  animation: shimmer 2.1s linear infinite;
+}
+@keyframes shimmer { to { background-position: -50% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dots circle, .shine { animation: none; }
+  .dots circle:nth-child(n + 4) { opacity: 0; }
+}
+
+.caret {
+  width: 5px;
+  height: 5px;
+  margin: 2px 2px 0 4px;
+  border-top: 1.5px solid;
+  border-left: 1.5px solid;
+  rotate: 45deg;
+  opacity: 0.6;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding-left: 2px;
+  color: var(--color-muted-foreground);
+  white-space: nowrap;
+}
+.line svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+.move {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: color-mix(in srgb, var(--color-muted-foreground) 75%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.move::before, .move::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+.move span { display: flex; align-items: center; gap: 8px; }
+
+.pull {
+  --pr-muted: #767678;
+  --pr-soft: #9b9b9d;
+  --pr-link: #81a6ff;
+  --pr-hover: #ffffff0d;
+  --pr-line: #ffffff18;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: #121214;
+  color: #ebebec;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pull svg { width: 12px; height: 12px; flex-shrink: 0; stroke-width: 1.7; }
+.pullBar { display: flex; align-items: center; gap: 2px; padding: 8px 6px; border-top: 1px solid var(--pr-line); }
+.pullBar > span { display: flex; align-items: center; height: 28px; padding: 0 8px; border-radius: 99px; font-weight: 500; }
+.pullBar svg { width: 14px; height: 14px; }
+.pullBar .control { border: 1px solid var(--color-border); background: var(--color-card); box-shadow: 0 1px 3px #0003; color: var(--pr-soft); }
+.pullBar .control[data-on] { background: color-mix(in srgb, var(--color-card), white 6%); color: inherit; }
+.pullBody { flex: 1; min-height: 0; overflow: hidden; padding: 31px 12px 0 10px; }
+.pullBody h2 { margin: 0; font-size: 19px; font-weight: 550; line-height: 1.2; letter-spacing: -0.55px; }
+.by { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.by span + span { margin-left: 2px; padding-left: 8px; border-left: 1px solid var(--pr-line); color: var(--pr-muted); line-height: 1; }
+.grid { display: grid; grid-template-columns: 88px minmax(0, 1fr); margin: 29px 0 31px; }
+.grid > * { display: flex; align-items: center; gap: 7px; min-height: 32px; }
+.grid > span { gap: 8px; color: var(--pr-muted); }
+.pullText { font-size: 13px; }
+.section { margin-top: 36px; color: var(--pr-muted); }
+.sectionHead { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; font-weight: 500; }
+.check { display: flex; align-items: center; gap: 9px; min-height: 28px; color: var(--color-foreground); }
+.check svg:last-child { margin-left: auto; color: var(--pr-muted); }
+.filters { display: flex; align-items: center; gap: 6px; }
+.filters span { padding: 3px 4px; border-radius: 6px; }
+.filters span:first-child { margin-right: auto; padding-left: 0; }
+.filters [data-on] { background: var(--pr-hover); color: var(--color-foreground); }
+.event { display: flex; gap: 12px; padding: 16px 8px 5px; font-size: 11px; line-height: 1.4; }
+.event svg { margin-top: 2px; }
+.event b { font-weight: 400; color: var(--pr-link); }
