@@ -146,6 +146,7 @@ type SignupStep = "plans" | "setup" | null;
 let account: { overview?: Overview; selected: string; hasSession: boolean; signup: SignupStep } = {
   selected: "", hasSession: false, signup: null,
 };
+let restored = false;
 let revision = 0;
 let active = "";
 let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -253,6 +254,11 @@ export function useCloudAccount(scope: boolean | "tasks" = false) {
   return { overview, w, hasSession: snapshot.hasSession, signup: overview ? snapshot.signup : null, plan, ready };
 }
 
+/// Whether the login came off this computer rather than from signing in just now.
+export function useSavedLogin() {
+  return useSyncExternalStore(changed.subscribe, () => restored);
+}
+
 export function useCloudPlan() {
   const { overview } = useCloudAccount();
   return !overview?.sandbox && !overview?.hosted && !!overview?.workspaces.some(w => w.plan);
@@ -292,20 +298,21 @@ export function useCloudSync() {
 
 async function setSession(value: string, source: "login" | "restore" | "signup" = "login") {
   token = value;
+  restored = source === "restore";
   revision++;
   active = "";
   publish(undefined, "", value && source === "signup" ? "plans" : null);
-  if (source !== "restore" && nativeMac && endpoint) {
-    await invoke("mac_cloud_session", { endpoint, write: true, token: value || null }, LOCAL).catch(() => {
-      if (!value) throw new Error("Couldn’t remove the saved login from Keychain.");
+  if (source !== "restore" && nativeDesktop && endpoint) {
+    await invoke("cloud_session", { endpoint, write: true, token: value || null }, LOCAL).catch(() => {
+      if (!value) throw new Error("Couldn’t remove the saved login from this computer.");
     });
   }
 }
 
 export async function restoreCloudSession() {
-  if (!nativeMac || !endpoint || token) return;
+  if (!nativeDesktop || !endpoint || token) return;
   const previous = revision;
-  const saved = await invoke<string | null>("mac_cloud_session", { endpoint, write: false, token: null }, LOCAL).catch(() => null);
+  const saved = await invoke<string | null>("cloud_session", { endpoint, write: false, token: null }, LOCAL).catch(() => null);
   if (saved && previous === revision) await setSession(saved, "restore");
 }
 
@@ -386,7 +393,8 @@ export const usesOwnLogin = (machine: Machine) => usesSubscription(machine) || m
 export const usesSubscription = (machine: Machine) =>
   ["chatgpt", "claude_subscription", "grok_subscription", "antigravity", "devin"].includes(machine.modelProvider);
 
-export const nativeMac = IS_MAC && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const nativeDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const nativeMac = IS_MAC && nativeDesktop;
 export async function macConnection(owner: string | null, versions: Overview["versions"] = {}, provider?: Provider, key?: string) {
   if (nativeMac) return invoke<Provider[]>("mac_provider_connection", { owner, versions, provider: provider ?? null, key: key ?? null }, LOCAL);
 }

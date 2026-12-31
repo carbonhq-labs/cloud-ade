@@ -188,7 +188,7 @@ export const APP_COMMANDS = new Set([
   "prepare_cloud",
   "discard_cloud",
   "cloud_onboarding_complete",
-  "mac_cloud_session",
+  "cloud_session",
   "mac_provider_connection",
   "github_device_login",
   "cloud_login_settings",

@@ -1,5 +1,5 @@
 use super::{claude, logins};
-use crate::provider_connections::{load, mac_cloud_session, save};
+use crate::provider_connections::{cloud_session, load, save};
 use base64::engine::general_purpose::STANDARD;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
@@ -393,7 +393,7 @@ fn account(base: &str, owner: &str) -> String {
 }
 
 async fn session_for(base: &str) -> Result<Zeroizing<String>, String> {
-    mac_cloud_session(base.to_owned(), false, None)
+    cloud_session(base.to_owned(), false, None)
         .await?
         .map(Zeroizing::new)
         .ok_or_else(|| "Sign in to Carbon again.".into())

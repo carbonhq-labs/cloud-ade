@@ -1,17 +1,27 @@
 use crate::harness::Harness;
 use tokio::process::Command;
 
+#[cfg(feature = "desktop")]
+const SERVICE: &str = if cfg!(debug_assertions) {
+    "Carbon Dev Providers"
+} else {
+    "Carbon Providers"
+};
+
+/// Where a sign-in is kept: scoped to its Cloud service and Carbon home.
+#[cfg(feature = "desktop")]
+async fn session_name(endpoint: &str) -> Option<String> {
+    let home = crate::store::get_home_app_dir().await.ok()?;
+    Some(format!("session/{}/{endpoint}", home.display()))
+}
+
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod mac {
+    use super::SERVICE;
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password,
     };
     use zeroize::Zeroizing;
-    const SERVICE: &str = if cfg!(debug_assertions) {
-        "Carbon Dev Providers"
-    } else {
-        "Carbon Providers"
-    };
     const ERROR: &str = "Couldn’t access your Mac Keychain.";
     const MISSING: i32 = -25300;
 
@@ -133,15 +143,14 @@ mod mac {
         .map_err(|_| ERROR.to_string())?
     }
 
-    /// Keep a desktop sign-in scoped to its Cloud service and Carbon home.
+    /// Reads or replaces the saved Carbon login.
     #[tauri::command]
-    pub async fn mac_cloud_session(
+    pub async fn cloud_session(
         endpoint: String,
         write: bool,
         token: Option<String>,
     ) -> Result<Option<String>, String> {
-        let home = crate::store::get_home_app_dir().await.map_err(|_| ERROR)?;
-        let name = format!("session/{}/{endpoint}", home.display());
+        let name = super::session_name(&endpoint).await.ok_or(ERROR)?;
         let slot = subscription_slot().await?;
         tokio::task::spawn_blocking(move || {
             if write {
@@ -190,6 +199,74 @@ mod mac {
 
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 pub(crate) use mac::*;
+
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
+mod system {
+    use super::SERVICE;
+    use keyring::{Entry, Error};
+    use std::time::Duration;
+
+    const ERROR: &str = "Couldn’t access this computer’s saved logins.";
+    /// A locked Linux keyring asks in a dialog that may never be answered, and the app shows nothing until this returns.
+    const WAIT: Duration = Duration::from_secs(30);
+
+    fn read(name: &str) -> Result<Option<String>, Error> {
+        match Entry::new(SERVICE, name)?.get_password() {
+            Ok(token) => Ok(Some(token)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn replace(name: &str, token: Option<&str>) -> Result<(), Error> {
+        let entry = Entry::new(SERVICE, name)?;
+        match token {
+            Some(token) => entry.set_password(token),
+            None => match entry.delete_credential() {
+                Err(Error::NoEntry) => Ok(()),
+                // No keyring runs here, so none can hold a login. A locked one answers `NoStorageAccess`.
+                Err(Error::PlatformFailure(_)) if cfg!(target_os = "linux") => Ok(()),
+                done => done,
+            },
+        }
+    }
+
+    /// Reads or replaces the saved Carbon login.
+    #[tauri::command]
+    pub async fn cloud_session(
+        endpoint: String,
+        write: bool,
+        token: Option<String>,
+    ) -> Result<Option<String>, String> {
+        let name = super::session_name(&endpoint).await.ok_or(ERROR)?;
+        let work = tokio::task::spawn_blocking(move || {
+            if write {
+                replace(&name, token.as_deref()).map(|()| None)
+            } else {
+                read(&name)
+            }
+        });
+        match tokio::time::timeout(WAIT, work).await {
+            Ok(Ok(Ok(found))) => Ok(found),
+            _ => Err(ERROR.into()),
+        }
+    }
+
+    #[cfg(all(test, windows))]
+    #[test]
+    fn a_login_is_kept_until_it_is_removed() {
+        let name = format!("test/{}", uuid::Uuid::new_v4());
+        assert_eq!(read(&name).unwrap(), None);
+        replace(&name, Some("fixture")).unwrap();
+        assert_eq!(read(&name).unwrap().as_deref(), Some("fixture"));
+        replace(&name, None).unwrap();
+        replace(&name, None).unwrap();
+        assert_eq!(read(&name).unwrap(), None);
+    }
+}
+
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
+pub(crate) use system::*;
 
 /// Keep Models in sync with the credentials used for new sessions.
 pub(crate) async fn connected(harness: Harness) -> Vec<&'static str> {
