@@ -650,7 +650,7 @@ export const SLIDES: Slide[] = [
         <div className={s.team}>
           <div className={s.founders}>
             <div className={s.founder}>
-              <span className={s.monogram} aria-hidden>MD</span>
+              <img className={s.portrait} src="/deck/matthieu.jpg" alt="" width={80} height={80} />
               <div>
                 <p className={s.founderName}>Matthieu Duchatellier</p>
                 <p className={s.cardKicker}>Founder · product manager and design engineer</p>
@@ -666,7 +666,7 @@ export const SLIDES: Slide[] = [
               </div>
             </div>
             <div className={s.founder}>
-              <span className={s.monogram} aria-hidden>LH</span>
+              <img className={s.portrait} src="/deck/lucas.jpg" alt="" width={80} height={80} />
               <div>
                 <p className={s.founderName}>Lucas Huang</p>
                 <p className={s.cardKicker}>Co-founder · founding designer</p>
