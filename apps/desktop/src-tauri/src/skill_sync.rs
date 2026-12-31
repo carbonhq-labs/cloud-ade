@@ -17,6 +17,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
 
 const MAX_BYTES: usize = 32 << 20;
 const MAX_FILES: usize = 8192;
@@ -145,21 +146,26 @@ fn digest(bytes: &[u8]) -> String {
 static VERSIONS: LazyLock<Mutex<HashMap<PathBuf, (u64, String)>>> = LazyLock::new(Default::default);
 
 /// Hashes the names and stamps of every file a [`Folder`] would read, opening none.
-fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<()> {
+/// Answers when the newest of them was written.
+fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<SystemTime> {
+    let mut newest = SystemTime::UNIX_EPOCH;
     let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
-        let meta = entry.path().symlink_metadata()?;
+        // Read off the listing on Windows, where asking the path opens every file.
+        let meta = entry.metadata()?;
         let name = entry.file_name();
         (&name, meta.is_dir(), is_link(&meta)).hash(into);
         if !name.to_str().is_some_and(allowed) || is_link(&meta) {
             continue;
         }
         if meta.is_dir() {
-            stamps(&entry.path(), into)?;
+            newest = newest.max(stamps(&entry.path(), into)?);
             continue;
         }
-        (meta.len(), meta.modified()?, executable(&meta)).hash(into);
+        let modified = meta.modified()?;
+        newest = newest.max(modified);
+        (meta.len(), modified, executable(&meta)).hash(into);
         // Moves on an edit that puts the old modified time back.
         #[cfg(unix)]
         {
@@ -167,7 +173,7 @@ fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<()> {
             (meta.ino(), meta.ctime(), meta.ctime_nsec()).hash(into);
         }
     }
-    Ok(())
+    Ok(newest)
 }
 
 /// [`snapshot`]'s version alone, from memory while no file of the skill has moved.
@@ -175,16 +181,18 @@ fn version(path: &Path) -> Result<Option<String>> {
     // Taken before the read, so a file changed between the two costs another read.
     let mut hasher = DefaultHasher::new();
     let stamp = match path.symlink_metadata() {
-        Ok(meta) if meta.is_dir() && !is_link(&meta) => stamps(path, &mut hasher).ok().map(|()| hasher.finish()),
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => stamps(path, &mut hasher).ok().map(|newest| (hasher.finish(), newest)),
         _ => None,
     };
-    if let (Some(stamp), Some((known, version))) = (stamp, VERSIONS.lock().unwrap().get(path)) {
+    if let (Some((stamp, _)), Some((known, version))) = (stamp, VERSIONS.lock().unwrap().get(path)) {
         if *known == stamp {
             return Ok(Some(version.clone()));
         }
     }
     let version = snapshot(path)?.map(|s| s.version);
-    if let (Some(stamp), Some(version)) = (stamp, &version) {
+    // Two edits in one tick of the clock share a stamp, so a skill just written is read again.
+    let settled = |newest: SystemTime| newest.elapsed().is_ok_and(|age| age > Duration::from_secs(2));
+    if let (Some((stamp, _)), Some(version)) = (stamp.filter(|(_, newest)| settled(*newest)), &version) {
         VERSIONS.lock().unwrap().insert(path.to_owned(), (stamp, version.clone()));
     }
     Ok(version)
