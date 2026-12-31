@@ -648,27 +648,47 @@ export const SLIDES: Slide[] = [
       <>
         <Title>Founders and management.</Title>
         <div className={s.team}>
-          <div className={s.founder}>
-            <span className={s.monogram} aria-hidden>MD</span>
-            <div>
-              <p className={s.founderName}>Matthieu Duchatellier</p>
-              <p className={s.cardKicker}>Founder · product manager and design engineer</p>
-              <ul className={s.list}>
-                <li>Built Carbon end to end: Rust, TypeScript, Tauri, and the Carbon Sans typeface</li>
-                <li>Co-founder and product designer, Wondertale, Oct 2024 – Dec 2026: helped clients bring in $3M of revenue and funding</li>
-                <li>Product marketing manager, Xllence, 2024–2025: grew traffic 210% across subsidiaries</li>
-                <li>Marketing manager, Avico, 2023–2024</li>
-                <li>Also built Forge, an agentic issue tracker, and Atrium, an agentic CRM</li>
-                <li>MSc Product Management and UX Design, SKEMA × Politecnico di Milano</li>
-              </ul>
-              <p className={s.note}>matthieu.pm · x.com/matthieu_pm · github.com/matthieu-pm</p>
+          <div className={s.founders}>
+            <div className={s.founder}>
+              <span className={s.monogram} aria-hidden>MD</span>
+              <div>
+                <p className={s.founderName}>Matthieu Duchatellier</p>
+                <p className={s.cardKicker}>Founder · product manager and design engineer</p>
+                <ul className={s.list}>
+                  <li>Built Carbon end to end: Rust, TypeScript, Tauri, and the Carbon Sans typeface</li>
+                  <li>Co-founder and product designer, Wondertale, Oct 2024 – Dec 2026: helped clients bring in $3M of revenue and funding</li>
+                  <li>Product marketing manager, Xllence, 2024–2025: grew traffic 210% across subsidiaries</li>
+                  <li>Marketing manager, Avico, 2023–2024</li>
+                  <li>Also built Forge, an agentic issue tracker, and Atrium, an agentic CRM</li>
+                  <li>MSc Product Management and UX Design, SKEMA × Politecnico di Milano</li>
+                </ul>
+                <p className={s.note}>matthieu.pm · x.com/matthieu_pm · github.com/matthieu-pm</p>
+              </div>
+            </div>
+            <div className={s.founder}>
+              <span className={s.monogram} aria-hidden>LH</span>
+              <div>
+                <p className={s.founderName}>Lucas Huang</p>
+                <p className={s.cardKicker}>Co-founder · founding designer</p>
+                <ul className={s.list}>
+                  <li>Designed Carbon&apos;s landing page for designers</li>
+                  <li>Freelance product designer, LuHu, 2023–2025</li>
+                  <li>Founding designer, Hyperloop Global, 2022–2023: owned its design system, after a year as design lead</li>
+                  <li>UX lead, mobile, VoGro, 2020–2021: led the mobile app from zero to MVP</li>
+                  <li>MSc Product Management and UX Design, SKEMA × Politecnico di Milano</li>
+                  <li>BA Global Business and Digital Arts, University of Waterloo</li>
+                </ul>
+                <p className={s.note}>linkedin.com/in/lucasjlhuang</p>
+              </div>
             </div>
           </div>
           <div className={s.hires}>
-            <p className={s.cardKicker}>First hires <Tag kind="placeholder" /></p>
-            {["Founding engineer, desktop and Rust", "Founding engineer, cloud and Boat infrastructure", "Design engineer, canvas", "Developer community lead"].map((role) => (
-              <div key={role} className={s.slot}><span>Open</span>{role}</div>
-            ))}
+            <p className={s.cardKicker}>Open roles <Tag kind="placeholder" /></p>
+            <div className={s.roles}>
+              {["CTO", "Sales", "Marketing", "Founding engineer, desktop and Rust", "Founding engineer, cloud and Boat", "Design engineer, canvas", "Developer community lead"].map((role) => (
+                <div key={role} className={s.slot}>{role}</div>
+              ))}
+            </div>
           </div>
         </div>
       </>
@@ -814,28 +834,40 @@ export const SLIDES: Slide[] = [
     id: "cap-table", chapter: "Financials",
     render: () => (
       <>
-        <Title>Cap table. <Tag /></Title>
-        <div className={s.split}>
-          <table className={s.table}>
-            <thead><tr><th>Holder</th><th>Shares</th><th>Ownership</th></tr></thead>
-            <tbody>
-              {CAP_TABLE.rows.map((row) => (
-                <tr key={row.holder}>
-                  <th scope="row">{row.holder}</th>
-                  <td>{count(row.shares)}</td>
-                  <td>{pct(row.shares / CAP_TABLE.total, 1)}</td>
-                </tr>
-              ))}
-              <tr data-strong><th scope="row">Total</th><td>{count(CAP_TABLE.total)}</td><td>100%</td></tr>
-            </tbody>
-          </table>
-          <div className={s.card}>
-            <p className={s.cardKicker}>How it is built</p>
-            <ul className={s.list}>
-              <li>The founder holds all common shares today; a 10% option pool is set aside for the first hires</li>
-              <li>Share counts are illustrative; the founder&apos;s stake after a seed or Series A depends on that round&apos;s terms</li>
-            </ul>
+        <Title wide>Cap table: the founding team owns a holding; employees and investors own shares in Carbon itself. <Tag /></Title>
+        <div className={s.grid2}>
+          <div>
+            <p className={s.cardTitle}>The holding</p>
+            <table className={s.table}>
+              <thead><tr><th>Holder</th><th>Of the holding</th><th>Of Carbon, through it</th></tr></thead>
+              <tbody>
+                {CAP_TABLE.holding.map((row) => (
+                  <tr key={row.holder}>
+                    <th scope="row">{row.holder}</th>
+                    <td>{pct(row.share)}</td>
+                    <td>{pct(row.share * CAP_TABLE.company.holding, 1)}</td>
+                  </tr>
+                ))}
+                <tr data-strong><th scope="row">Total</th><td>100%</td><td>{pct(CAP_TABLE.company.holding, 1)}</td></tr>
+              </tbody>
+            </table>
           </div>
+          <div>
+            <p className={s.cardTitle}>Carbon, the operating company</p>
+            <table className={s.table}>
+              <thead><tr><th>Holder</th><th>Of Carbon</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">The holding</th><td>{pct(CAP_TABLE.company.holding)}</td></tr>
+                <tr><th scope="row">Employees, option pool</th><td>{pct(CAP_TABLE.company.employees)}</td></tr>
+                <tr><th scope="row">Investors, from the first round</th><td>—</td></tr>
+                <tr data-strong><th scope="row">Total</th><td>100%</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className={s.callouts}>
+          <p>Investors and employees hold shares in Carbon, never in the holding.</p>
+          <p>New shares for investors dilute the holding and the option pool, on that round&apos;s terms. The split inside the holding stays the same.</p>
         </div>
       </>
     ),
