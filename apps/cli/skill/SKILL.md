@@ -1,6 +1,6 @@
 ---
 name: carbon
-description: Create, list and message Carbon sessions, drive this session's browser and iOS simulator, and comment on or move a Linear issue, from the command line. Use when the user asks to work on several things at once — a batch of issues, tickets, or tasks — and each deserves its own agent, its own branch, and its own place in the sidebar; for checking on sessions you started and messaging between them; whenever a page needs looking at or acting on — a dev server, a deployed site, docs — through `carbon browser`, never a headless browser or a browser MCP; whenever an iOS, Expo or React Native app needs building, running or checking on a simulator, through `carbon simulator`; and when a Linear issue needs a comment or a status change, including when Linear's MCP server is not signed in.
+description: Create, list and message Carbon sessions, create and list Atoms, drive this session's browser and iOS simulator, and comment on or move a Linear issue, from the command line. Use when the user asks to work on several things at once — a batch of issues, tickets, or tasks — and each deserves its own agent, its own branch, and its own place in the sidebar; for checking on sessions you started and messaging between them; whenever a page needs looking at or acting on — a dev server, a deployed site, docs — through `carbon browser`, never a headless browser or a browser MCP; whenever an iOS, Expo or React Native app needs building, running or checking on a simulator, through `carbon simulator`; when a Linear issue needs a comment or a status change, including when Linear's MCP server is not signed in; and when the user asks to create, list or rename an Atom.
 ---
 
 # Carbon sessions
@@ -761,6 +761,34 @@ work. A stance broader than your own session's is refused, on `new`, `edit`,
 
 Create automations when the user asks for something recurring. Edit, run, pause
 or remove only the ones the user named or you created. The list is theirs.
+
+## Creating and managing Atoms
+
+```bash
+carbon atom new "Scout" --role "Watches our pull requests"          # greets the user
+carbon atom new "Scout" --role "…" --prompt "List what is open now" # starts on this instead
+carbon atom ls                             # id, session id, agent, name, role; --json for more
+carbon atom rename "Scout" "Ranger"
+```
+
+An Atom is an always-on assistant on the Atoms page, with its own chat, folder
+and memory. **Create one only when the user asks for an Atom**, and never as a way
+to run a piece of work: that is `carbon session new`. It stays until the user
+deletes it.
+
+`new` prints the Atom's id, and its session id on stderr. Message it with
+`carbon session send <session-id> "…"`. `--role` is one line, saved as its role.
+With no `--role` it asks the user for one. Write `--prompt` for someone who has
+not read your conversation.
+
+`--harness` defaults to yours and `--model` to that agent's own default. `--look`
+takes a shape and a color, like `halo-teal`. The name must be free. The Atom opens
+in `auto`, or in your own mode where that is narrower, so one made from a `manual`
+session asks before it acts.
+
+`--machine <name>` creates it on a connected server. A Cloud Atom is made in the
+app. `carbon atom rm` works from the user's terminal alone, since it deletes the
+chat, folder and memory: tell them the name and let them run it.
 
 ## An Atom's routines
 

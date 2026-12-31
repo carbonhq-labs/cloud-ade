@@ -115,6 +115,17 @@ A routine is a scheduled prompt sent into the Atom's own session, unlike an auto
 - **A routine is on the clock or on Board, never both.** Naming the other kind moves it: `--board` drops the check, `--schedule` drops the trigger. `--board` is refused while Board is off, where the routine would save and never run.
 - **This machine only** (`this_machine_only`): an Atom runs it where it lives, so `--machine` is refused.
 
+## From the command line
+
+**`carbon atom` creates, lists, renames and deletes Atoms** (#432, [atoms/commands.rs](../src-tauri/src/atoms/commands.rs)), through the same functions as the page. Unlike the page, `new` can write a role into `AGENTS.md` and replace the greeting with a first message.
+
+- **Who may act.** Any session or a terminal creates, lists and renames. **Only a terminal deletes**, since the chat, rules and memory go for good. So the caller is always resolved, bypass included (`ceiling_for`), and a forwarded request carries it: without that, `--machine` from an agent reads as a terminal.
+- **An Atom never opens freer than the session that made it** (`opening_mode`). Its usual mode is `auto`, stepped down to the caller's. It is saved on the Atom, because a server stopped before the first chat exists opens that chat at the next start. Reset clears it, being the user's own act.
+- **A name is refused when taken**, where the app numbers a second one. The name is how every command finds an Atom, and a retry after a lost reply must not leave two.
+- **The first message carries its sender** like any relayed one, so the Atom's chat hides it. From a terminal it has none, and draws as the user's.
+- The agent defaults to the caller's, the model never does: an Atom outlives the work that model was picked for.
+- `--machine` reaches a connected server. Cloud stays in the app, which owns the machine a Cloud Atom gets.
+
 ## Handoff
 
 Atoms hand work to each other with `carbon session send <session id>`, reading ids from `roster.md`. The receiving Atom sees the sender's name and id and answers the same way. `ATOM.md` limits a request to one hop, since nothing in the server breaks a loop.

@@ -1,0 +1,64 @@
+---
+title: Atoms
+description: Create an Atom with carbon atom, then list, rename or delete it.
+sidebar:
+  order: 4.6
+---
+
+An [Atom](/using-carbon/atoms) is an assistant with its own chat, folder and memory. `carbon atom` creates and manages the same Atoms you see on the Atoms page. You can run it yourself or ask an agent to.
+
+It needs a CLI and a Carbon server that both have `carbon atom`. An older one says which half to update.
+
+## Create an Atom
+
+```bash
+carbon atom new "Scout" --role "Watches our pull requests"
+```
+
+The Atom appears on the Atoms page and greets you. Give it a first message to start on instead:
+
+```bash
+carbon atom new "Scout" --role "Watches our pull requests" --prompt "List the ones waiting on me"
+```
+
+The command prints the Atom's id. Its session id follows on stderr, for `carbon session send`.
+
+| Flag | What it sets |
+| --- | --- |
+| `--role` | What it is for, in one line. Without one, the Atom asks you |
+| `--prompt` | Its first message, in place of the greeting |
+| `--look` | A shape and a color, like `halo-teal`. `carbon atom new --help` lists them |
+| `--harness` | The agent that runs it. Defaults to the calling session's, or Claude Code from a terminal |
+| `--model` | A model that agent knows. Defaults to the agent's own default |
+| `--json` | Prints the new Atom as JSON |
+
+Each name can be used once.
+
+## List and rename
+
+```bash
+carbon atom ls
+carbon atom rename Scout Ranger
+```
+
+`ls` shows each Atom's id, session id, agent, name and role. `--json` adds its model, permission mode and folder. Name an Atom by its id, an id prefix or its exact name.
+
+## Delete
+
+```bash
+carbon atom rm Ranger
+```
+
+This deletes the Atom's chat, folder and memory for good, so it asks first. `--yes` skips the question. Sessions the Atom started stay.
+
+## What an agent can do
+
+Any session can create, list and rename Atoms. An Atom it creates opens in `auto`, or in the session's own [permission mode](/cli/orchestration#permission-modes) where that is narrower. No session can delete one.
+
+## On another machine
+
+```bash
+carbon --machine studio atom new "Scout" --role "Watches the nightly builds"
+```
+
+The Atom lives on that [connected server](/cli/servers#work-on-another-machine). To create one on Carbon Cloud, use **New Atom** in the app.

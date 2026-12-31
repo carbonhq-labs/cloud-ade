@@ -11,6 +11,7 @@
 use clap::{Args, CommandFactory, Parser, Subcommand};
 
 mod artifact;
+mod atom;
 mod automation;
 mod board;
 mod canvas;
@@ -104,6 +105,9 @@ enum Command {
     /// Schedule prompts that run on their own, and list, run, pause or remove them.
     #[command(subcommand, arg_required_else_help = true)]
     Automation(automation::AutomationCommand),
+    /// Create, list, rename and delete Atoms: always-on assistants with their own chat and memory.
+    #[command(subcommand, arg_required_else_help = true)]
+    Atom(atom::AtomCommand),
     /// Add and manage an Atom's routines: prompts sent into its own chat on a
     /// schedule or on Board messages.
     #[command(arg_required_else_help = true)]
@@ -568,6 +572,7 @@ fn run() -> Result<(), String> {
                 | Command::Issue(_)
                 | Command::Draft(_)
                 | Command::Automation(_)
+                | Command::Atom(_)
                 | Command::Canvas(_)
                 | Command::Pages(_)
                 | Command::Secret(_)
@@ -578,7 +583,7 @@ fn run() -> Result<(), String> {
                 | Command::Ls(_)
                 | Command::Send(_)
         ) {
-            return Err("--machine takes harness, model, session, task, draft, automation, issue, pages, secret, browser, simulator and share commands".into());
+            return Err("--machine takes harness, model, session, task, draft, automation, atom, issue, pages, secret, browser, simulator and share commands".into());
         }
         let _ = MACHINE.set(machine);
     }
@@ -607,6 +612,7 @@ fn run() -> Result<(), String> {
         }
         Command::Draft(command) => draft::run(command),
         Command::Automation(command) => automation::run(command),
+        Command::Atom(command) => atom::run(command),
         Command::Routine(args) => routine::run(args),
         Command::Board(command) => board::run(command),
         Command::Canvas(args) => canvas::run(args),
