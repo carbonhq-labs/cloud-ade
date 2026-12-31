@@ -741,16 +741,15 @@ export const SLIDES: Slide[] = [
     id: "roadmap", chapter: "Product",
     render: () => (
       <>
-        <Title>Roadmap: launch, then the cloud, then teams, then the stack beneath.</Title>
+        <Title>Roadmap: the cloud and teams now, then the stack beneath.</Title>
         <ol className={s.roadmap}>
-          <li data-done><span>Shipped · 2026</span><p className={s.cardTitle}>The workspace</p><p>Every agent in one app, a worktree per session, changes and PRs, issues, crew, browser, sessions that outlive the app, Linux servers, remote access, the CLI.</p></li>
-          <li data-now><span>18 Dec 2026</span><p className={s.cardTitle}>Redesign and Product Hunt launch</p><p>A redesigned app for launch day. In progress: the running app on the canvas, components, a canvas MCP server.</p></li>
+          <li data-done><span>Shipped · 2026</span><p className={s.cardTitle}>The workspace</p><p>Every agent in one app, a worktree per session, changes and PRs, issues, crew, browser, sessions that outlive the app, Linux servers, remote access, the CLI. Then a redesign and the Product Hunt launch.</p></li>
+          <li data-now><span>Now</span><p className={s.cardTitle}>Cloud and team workspace polish</p><p>Simpler sign-in and machine sizes for every agent on Carbon Cloud. Projects, Pages, canvases and Atoms shared with a team, with members and roles.</p></li>
           <li><span>H1 2027</span><p className={s.cardTitle}>Cloud plans and every desktop</p><p>Plus, Pro and Max on a VM provider. Windows and Linux leave beta. Atoms, Board and the iPhone app go stable.</p></li>
           <li><span>Mid 2027</span><p className={s.cardTitle}>Enterprise</p><p>Custom compute minutes, admin and one bill. Shared Atoms, Carbon Mods, design alternatives.</p></li>
           <li><span>2028</span><p className={s.cardTitle}>Own infrastructure and AI gateway</p><p>Carbon&apos;s own machines take over from the VM provider where they cost less. The gateway routes each request to the cheapest model that fits.</p></li>
           <li><span>2029</span><p className={s.cardTitle}>Carbon coding models</p><p>Models trained by Carbon, served inside Carbon, as Cursor did with Composer.</p></li>
         </ol>
-        <Source>Near-term items from carbonhq.sh/roadmap.</Source>
       </>
     ),
   },
