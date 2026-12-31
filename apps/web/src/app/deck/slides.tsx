@@ -108,6 +108,47 @@ function ArrChart() {
   );
 }
 
+/// One measure over the three years, a line per scenario, named at its 2029 end.
+/// Log scale, like the ARR chart, so the low case stays readable.
+function ScenarioLines({ title, get, min, max, ticks }: {
+  title: string; get: (r: YearResult) => number; min: number; max: number; ticks: number[];
+}) {
+  const W = 690, H = 232, left = 58, right = 150, top = 12, bottom = 30;
+  const lo = Math.log10(min), hi = Math.log10(max);
+  const x = (i: number) => left + 24 + ((W - left - right - 36) * i) / (YEARS.length - 1);
+  // Rounded: the last digits of a log differ between the server and the browser, which breaks hydration.
+  const y = (v: number) => Math.round((top + (H - top - bottom) * (1 - (Math.log10(v) - lo) / (hi - lo))) * 10) / 10;
+  const lines = SCENARIOS.map((sc) => ({ id: sc.id, name: sc.name, values: RESULTS[sc.id].map(get) }));
+  // Two cases can end within a few pixels of each other, so each label keeps a line's height from the one below.
+  const labels = lines.map((line) => ({ id: line.id, y: y(line.values[2]) })).sort((a, b) => b.y - a.y);
+  labels.forEach((label, i) => { if (i) label.y = Math.min(label.y, labels[i - 1].y - 19); });
+  return (
+    <div>
+      <p className={s.cardTitle}>{title}</p>
+      <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label={`${title} by scenario, 2027 to 2029, log scale`}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} className={s.grid} />
+            <text x={left - 10} y={y(t) + 5} textAnchor="end" className={s.axis}>{t < 1e6 ? `$${t / 1e3}k` : `$${t / 1e6}M`}</text>
+          </g>
+        ))}
+        {YEARS.map((year, i) => <text key={year} x={x(i)} y={H - 6} textAnchor="middle" className={s.axis}>{year}</text>)}
+        {lines.map((line) => (
+          <g key={line.id} className={s.line} data-scenario={line.id}>
+            <polyline points={line.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} />
+            {line.values.map((v, i) => (
+              <circle key={YEARS[i]} cx={x(i)} cy={y(v)} r={4.5}><title>{`${line.name}, ${YEARS[i]}: ${money(v)}`}</title></circle>
+            ))}
+            <text x={x(2) + 16} y={labels.find((label) => label.id === line.id)!.y + 5} className={s.lineLabel}>
+              {line.name} <tspan>{money(line.values[2])}</tspan>
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 function Legend() {
   return (
     <div className={s.legend}>
@@ -714,6 +755,21 @@ export const SLIDES: Slide[] = [
             ))}
           </div>
         </div>
+      </>
+    ),
+  },
+  {
+    id: "scenario-charts", chapter: "Financials",
+    render: () => (
+      <>
+        <Title wide>Four scenarios, side by side: the goal reaches {money(goal[2].revenue)} of revenue in 2029.</Title>
+        <div className={s.lineGrid}>
+          <ScenarioLines title="Revenue" get={(r) => r.revenue} min={3e5} max={1.2e8} ticks={[1e6, 1e7, 1e8]} />
+          <ScenarioLines title="Total costs, before research credit" get={(r) => r.cogs + r.fees + r.opex + r.cir} min={3e5} max={1.2e8} ticks={[1e6, 1e7, 1e8]} />
+          <ScenarioLines title="Net income" get={(r) => r.netIncome} min={6e3} max={5e7} ticks={[1e4, 1e5, 1e6, 1e7]} />
+          <ScenarioLines title="Cash, year-end" get={(r) => r.cash} min={1e6} max={1.2e8} ticks={[1e6, 1e7, 1e8]} />
+        </div>
+        <Source>Log scale: each gridline is ten times the one below. The next slides give every figure.</Source>
       </>
     ),
   },
