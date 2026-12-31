@@ -158,6 +158,15 @@
 .bar[data-scenario="mid"], .legend i[data-scenario="mid"] { fill: #8d8d93; background: #8d8d93; }
 .bar[data-scenario="high"], .legend i[data-scenario="high"] { fill: var(--ink); background: var(--ink); }
 .bar[data-scenario="goal"], .legend i[data-scenario="goal"] { fill: var(--accent); background: var(--accent); }
+.lineGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 44px; }
+.line polyline { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.line circle { fill: currentColor; stroke: var(--paper); stroke-width: 2; }
+.line[data-scenario="low"] { color: #b4b4b8; }
+.line[data-scenario="mid"] { color: #8d8d93; }
+.line[data-scenario="high"] { color: var(--ink); }
+.line[data-scenario="goal"] { color: var(--accent); }
+.lineLabel { font: 400 15px var(--font-sans); fill: var(--muted); }
+.lineLabel tspan { font-weight: 600; fill: var(--ink); }
 .legend { display: flex; gap: 22px; margin-top: 14px; padding-left: 64px; font-size: 15px; color: var(--muted); }
 .legend span { display: flex; align-items: center; gap: 8px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; }
