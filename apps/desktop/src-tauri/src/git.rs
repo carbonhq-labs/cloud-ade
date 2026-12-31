@@ -2,7 +2,10 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Arc, LazyLock},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, LazyLock,
+    },
     time::SystemTime,
 };
 
@@ -2077,6 +2080,12 @@ pub fn worktree_branch(name: &str) -> String {
 /// never releases the lock, which is the whole reason removal has to unlock
 /// first; a tree made here has no such lock to leave behind.
 pub async fn create_worktree(project_path: &str, name: &str, base: &str) -> Result<String> {
+    static RUNNING: AtomicUsize = AtomicUsize::new(0);
+    create_worktree_among(&RUNNING, project_path, name, base).await
+}
+
+/// [`create_worktree`], counted in `running` while git checks the tree out.
+async fn create_worktree_among(running: &AtomicUsize, project_path: &str, name: &str, base: &str) -> Result<String> {
     let path = worktrees_dir(Path::new(project_path)).join(name);
 
     // Checked before the tree, not after: `worktree add` on an unresolvable
@@ -2093,6 +2102,8 @@ pub async fn create_worktree(project_path: &str, name: &str, base: &str) -> Resu
     // `--no-track` so the branch takes no upstream from the base. Without it a
     // base that is a remote-tracking ref makes every later `git push` on this
     // session's branch aim at the *base's* branch.
+    let checkout = CheckoutCount::begin(running);
+    let parallel = if checkout.alone { parallel } else { Vec::new() };
     let mut args: Vec<&str> = parallel.iter().flat_map(|setting| ["-c", setting]).collect();
     args.extend([
         "worktree",
@@ -2107,6 +2118,26 @@ pub async fn create_worktree(project_path: &str, name: &str, base: &str) -> Resu
     run(project_path, &args).await?;
 
     Ok(path)
+}
+
+/// One checkout among those this process runs, counted until dropped, so a failed
+/// or cancelled one is given back too. Only one that starts alone is written by
+/// several processes: six at once with eight each took twice as long as with one.
+struct CheckoutCount<'a> {
+    running: &'a AtomicUsize,
+    alone: bool,
+}
+
+impl<'a> CheckoutCount<'a> {
+    fn begin(running: &'a AtomicUsize) -> Self {
+        Self { running, alone: running.fetch_add(1, Ordering::Relaxed) == 0 }
+    }
+}
+
+impl Drop for CheckoutCount<'_> {
+    fn drop(&mut self) {
+        self.running.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// Settings that have git write a checkout from several processes, less any the
@@ -2669,6 +2700,44 @@ mod tests {
         assert!(parallel_settings(2, "").is_empty());
         assert!(parallel_settings(10, "checkout.workers 1\n").is_empty());
         assert_eq!(parallel_settings(10, "checkout.thresholdforparallelism 5\n"), both[..1]);
+    }
+
+    /// A count never given back would keep every later checkout to one process.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_a_checkout_that_starts_alone_is_parallel() {
+        let running = AtomicUsize::new(0);
+        let count = || running.load(Ordering::Relaxed);
+        let first = CheckoutCount::begin(&running);
+        let second = CheckoutCount::begin(&running);
+        assert!(first.alone && !second.alone);
+        drop(first);
+        assert!(!CheckoutCount::begin(&running).alone, "one is still running");
+        drop(second);
+        assert!(CheckoutCount::begin(&running).alone);
+
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        create_worktree_among(&running, at, "taken", "HEAD").await.unwrap();
+        assert_eq!(count(), 0);
+        create_worktree_among(&running, at, "taken", "HEAD").await.expect_err("the name is taken");
+        assert_eq!(count(), 0, "kept by a failed one");
+
+        let hook = dir.join(".git/hooks/post-checkout");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\nsleep 1\n").unwrap();
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        {
+            let mut slow = std::pin::pin!(create_worktree_among(&running, at, "cancelled", "HEAD"));
+            while count() == 0 {
+                let step = tokio::time::timeout(std::time::Duration::from_millis(20), &mut slow).await;
+                assert!(step.is_err(), "it ended before it could be cancelled");
+            }
+        }
+        assert_eq!(count(), 0, "kept by a cancelled one");
+        // Git itself runs on, and still writes here.
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Several processes write the same tree one does: names, bytes, modes, links.
