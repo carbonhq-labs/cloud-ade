@@ -241,12 +241,108 @@ function aiPlanPerHead() {
 /// Monthly Neon and Cloudflare cost of one user, past the fixed base.
 export const INFRA_PER_USER = A.neon.perUser + A.cloudflare.perUser;
 
+type Carry = Record<"ssArr" | "entArr" | "subs" | "headcount" | "cash" | "receivables" | "cirDue" | "payables" | "deferred" | "vatOwed" | "paidIn" | "retained" | "nol" | "totalAssets" | "rndCost" | "marketing", number>;
+
+const opening = (cash: number, headcount: number): Carry => ({ ssArr: 0, entArr: 0, subs: 0, headcount, cash, receivables: 0, cirDue: 0,
+  payables: 0, deferred: 0, vatOwed: 0, paidIn: cash, retained: 0, nol: 0, totalAssets: cash, rndCost: 0, marketing: 0 });
+
+/// What a year sold and spent, before tax and working capital.
+type YearActivity = Record<"ssRevenue" | "entRevenue" | "machines" | "credits" | "neon" | "cloudflare" | "engineers" | "others" | "headcount"
+  | "aiPlans" | "workspace" | "otherSoftware" | "ramp" | "marketing" | "office", number> & {
+  financing: number;
+  /// Cash topped up to at year-end by a new round; none for a company that never raises.
+  minCash?: number;
+  /// Supplier costs of the last month, where the year is modeled month by month.
+  lastMonthCosts?: number;
+};
+
+/// Delaware franchise tax, assessed on the assets of the year before.
+const delawareTax = (assets: number) =>
+  Math.min(A.tax.delawareMax, Math.max(A.tax.delawareMin, (assets / 1e6) * A.tax.delawarePerMillion));
+
+/// Taxes, balance sheet and cash for one year of either branch.
+function settle(i: number, y: YearInput, prev: Carry, foreignResearch: readonly number[], c: YearActivity) {
+  const { ssRevenue, entRevenue, machines, credits, neon, cloudflare, engineers, others, headcount,
+    aiPlans, workspace, otherSoftware, ramp, marketing, office, financing } = c;
+  const revenue = ssRevenue + entRevenue;
+  const cogs = machines + credits + neon + cloudflare;
+  const fees = revenue * A.paymentFees;
+  const grossProfit = revenue - cogs - fees;
+  const arr = y.ssArr + y.entArr;
+  const avgHeadcount = engineers + others;
+  const rndCost = engineers * A.costPerHead + aiPlans + otherSoftware;
+  const T = A.tax;
+  const salaries = (avgHeadcount * A.costPerHead) / (1 + T.employerCharges);
+  const employerCharges = salaries * T.employerCharges;
+  const rndSalaries = (engineers * A.costPerHead) / (1 + T.employerCharges);
+  const jei = Math.min(rndSalaries * T.jeiRate, T.jeiCapEur * T.eurUsd);
+  const payroll = salaries + employerCharges - jei;
+  const cir = T.cirRate * (1 + T.cirOverhead) * (rndSalaries * (1 + T.employerCharges) - jei);
+  const delaware = delawareTax(prev.totalAssets);
+  const othersPayroll = others * A.costPerHead;
+  const rndGross = rndCost - jei;
+  const rnd = rndGross - cir;
+  const sm = othersPayroll * A.nonEngineerSplit.sm + marketing;
+  const ga = othersPayroll * A.nonEngineerSplit.ga + office + ramp + workspace + delaware;
+  const opex = rnd + sm + ga;
+  const ebitda = grossProfit - opex;
+
+  // The subsidiary bills its costs plus the markup; only the markup is French profit.
+  const subCosts = payroll + aiPlans + workspace + otherSoftware + ramp + office;
+  const frenchTax = subCosts * T.markup * T.franceRate;
+  const fee = subCosts * (1 + T.markup);
+  const researchShare = rndGross / subCosts;
+  const research = [...foreignResearch, fee * researchShare];
+  const amortization = research.reduce(
+    (sum, amount, v) => sum + amount / (v === i ? 2 * T.foreignResearchYears : T.foreignResearchYears), 0);
+  const usIncome = revenue - cogs - fees - marketing - delaware - fee * (1 - researchShare) - amortization;
+  const nolUsed = Math.min(prev.nol, T.nolLimit * Math.max(0, usIncome));
+  const usBase = Math.max(0, usIncome) - nolUsed;
+  const stateTax = usBase * T.usRevenueShare * T.stateRate;
+  const federalTax = (usBase - stateTax) * T.federalRate;
+  const nol = prev.nol - nolUsed + Math.max(0, -usIncome);
+  const tax = frenchTax + federalTax + stateTax;
+  const netIncome = ebitda - tax;
+
+  const vatCollected = ssRevenue * T.vatSelfServe + revenue * T.salesTaxAll;
+  const vatOwed = (y.ssArr * T.vatSelfServe + arr * T.salesTaxAll) / 4;
+  const cirDue = cir;
+  const receivables = (y.entArr / 12) * A.receivableMonths;
+  const payables = (c.lastMonthCosts ?? (cogs + fees + opex + cir - payroll) / 12) * A.payableMonths;
+  const deferred = y.ssArr * A.deferredSelfServe + y.entArr * A.deferredEnterprise;
+  const dWorkingCapital = (deferred - prev.deferred) + (payables - prev.payables) + (vatOwed - prev.vatOwed)
+    - (receivables - prev.receivables) - (cirDue - prev.cirDue);
+  const cfo = netIncome + dWorkingCapital;
+
+  const before = prev.cash + cfo + financing;
+  const minCash = c.minCash ?? -Infinity;
+  const nextRound = before < minCash ? Math.ceil((minCash - before) / 500_000) * 500_000 : 0;
+  const cff = financing + nextRound;
+  const cash = prev.cash + cfo + cff;
+
+  const paidIn = prev.paidIn + cff;
+  const retained = prev.retained + netIncome;
+  const totalAssets = cash + receivables + cirDue;
+  const totalLiabilities = payables + deferred + vatOwed;
+
+  const carry: Carry = { ssArr: y.ssArr, entArr: y.entArr, subs: y.subs, headcount, cash, receivables, cirDue, payables, deferred, vatOwed,
+    paidIn, retained, nol, totalAssets, rndCost, marketing };
+  const result: YearResult = {
+    year: YEARS[i], arr, revenue, ssRevenue, entRevenue, cogs, machines, credits, neon, cloudflare, fees,
+    grossProfit, grossMargin: grossProfit / revenue, headcount, avgHeadcount,
+    payroll, salaries, employerCharges, jei, cir, workspace, delaware, frenchTax, federalTax, stateTax, vatCollected,
+    aiPlans, otherSoftware, ramp, marketing, office, rnd, sm, ga, opex, ebitda, tax, netIncome,
+    cash, receivables, cirDue, totalAssets, payables, deferred, vatOwed, totalLiabilities, paidIn, retained,
+    totalEquity: paidIn + retained, cfo, dWorkingCapital, cff, nextRound, netCash: cfo + cff,
+  };
+  return { result, carry, research };
+}
+
+
 /// Runs one scenario's three years. Revenue is the mean of opening and closing
 /// ARR (linear growth), except enterprise in 2027, which opens mid-year.
 export function run(s: Scenario): YearResult[] {
-  type Carry = Record<"ssArr" | "entArr" | "subs" | "headcount" | "cash" | "receivables" | "cirDue" | "payables" | "deferred" | "vatOwed" | "paidIn" | "retained" | "nol" | "totalAssets" | "rndCost" | "marketing", number>;
-  let prev: Carry = { ssArr: 0, entArr: 0, subs: 0, headcount: A.startHeadcount, cash: A.openingCash, receivables: 0, cirDue: 0,
-    payables: 0, deferred: 0, vatOwed: 0, paidIn: A.openingCash, retained: 0, nol: 0, totalAssets: A.openingCash, rndCost: 0, marketing: 0 };
+  let prev = opening(A.openingCash, A.startHeadcount);
   const foreignResearch: number[] = [];
   let prevTools = { aiPlans: 0, workspace: 0, otherSoftware: 0, ramp: 0, neon: 0, cloudflare: 0 };
   return s.years.map((y, i) => {
@@ -292,76 +388,14 @@ export function run(s: Scenario): YearResult[] {
       const avgHeadcount = engineers + others;
       const headcount = Math.floor(plannedHeadcount - 2 * (plannedAvg - avgHeadcount) + 1e-9);
 
-      const T = A.tax;
-      const salaries = (avgHeadcount * A.costPerHead) / (1 + T.employerCharges);
-      const employerCharges = salaries * T.employerCharges;
-      const rndSalaries = (engineers * A.costPerHead) / (1 + T.employerCharges);
-      const jei = Math.min(rndSalaries * T.jeiRate, T.jeiCapEur * T.eurUsd);
-      const payroll = salaries + employerCharges - jei;
-      const cir = T.cirRate * (1 + T.cirOverhead) * (rndSalaries * (1 + T.employerCharges) - jei);
       const marketingPlan = revenue * s.marketingShare + A.marketingFixed;
       const marketing = mkt * (i === 0 || s.spendCap === Infinity
         ? marketingPlan : Math.min(marketingPlan, Math.max(prev.marketing, A.marketingFixed) * s.spendCap));
-      const office = A.gaFixed + avgHeadcount * A.gaPerHead;
-      // Franchise tax is assessed on the assets of the year before.
-      const delaware = Math.min(T.delawareMax, Math.max(T.delawareMin, (prev.totalAssets / 1e6) * T.delawarePerMillion));
-      const othersPayroll = others * A.costPerHead;
-      const rndGross = rndCost - jei;
-      const rnd = rndGross - cir;
-      const sm = othersPayroll * A.nonEngineerSplit.sm + marketing;
-      const ga = othersPayroll * A.nonEngineerSplit.ga + office + ramp + workspace + delaware;
-      const opex = rnd + sm + ga;
-      const ebitda = grossProfit - opex;
-
-      // The subsidiary bills its costs plus the markup; only the markup is French profit.
-      const subCosts = payroll + aiPlans + workspace + otherSoftware + ramp + office;
-      const frenchTax = subCosts * T.markup * T.franceRate;
-      const fee = subCosts * (1 + T.markup);
-      const researchShare = rndGross / subCosts;
-      const research = [...foreignResearch, fee * researchShare];
-      const amortization = research.reduce(
-        (sum, amount, v) => sum + amount / (v === i ? 2 * T.foreignResearchYears : T.foreignResearchYears), 0);
-      const usIncome = revenue - cogs - fees - marketing - delaware - fee * (1 - researchShare) - amortization;
-      const nolUsed = Math.min(prev.nol, T.nolLimit * Math.max(0, usIncome));
-      const usBase = Math.max(0, usIncome) - nolUsed;
-      const stateTax = usBase * T.usRevenueShare * T.stateRate;
-      const federalTax = (usBase - stateTax) * T.federalRate;
-      const nol = prev.nol - nolUsed + Math.max(0, -usIncome);
-      const tax = frenchTax + federalTax + stateTax;
-      const netIncome = ebitda - tax;
-
-      const vatCollected = ssRevenue * T.vatSelfServe + revenue * T.salesTaxAll;
-      const vatOwed = (y.ssArr * T.vatSelfServe + arr * T.salesTaxAll) / 4;
-      const cirDue = cir;
-      const receivables = (y.entArr / 12) * A.receivableMonths;
-      const payables = ((cogs + fees + opex + cir - payroll) / 12) * A.payableMonths;
-      const deferred = y.ssArr * A.deferredSelfServe + y.entArr * A.deferredEnterprise;
-      const dWorkingCapital = (deferred - prev.deferred) + (payables - prev.payables) + (vatOwed - prev.vatOwed)
-        - (receivables - prev.receivables) - (cirDue - prev.cirDue);
-      const cfo = netIncome + dWorkingCapital;
-
-      const financing = i === 0 ? A.financing : 0;
-      const before = prev.cash + cfo + financing;
-      const nextRound = before < A.minCash ? Math.ceil((A.minCash - before) / 500_000) * 500_000 : 0;
-      const cff = financing + nextRound;
-      const cash = prev.cash + cfo + cff;
-
-      const paidIn = prev.paidIn + cff;
-      const retained = prev.retained + netIncome;
-      const totalAssets = cash + receivables + cirDue;
-      const totalLiabilities = payables + deferred + vatOwed;
-
-      const carry: Carry = { ssArr: y.ssArr, entArr: y.entArr, subs: y.subs, headcount, cash, receivables, cirDue, payables, deferred, vatOwed,
-        paidIn, retained, nol, totalAssets, rndCost, marketing };
-      const result: YearResult = {
-        year: YEARS[i], arr, revenue, ssRevenue, entRevenue, cogs, machines, credits, neon, cloudflare, fees,
-        grossProfit, grossMargin: grossProfit / revenue, headcount, avgHeadcount,
-        payroll, salaries, employerCharges, jei, cir, workspace, delaware, frenchTax, federalTax, stateTax, vatCollected,
-        aiPlans, otherSoftware, ramp, marketing, office, rnd, sm, ga, opex, ebitda, tax, netIncome,
-        cash, receivables, cirDue, totalAssets, payables, deferred, vatOwed, totalLiabilities, paidIn, retained,
-        totalEquity: paidIn + retained, cfo, dWorkingCapital, cff, nextRound, netCash: cfo + cff,
-      };
-      return { result, carry, tools, research };
+      const settled = settle(i, y, prev, foreignResearch, {
+        ssRevenue, entRevenue, machines, credits, engineers, others, headcount, ...tools, marketing,
+        office: A.gaFixed + avgHeadcount * A.gaPerHead, financing: i === 0 ? A.financing : 0, minCash: A.minCash,
+      });
+      return { ...settled, tools };
     };
     const ok = (mkt: number, hire: number) => {
       const r = year(mkt, hire).result;
@@ -388,6 +422,131 @@ export function run(s: Scenario): YearResult[] {
 
 export const RESULTS = Object.fromEntries(SCENARIOS.map((s) => [s.id, run(s)])) as Record<ScenarioId, YearResult[]>;
 
+/// The bootstrap branch: the same company with $2,500 on 1 January 2027 and no
+/// outside money, ever. Proposals, like the rest.
+export const BOOTSTRAP = {
+  openingCash: 2_500,
+  founders: 2,
+  /// Self-serve customers and enterprise accounts, as a share of the main plan's same case.
+  growth: 0.5,
+  /// Paid plans go live on 1 April 2027; enterprise in July, as in the main plan.
+  launchMonth: 3,
+  /// Founders draw their first salary the month after ARR passes this.
+  salaryArr: 500_000,
+  /// A hire waits until cash covers this many months of costs with that person on the team.
+  reserveMonths: 3,
+  /// The team never passes this share of the main plan's in the same case.
+  teamShare: 0.5,
+  /// Marketing starts with the salaries, as a share of revenue.
+  marketingShare: 0.1,
+  /// Until salaries start: one AI plan and one Workspace seat per founder, free
+  /// tiers for the rest, and company admin, all per month.
+  lean: { aiPlan: 200, admin: 150 },
+} as const;
+
+export type BootstrapId = "low" | "mid" | "high";
+export type BootstrapMonth = { arr: number; cash: number; headcount: number; paid: number };
+export type BootstrapCase = {
+  id: BootstrapId;
+  name: string;
+  years: readonly YearInput[];
+  results: YearResult[];
+  months: BootstrapMonth[];
+};
+
+/// Runs one bootstrap case month by month, since a yearly model cannot show
+/// whether $2,500 ever runs out. Each December closes through settle(), so the
+/// statements follow the main plan's rules.
+function bootstrap(s: Scenario): BootstrapCase {
+  const B = BOOTSTRAP, T = A.tax;
+  const years = s.years.map((y): YearInput => ({
+    ...y, subs: Math.round(y.subs * B.growth), ssArr: y.ssArr * B.growth, accts: Math.round(y.accts * B.growth), entArr: y.entArr * B.growth,
+  }));
+  const teams = RESULTS[s.id].map((r) => Math.max(B.founders, Math.floor(r.headcount * B.teamShare)));
+  const months: BootstrapMonth[] = [];
+  let research: readonly number[] = [];
+  let prev = opening(B.openingCash, B.founders);
+  let prevAccts = 0, hires = 0, salaried = false, arr = 0, cash: number = B.openingCash;
+
+  const results = years.map((y, i) => {
+    const sum = { ssRevenue: 0, entRevenue: 0, machines: 0, credits: 0, neon: 0, cloudflare: 0, engineers: 0, others: 0,
+      aiPlans: 0, workspace: 0, otherSoftware: 0, ramp: 0, marketing: 0, office: 0 };
+    const gm = (y.gm75 + y.gm85) / 2;
+    let profit = 0, jeiToDate = 0, cirToDate = 0, supplierCosts = 0;
+    /// Share of the year's growth done by the end of month k; both start late in 2027.
+    const grown = (k: number, start: number) => Math.min(1, Math.max(0, (k + 1 - start) / (12 - start)));
+    const between = (from: number, to: number, k: number, start: number) =>
+      from + (to - from) * (i === 0 ? grown(k, start) : grown(k, 0));
+
+    for (let k = 0; k < 12; k++) {
+      const ssOpen = between(prev.ssArr, y.ssArr, k - 1, B.launchMonth), ssClose = between(prev.ssArr, y.ssArr, k, B.launchMonth);
+      const entOpen = between(prev.entArr, y.entArr, k - 1, 6), entClose = between(prev.entArr, y.entArr, k, 6);
+      const ssRevenue = (ssOpen + ssClose) / 24, entRevenue = (entOpen + entClose) / 24, revenue = ssRevenue + entRevenue;
+      const credits = ssRevenue * A.creditCost.selfServe + entRevenue * A.creditCost.enterprise;
+      const users = (between(prev.subs, y.subs, k - 1, B.launchMonth) + between(prev.subs, y.subs, k, B.launchMonth)) / 2
+        + ((between(prevAccts, y.accts, k - 1, 6) + between(prevAccts, y.accts, k, 6)) / 2) * A.enterpriseSeats;
+
+      const costs = (paid: number) => {
+        const engineers = (paid * A.engineerShare) / 12, others = (paid * (1 - A.engineerShare)) / 12;
+        const rndSalaries = (engineers * A.costPerHead) / (1 + T.employerCharges);
+        const jei = Math.min(jeiToDate + rndSalaries * T.jeiRate, T.jeiCapEur * T.eurUsd) - jeiToDate;
+        const tools = salaried
+          ? { aiPlans: (paid * aiPlanPerHead()) / 12, workspace: paid * A.workspacePerUser, otherSoftware: (paid * A.otherSoftwarePerHead) / 12, ramp: paid * A.rampPerUser }
+          : { aiPlans: B.founders * B.lean.aiPlan, workspace: B.founders * A.workspacePerUser, otherSoftware: 0, ramp: 0 };
+        const line = {
+          ssRevenue, entRevenue, credits, machines: revenue * (1 - gm) - credits, engineers, others, ...tools,
+          neon: users * A.neon.perUser + (salaried ? A.neon.fixed / 12 : 0),
+          cloudflare: users * A.cloudflare.perUser + (salaried ? A.cloudflare.fixed / 12 : 0),
+          marketing: salaried ? revenue * B.marketingShare : 0,
+          office: salaried ? (A.gaFixed + paid * A.gaPerHead) / 12 : B.lean.admin,
+        };
+        const suppliers = line.credits + line.machines + line.neon + line.cloudflare + line.aiPlans + line.workspace + line.otherSoftware
+          + line.ramp + line.marketing + line.office + revenue * A.paymentFees + (k === 11 ? delawareTax(prev.totalAssets) : 0);
+        const cir = T.cirRate * (1 + T.cirOverhead) * (engineers * A.costPerHead - jei);
+        return { line, jei, cir, suppliers, payroll: (paid / 12) * A.costPerHead - jei };
+      };
+
+      if (arr >= B.salaryArr) salaried = true;
+      const roomInTeam = (i === 0 ? B.founders : teams[i - 1]) + (teams[i] - (i === 0 ? B.founders : teams[i - 1])) * grown(k, 0);
+      while (salaried && B.founders + hires + 1 <= Math.min(roomInTeam, arr / A.arrPerHead)) {
+        const next = costs(B.founders + hires + 1);
+        if (cash < B.reserveMonths * (next.suppliers + next.payroll)) break;
+        hires++;
+      }
+      const paid = salaried ? B.founders + hires : 0;
+      const month = costs(paid);
+      for (const key of Object.keys(sum) as (keyof typeof sum)[]) sum[key] += month.line[key];
+      jeiToDate += month.jei;
+      cirToDate += month.cir;
+      supplierCosts = month.suppliers;
+      profit += revenue - month.suppliers - month.payroll + month.cir;
+      arr = ssClose + entClose;
+
+      // Cash is what the balance sheet leaves: last year's research credit arrives in June, tax is paid in December.
+      const owed = supplierCosts * A.payableMonths + ssClose * A.deferredSelfServe + entClose * A.deferredEnterprise
+        + (ssClose * T.vatSelfServe + arr * T.salesTaxAll) / 4;
+      const due = (entClose / 12) * A.receivableMonths + cirToDate + (k < 5 ? prev.cirDue : 0);
+      cash = prev.paidIn + prev.retained + profit + owed - due;
+      months.push({ arr, cash, headcount: B.founders + hires, paid });
+    }
+
+    const settled = settle(i, y, prev, research, { ...sum, headcount: B.founders + hires, financing: 0, lastMonthCosts: supplierCosts });
+    research = settled.research;
+    prev = settled.carry;
+    prevAccts = y.accts;
+    cash = settled.result.cash;
+    months[months.length - 1].cash = cash;
+    return settled.result;
+  });
+  return { id: s.id as BootstrapId, name: s.name, years, results, months };
+}
+
+export const BOOTSTRAP_CASES = SCENARIOS.filter((s) => s.id !== "goal").map(bootstrap);
+
+/// Months the opening $2,500 lasts if nobody ever subscribes.
+export const BOOTSTRAP_RUNWAY = Math.floor(
+  BOOTSTRAP.openingCash / (BOOTSTRAP.founders * (BOOTSTRAP.lean.aiPlan + A.workspacePerUser) + BOOTSTRAP.lean.admin));
+
 /// Lifetime gross profit of one account: price × margin ÷ monthly churn.
 export function lifetimeValue(price: number, margin: number, churn: number) {
   return (price * margin) / churn;
@@ -400,8 +559,8 @@ export const CAP_TABLE = {
     { holder: "Matthieu Duchatellier, founder", share: 0.64 },
     { holder: "Lucas Huang, co-founder", share: 0.12 },
     { holder: "CTO", share: 0.15 },
-    { holder: "Sales", share: 0.05 },
-    { holder: "Marketing", share: 0.04 },
+    { holder: "Founding Sales, Global", share: 0.05 },
+    { holder: "Founding Marketing, Global", share: 0.04 },
   ],
   company: { holding: 0.9, employees: 0.1 },
 } as const;

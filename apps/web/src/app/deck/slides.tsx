@@ -3,8 +3,8 @@ import { REPO } from "@/lib/links";
 import { count, money, pct } from "./format";
 import { Molecule } from "./Molecule";
 import {
-  ASSUMPTIONS, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, lifetimeValue,
-  type YearResult,
+  ASSUMPTIONS, BOOTSTRAP, BOOTSTRAP_CASES, BOOTSTRAP_RUNWAY, CAP_TABLE, ENTERPRISE, INFRA_PER_USER, PLANS, RESULTS, SCENARIOS, YEARS, lifetimeValue,
+  type BootstrapCase, type BootstrapMonth, type ScenarioId, type YearResult,
 } from "./model";
 import s from "./slides.module.css";
 
@@ -37,21 +37,27 @@ function Mark({ v }: { v: string }) {
   return <span className={s.cellText}>{v}</span>;
 }
 
+/// One case's three years, from the main plan or the bootstrap branch.
+type Case = { id: ScenarioId; name: string; results: readonly YearResult[] };
+type Row = { label: string; get: (r: YearResult) => string; strong?: boolean; sub?: boolean };
+
+const MAIN_CASES: readonly Case[] = SCENARIOS.map((sc) => ({ id: sc.id, name: sc.name, results: RESULTS[sc.id] }));
+
 /// The three statements share one layout: a row per line, a column per year,
-/// the four scenarios side by side.
-function Statement({ rows }: { rows: { label: string; get: (r: YearResult) => string; strong?: boolean; sub?: boolean }[] }) {
+/// the cases side by side.
+function Statement({ rows, cases = MAIN_CASES }: { rows: Row[]; cases?: readonly Case[] }) {
   return (
     <table className={s.stmt}>
       <thead>
         <tr>
           <th />
-          {SCENARIOS.map((sc) => (
-            <th key={sc.id} colSpan={3} className={s.scenarioHead} data-goal={sc.id === "goal" || undefined}>{sc.name}</th>
+          {cases.map((sc) => (
+            <th key={sc.id} colSpan={YEARS.length} className={s.scenarioHead} data-goal={sc.id === "goal" || undefined}>{sc.name}</th>
           ))}
         </tr>
         <tr>
           <th />
-          {SCENARIOS.flatMap((sc) => YEARS.map((y, i) => (
+          {cases.flatMap((sc) => YEARS.map((y, i) => (
             <th key={`${sc.id}${y}`} className={s.yearHead} data-first={i === 0 || undefined}>{y}</th>
           )))}
         </tr>
@@ -60,7 +66,7 @@ function Statement({ rows }: { rows: { label: string; get: (r: YearResult) => st
         {rows.map((row) => (
           <tr key={row.label} data-strong={row.strong || undefined} data-sub={row.sub || undefined}>
             <th scope="row">{row.label}</th>
-            {SCENARIOS.flatMap((sc) => RESULTS[sc.id].map((r, i) => (
+            {cases.flatMap((sc) => sc.results.map((r, i) => (
               <td key={`${sc.id}${r.year}`} data-first={i === 0 || undefined} data-goal={sc.id === "goal" || undefined}>
                 {row.get(r)}
               </td>
@@ -110,15 +116,15 @@ function ArrChart() {
 
 /// One measure over the three years, a line per scenario, named at its 2029 end.
 /// Log scale, like the ARR chart, so the low case stays readable.
-function ScenarioLines({ title, get, min, max, ticks }: {
-  title: string; get: (r: YearResult) => number; min: number; max: number; ticks: number[];
+function ScenarioLines({ title, get, min, max, ticks, cases = MAIN_CASES }: {
+  title: string; get: (r: YearResult) => number; min: number; max: number; ticks: number[]; cases?: readonly Case[];
 }) {
   const W = 690, H = 232, left = 58, right = 150, top = 12, bottom = 30;
   const lo = Math.log10(min), hi = Math.log10(max);
   const x = (i: number) => left + 24 + ((W - left - right - 36) * i) / (YEARS.length - 1);
   // Rounded: the last digits of a log differ between the server and the browser, which breaks hydration.
   const y = (v: number) => Math.round((top + (H - top - bottom) * (1 - (Math.log10(v) - lo) / (hi - lo))) * 10) / 10;
-  const lines = SCENARIOS.map((sc) => ({ id: sc.id, name: sc.name, values: RESULTS[sc.id].map(get) }));
+  const lines = cases.map((sc) => ({ id: sc.id, name: sc.name, values: sc.results.map(get) }));
   // Two cases can end within a few pixels of each other, so each label keeps a line's height from the one below.
   const labels = lines.map((line) => ({ id: line.id, y: y(line.values[2]) })).sort((a, b) => b.y - a.y);
   labels.forEach((label, i) => { if (i) label.y = Math.min(label.y, labels[i - 1].y - 19); });
@@ -155,6 +161,120 @@ function Legend() {
       {SCENARIOS.map((sc) => <span key={sc.id}><i data-scenario={sc.id} />{sc.name}</span>)}
     </div>
   );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// Month-end cash through the first year, when $2,500 is all there is.
+function BootstrapCash() {
+  const W = 690, H = 345, left = 58, right = 130, top = 12, bottom = 30;
+  const lo = Math.log10(1e3), hi = Math.log10(1e6);
+  const x = (i: number) => Math.round((left + 14 + ((W - left - right - 26) * i) / 11) * 10) / 10;
+  const y = (v: number) => Math.round((top + (H - top - bottom) * (1 - (Math.log10(v) - lo) / (hi - lo))) * 10) / 10;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className={s.chart} role="img" aria-label="Month-end cash in 2027 by case, log scale">
+      {[1e3, 1e4, 1e5, 1e6].map((t) => (
+        <g key={t}>
+          <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} className={s.grid} />
+          <text x={left - 10} y={y(t) + 5} textAnchor="end" className={s.axis}>{t < 1e6 ? `$${t / 1e3}k` : "$1M"}</text>
+        </g>
+      ))}
+      {MONTHS.map((m, i) => <text key={m} x={x(i)} y={H - 6} textAnchor="middle" className={s.axis}>{m}</text>)}
+      {BOOTSTRAP_CASES.map((c) => {
+        const cash = c.months.slice(0, 12).map((m) => m.cash);
+        return (
+          <g key={c.id} className={s.line} data-scenario={c.id}>
+            <polyline points={cash.map((v, i) => `${x(i)},${y(v)}`).join(" ")} />
+            {cash.map((v, i) => (
+              <circle key={MONTHS[i]} cx={x(i)} cy={y(v)} r={4}><title>{`${c.name}, ${MONTHS[i]} 2027: $${count(v)}`}</title></circle>
+            ))}
+            <text x={x(11) + 14} y={y(cash[11]) + 5} className={s.lineLabel}>{c.name} <tspan>{money(cash[11])}</tspan></text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+const PNL_ROWS: Row[] = [
+  { label: "Revenue", get: (r) => money(r.revenue), strong: true },
+  { label: "of which enterprise", get: (r) => money(r.entRevenue), sub: true },
+  { label: "VM provider, AI credits, Neon, Cloudflare", get: (r) => money(-r.cogs) },
+  { label: "Payment fees", get: (r) => money(-r.fees) },
+  { label: "Gross profit", get: (r) => money(r.grossProfit), strong: true },
+  { label: "Gross margin", get: (r) => pct(r.grossMargin), sub: true },
+  { label: "R&D, net of research credit", get: (r) => money(-r.rnd) },
+  { label: "Sales and marketing", get: (r) => money(-r.sm) },
+  { label: "General and admin", get: (r) => money(-r.ga) },
+  { label: "EBITDA", get: (r) => money(r.ebitda), strong: true },
+  { label: "Corporate tax, France and US", get: (r) => money(-r.tax) },
+  { label: "Net income", get: (r) => money(r.netIncome), strong: true },
+  { label: "Tools and infra, included above", get: (r) => money(-(r.aiPlans + r.workspace + r.otherSoftware + r.ramp + r.neon + r.cloudflare)), sub: true },
+  { label: "Headcount, year-end", get: (r) => count(r.headcount), sub: true },
+];
+
+const COST_ROWS: Row[] = [
+  { label: "VM provider", get: (r) => money(r.machines) },
+  { label: "AI credits", get: (r) => money(r.credits) },
+  { label: "Neon database", get: (r) => money(r.neon) },
+  { label: "Cloudflare", get: (r) => money(r.cloudflare) },
+  { label: "Payment fees", get: (r) => money(r.fees) },
+  { label: "Salaries", get: (r) => money(r.salaries) },
+  { label: "Employer charges, after JEI", get: (r) => money(r.employerCharges - r.jei) },
+  { label: "AI plans for the team", get: (r) => money(r.aiPlans) },
+  { label: "Google Workspace", get: (r) => money(r.workspace) },
+  { label: "Other software", get: (r) => money(r.otherSoftware) },
+  { label: "Ramp", get: (r) => money(r.ramp) },
+  { label: "Marketing", get: (r) => money(r.marketing) },
+  { label: "Office and admin", get: (r) => money(r.office + r.delaware) },
+  { label: "Total, before research credit", get: (r) => money(r.cogs + r.fees + r.opex + r.cir), strong: true },
+];
+
+const TAX_ROWS: Row[] = [
+  { label: "Employer charges, France", get: (r) => money(r.employerCharges) },
+  { label: "JEI relief on R&D staff", get: (r) => money(-r.jei) },
+  { label: "Research tax credit (CIR)", get: (r) => money(-r.cir) },
+  { label: "French corporate tax", get: (r) => money(r.frenchTax) },
+  { label: "US federal tax", get: (r) => money(r.federalTax) },
+  { label: "US state tax", get: (r) => money(r.stateTax) },
+  { label: "Delaware franchise tax", get: (r) => money(r.delaware) },
+  { label: "Taxes, net", get: (r) => money(r.employerCharges - r.jei - r.cir + r.frenchTax + r.federalTax + r.stateTax + r.delaware), strong: true },
+  { label: "VAT and sales tax collected", get: (r) => money(r.vatCollected), sub: true },
+  { label: "Owed at year-end", get: (r) => money(r.vatOwed), sub: true },
+];
+
+const BALANCE_ROWS: Row[] = [
+  { label: "Cash", get: (r) => money(r.cash) },
+  { label: "Receivables", get: (r) => money(r.receivables) },
+  { label: "Research tax credit due", get: (r) => money(r.cirDue) },
+  { label: "Total assets", get: (r) => money(r.totalAssets), strong: true },
+  { label: "Payables", get: (r) => money(r.payables) },
+  { label: "Deferred revenue", get: (r) => money(r.deferred) },
+  { label: "VAT and sales tax owed", get: (r) => money(r.vatOwed) },
+  { label: "Total liabilities", get: (r) => money(r.totalLiabilities), strong: true },
+  { label: "Paid-in capital", get: (r) => money(r.paidIn) },
+  { label: "Retained earnings", get: (r) => money(r.retained) },
+  { label: "Total equity", get: (r) => money(r.totalEquity), strong: true },
+  { label: "Liabilities and equity", get: (r) => money(r.totalLiabilities + r.totalEquity), sub: true },
+];
+
+const CASH_ROWS: Row[] = [
+  { label: "Net income", get: (r) => money(r.netIncome) },
+  { label: "Change in working capital", get: (r) => money(r.dWorkingCapital) },
+  { label: "Cash from operations", get: (r) => money(r.cfo), strong: true },
+  { label: "Cash from investing", get: () => "$0", sub: true },
+  { label: "Cash from financing", get: (r) => money(r.cff) },
+  { label: "Net change in cash", get: (r) => money(r.netCash), strong: true },
+  { label: "Cash, year-end", get: (r) => money(r.cash), strong: true },
+];
+
+const bootLow = BOOTSTRAP_CASES[0];
+const bootHigh = BOOTSTRAP_CASES[2];
+const bootLowestCash = Math.min(...BOOTSTRAP_CASES.flatMap((c) => c.months.map((m) => m.cash)));
+/// "Feb 2028" for the first month of a case that passes the test.
+function firstMonth(c: BootstrapCase, test: (m: BootstrapMonth) => boolean) {
+  const i = c.months.findIndex(test);
+  return i < 0 ? "After 2029" : `${MONTHS[i % 12]} ${YEARS[Math.floor(i / 12)]}`;
 }
 
 const goal = RESULTS.goal;
@@ -727,7 +847,7 @@ export const SLIDES: Slide[] = [
           <div className={s.hires}>
             <p className={s.cardKicker}>Open roles <Tag kind="placeholder" /></p>
             <div className={s.roles}>
-              {["CTO", "Sales", "Marketing", "Founding engineer, Desktop", "Founding engineer, Cloud", "Founding engineer, Mobile", "Design engineer, canvas", "Developer community lead"].map((role) => (
+              {["CTO", "Founding Sales, Global", "Founding Marketing, Global", "Founding engineer, Desktop", "Founding engineer, Cloud", "Founding engineer, Mobile", "Design engineer, canvas", "Developer community lead"].map((role) => (
                 <div key={role} className={s.slot}>{role}</div>
               ))}
             </div>
@@ -778,22 +898,7 @@ export const SLIDES: Slide[] = [
     render: () => (
       <>
         <Title wide>P&amp;L: profitable every year in every case, with hiring and marketing paced by revenue.</Title>
-        <Statement rows={[
-          { label: "Revenue", get: (r) => money(r.revenue), strong: true },
-          { label: "of which enterprise", get: (r) => money(r.entRevenue), sub: true },
-          { label: "VM provider, AI credits, Neon, Cloudflare", get: (r) => money(-r.cogs) },
-          { label: "Payment fees", get: (r) => money(-r.fees) },
-          { label: "Gross profit", get: (r) => money(r.grossProfit), strong: true },
-          { label: "Gross margin", get: (r) => pct(r.grossMargin), sub: true },
-          { label: "R&D, net of research credit", get: (r) => money(-r.rnd) },
-          { label: "Sales and marketing", get: (r) => money(-r.sm) },
-          { label: "General and admin", get: (r) => money(-r.ga) },
-          { label: "EBITDA", get: (r) => money(r.ebitda), strong: true },
-          { label: "Corporate tax, France and US", get: (r) => money(-r.tax) },
-          { label: "Net income", get: (r) => money(r.netIncome), strong: true },
-          { label: "Tools and infra, included above", get: (r) => money(-(r.aiPlans + r.workspace + r.otherSoftware + r.ramp + r.neon + r.cloudflare)), sub: true },
-          { label: "Headcount, year-end", get: (r) => count(r.headcount), sub: true },
-        ]} />
+        <Statement rows={PNL_ROWS} />
       </>
     ),
   },
@@ -802,22 +907,7 @@ export const SLIDES: Slide[] = [
     render: () => (
       <>
         <Title wide>Costs: every line the company pays, from machines to the team&apos;s AI plans.</Title>
-        <Statement rows={[
-          { label: "VM provider", get: (r) => money(r.machines) },
-          { label: "AI credits", get: (r) => money(r.credits) },
-          { label: "Neon database", get: (r) => money(r.neon) },
-          { label: "Cloudflare", get: (r) => money(r.cloudflare) },
-          { label: "Payment fees", get: (r) => money(r.fees) },
-          { label: "Salaries", get: (r) => money(r.salaries) },
-          { label: "Employer charges, after JEI", get: (r) => money(r.employerCharges - r.jei) },
-          { label: "AI plans for the team", get: (r) => money(r.aiPlans) },
-          { label: "Google Workspace", get: (r) => money(r.workspace) },
-          { label: "Other software", get: (r) => money(r.otherSoftware) },
-          { label: "Ramp", get: (r) => money(r.ramp) },
-          { label: "Marketing", get: (r) => money(r.marketing) },
-          { label: "Office and admin", get: (r) => money(r.office + r.delaware) },
-          { label: "Total, before research credit", get: (r) => money(r.cogs + r.fees + r.opex + r.cir), strong: true },
-        ]} />
+        <Statement rows={COST_ROWS} />
         <Source>Proposals. AI plans: Claude, Codex and Gemini at $200 a month each for engineers ({pct(ASSUMPTIONS.engineerShare)} of the team), Claude and Codex at $100 each for everyone else. AI credits cost a tenth of face value. Neon ${count(ASSUMPTIONS.neon.fixed / 1000)}k a year + ${ASSUMPTIONS.neon.perUser.toFixed(2)} per user a month, Cloudflare ${count(ASSUMPTIONS.cloudflare.fixed / 1000)}k + ${ASSUMPTIONS.cloudflare.perUser.toFixed(2)}, an enterprise account counting as {ASSUMPTIONS.enterpriseSeats} users. Google Workspace ${ASSUMPTIONS.workspacePerUser} and Ramp Plus ${ASSUMPTIONS.rampPerUser} per user a month. Other software (GitHub, Linear, Figma) ${count(ASSUMPTIONS.otherSoftwarePerHead)} per person a year. Tools, Neon and Cloudflare are sized for 2027, then grow 3x a year in Low and 2x in the other cases.</Source>
       </>
     ),
@@ -827,18 +917,7 @@ export const SLIDES: Slide[] = [
     render: () => (
       <>
         <Title wide>Taxes: France&apos;s credits about cancel its payroll charges; the US taxes early, spreading French research over 15 years.</Title>
-        <Statement rows={[
-          { label: "Employer charges, France", get: (r) => money(r.employerCharges) },
-          { label: "JEI relief on R&D staff", get: (r) => money(-r.jei) },
-          { label: "Research tax credit (CIR)", get: (r) => money(-r.cir) },
-          { label: "French corporate tax", get: (r) => money(r.frenchTax) },
-          { label: "US federal tax", get: (r) => money(r.federalTax) },
-          { label: "US state tax", get: (r) => money(r.stateTax) },
-          { label: "Delaware franchise tax", get: (r) => money(r.delaware) },
-          { label: "Taxes, net", get: (r) => money(r.employerCharges - r.jei - r.cir + r.frenchTax + r.federalTax + r.stateTax + r.delaware), strong: true },
-          { label: "VAT and sales tax collected", get: (r) => money(r.vatCollected), sub: true },
-          { label: "Owed at year-end", get: (r) => money(r.vatOwed), sub: true },
-        ]} />
+        <Statement rows={TAX_ROWS} />
         <Source>Proposal: a Delaware company sells; a French subsidiary employs the team and bills it costs + {pct(ASSUMPTIONS.tax.markup)}, so French corporate tax ({pct(ASSUMPTIONS.tax.franceRate)}) falls on that markup. Employer charges {pct(ASSUMPTIONS.tax.employerCharges)} of gross. JEI exempts ~{pct(ASSUMPTIONS.tax.jeiRate)} of R&D salaries, capped at €240,300 a year; CIR is {pct(ASSUMPTIONS.tax.cirRate)} of R&D staff cost + {pct(ASSUMPTIONS.tax.cirOverhead)}, refunded the next year. US: {pct(ASSUMPTIONS.tax.federalRate)} federal, ~{pct(ASSUMPTIONS.tax.stateRate)} state on the {pct(ASSUMPTIONS.tax.usRevenueShare)} US share, past losses capped at {pct(ASSUMPTIONS.tax.nolLimit)} of income, research done abroad amortized over {ASSUMPTIONS.tax.foreignResearchYears} years. VAT and sales tax are added to the price and passed on.</Source>
       </>
     ),
@@ -848,20 +927,7 @@ export const SLIDES: Slide[] = [
     render: () => (
       <>
         <Title wide>Balance sheet: no debt, and customers&apos; prepayments fund growth.</Title>
-        <Statement rows={[
-          { label: "Cash", get: (r) => money(r.cash) },
-          { label: "Receivables", get: (r) => money(r.receivables) },
-          { label: "Research tax credit due", get: (r) => money(r.cirDue) },
-          { label: "Total assets", get: (r) => money(r.totalAssets), strong: true },
-          { label: "Payables", get: (r) => money(r.payables) },
-          { label: "Deferred revenue", get: (r) => money(r.deferred) },
-          { label: "VAT and sales tax owed", get: (r) => money(r.vatOwed) },
-          { label: "Total liabilities", get: (r) => money(r.totalLiabilities), strong: true },
-          { label: "Paid-in capital", get: (r) => money(r.paidIn) },
-          { label: "Retained earnings", get: (r) => money(r.retained) },
-          { label: "Total equity", get: (r) => money(r.totalEquity), strong: true },
-          { label: "Liabilities and equity", get: (r) => money(r.totalLiabilities + r.totalEquity), sub: true },
-        ]} />
+        <Statement rows={BALANCE_ROWS} />
         <Source>Year-end. Monthly plans are paid upfront and enterprise pays yearly upfront, so deferred revenue grows with enterprise. France refunds each year&apos;s research credit the year after; VAT and sales tax are remitted quarterly. Enterprise invoices are paid within a month; suppliers are paid within a month.</Source>
       </>
     ),
@@ -870,18 +936,10 @@ export const SLIDES: Slide[] = [
     id: "cash", chapter: "Financials",
     render: () => (
       <>
-        <Title wide>Cash flow: operations bring in cash every year, in every case.</Title>
-        <Statement rows={[
-          { label: "Net income", get: (r) => money(r.netIncome) },
-          { label: "Change in working capital", get: (r) => money(r.dWorkingCapital) },
-          { label: "Cash from operations", get: (r) => money(r.cfo), strong: true },
-          { label: "Cash from investing", get: () => "$0", sub: true },
-          { label: "Cash from financing", get: (r) => money(r.cff) },
-          { label: "Net change in cash", get: (r) => money(r.netCash), strong: true },
-          { label: "Cash, year-end", get: (r) => money(r.cash), strong: true },
-        ]} />
+        <Title wide>Cash flow: operations bring in cash every year, in all four cases.</Title>
+        <Statement rows={CASH_ROWS} />
         <div className={s.callouts}>
-          <p><strong>{money(lowestCash.cash)}</strong> is the lowest year-end cash in any case ({lowestCash.name}, {lowestCash.year}).</p>
+          <p><strong>{money(lowestCash.cash)}</strong> is the lowest year-end cash of the four cases ({lowestCash.name}, {lowestCash.year}).</p>
           <p>A later round would fund Carbon&apos;s own infrastructure, gateway and models, which are not in these numbers.</p>
         </div>
       </>
@@ -926,6 +984,141 @@ export const SLIDES: Slide[] = [
           <p>Investors and employees hold shares in Carbon, never in the holding.</p>
           <p>New shares for investors dilute the holding and the option pool, on that round&apos;s terms. The split inside the holding stays the same.</p>
         </div>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap: start 2027 with ${count(BOOTSTRAP.openingCash)}, raise nothing, and pay founders after ${BOOTSTRAP.salaryArr / 1e3}k ARR. <Tag kind="assumption" /></Title>
+        <div className={s.split}>
+          <div>
+            <p className={s.cardTitle}>Cash at month-end, 2027</p>
+            <BootstrapCash />
+          </div>
+          <table className={s.table} data-compact>
+            <thead><tr><th />{BOOTSTRAP_CASES.map((c) => <th key={c.id}>{c.name}</th>)}</tr></thead>
+            <tbody>
+              {([
+                ["ARR, end of 2027", (c) => money(c.results[0].arr)],
+                [`Passes $${BOOTSTRAP.salaryArr / 1e3}k ARR`, (c) => firstMonth(c, (m) => m.arr >= BOOTSTRAP.salaryArr)],
+                ["Founders' first salary", (c) => firstMonth(c, (m) => m.paid > 0)],
+                ["First hire", (c) => firstMonth(c, (m) => m.headcount > BOOTSTRAP.founders)],
+                ["Team, end of 2028", (c) => count(c.results[1].headcount)],
+                ["Team, end of 2029", (c) => count(c.results[2].headcount)],
+                ["ARR, end of 2029", (c) => money(c.results[2].arr)],
+              ] as [string, (c: BootstrapCase) => string][]).map(([label, get]) => (
+                <tr key={label}><th scope="row">{label}</th>{BOOTSTRAP_CASES.map((c) => <td key={c.id}>{get(c)}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className={s.callouts}>
+          <p><strong>${count(bootLowestCash)}</strong> is the lowest month-end cash, the same in all three cases: March 2027, just before paid plans start.</p>
+          <p><strong>{BOOTSTRAP_RUNWAY} months</strong> is how long ${count(BOOTSTRAP.openingCash)} lasts with no revenue, so paid plans have to be live by April.</p>
+        </div>
+        <Source>Assumptions: {pct(BOOTSTRAP.growth)} of the main plan&apos;s customers in the same case; paid plans from April 2027, enterprise from July. Until salaries start, two founders spend ${BOOTSTRAP.lean.aiPlan} each a month on AI plans, ${ASSUMPTIONS.workspacePerUser} each on Google Workspace and ${BOOTSTRAP.lean.admin} on company admin. After that, marketing takes {pct(BOOTSTRAP.marketingShare)} of revenue, and each hire waits for ${ASSUMPTIONS.arrPerHead / 1e3}k of ARR per person and {BOOTSTRAP.reserveMonths} months of costs in the bank, up to {pct(BOOTSTRAP.teamShare)} of the main plan&apos;s team.</Source>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-charts", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap, side by side: {money(bootLow.results[2].revenue)} to {money(bootHigh.results[2].revenue)} of revenue in 2029, with no outside money.</Title>
+        <div className={s.lineGrid}>
+          {([
+            ["Revenue", (r) => r.revenue],
+            ["Total costs, before research credit", (r) => r.cogs + r.fees + r.opex + r.cir],
+            ["Net income", (r) => r.netIncome],
+            ["Cash, year-end", (r) => r.cash],
+          ] as [string, (r: YearResult) => number][]).map(([title, get]) => (
+            <ScenarioLines key={title} title={title} get={get} min={5e4} max={6e7} ticks={[1e5, 1e6, 1e7]} cases={BOOTSTRAP_CASES} />
+          ))}
+        </div>
+        <Source>Log scale: each gridline is ten times the one below. The four charts share one scale.</Source>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-compare", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap against the main plan: half the size in 2029, and still profitable every year.</Title>
+        <table className={s.table}>
+          <thead>
+            <tr><th>2029</th>{BOOTSTRAP_CASES.flatMap((c) => [<th key={`${c.id}main`}>{c.name}, main plan</th>, <th key={`${c.id}boot`}>{c.name}, bootstrap</th>])}</tr>
+          </thead>
+          <tbody>
+            {([
+              ["ARR, year-end", (r) => money(r.arr)],
+              ["Revenue", (r) => money(r.revenue)],
+              ["Total costs, before research credit", (r) => money(r.cogs + r.fees + r.opex + r.cir)],
+              ["Net income", (r) => money(r.netIncome)],
+              ["Net margin", (r) => pct(r.netIncome / r.revenue)],
+              ["Cash, year-end", (r) => money(r.cash)],
+              ["Team, year-end", (r) => count(r.headcount)],
+            ] as [string, (r: YearResult) => string][]).map(([label, get]) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                {BOOTSTRAP_CASES.flatMap((c) => [
+                  <td key={`${c.id}main`}>{get(RESULTS[c.id][2])}</td>,
+                  <td key={`${c.id}boot`}><strong>{get(c.results[2])}</strong></td>,
+                ])}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Source>Half the ARR is an assumption, not a result: bootstrapping leaves less for marketing and a smaller team, so each case gets {pct(BOOTSTRAP.growth)} of the main plan&apos;s customers. Prices and gross margins on machines are the same.</Source>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-pnl", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap P&amp;L: profitable from the first year, because nobody is paid before the revenue is there.</Title>
+        <Statement rows={PNL_ROWS} cases={BOOTSTRAP_CASES} />
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-costs", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap costs: machines and AI credits first, salaries once ARR passes ${BOOTSTRAP.salaryArr / 1e3}k.</Title>
+        <Statement rows={COST_ROWS} cases={BOOTSTRAP_CASES} />
+        <Source>Same prices as the main plan. Neon and Cloudflare stay on their free tiers plus usage until salaries start. Tools then follow the main plan&apos;s rates per person, with none of its yearly growth.</Source>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-taxes", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap taxes: early profit is taxed from 2027, with little payroll to earn French credits.</Title>
+        <Statement rows={TAX_ROWS} cases={BOOTSTRAP_CASES} />
+        <Source>Same company structure, rates and credits as the main plan. Unpaid founders earn no JEI relief and no research credit, since both are counted on salaries.</Source>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-balance", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap balance sheet: ${count(BOOTSTRAP.openingCash)} of capital, no debt, and the rest is profit kept in the company.</Title>
+        <Statement rows={BALANCE_ROWS} cases={BOOTSTRAP_CASES} />
+        <Source>Year-end, with the same payment terms as the main plan. No dividends are paid.</Source>
+      </>
+    ),
+  },
+  {
+    id: "bootstrap-cash", chapter: "Bootstrap",
+    render: () => (
+      <>
+        <Title wide>Bootstrap cash flow: nothing raised, and customers fund every hire.</Title>
+        <Statement rows={CASH_ROWS} cases={BOOTSTRAP_CASES} />
       </>
     ),
   },
