@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { useCopy } from "./copy";
 import s from "./slides.module.css";
 
 const W = 944;
@@ -91,6 +92,7 @@ function paint(ctx: CanvasRenderingContext2D, time: number) {
 /// Carbon's own stack, alive. Still under reduced motion and in print.
 export function Stack() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const { t } = useCopy();
 
   useLayoutEffect(() => {
     const host = canvas.current;
@@ -117,11 +119,11 @@ export function Stack() {
   }, []);
 
   return (
-    <div className={s.stackArt} role="img" aria-label="Carbon's own models send work through its AI gateway to Carbon's own machines">
+    <div className={s.stackArt} role="img" aria-label={t("Carbon's own models send work through its AI gateway to Carbon's own machines", "Les modèles de Carbon envoient le travail aux machines de Carbon par sa passerelle IA")}>
       <canvas ref={canvas} aria-hidden />
-      <p style={{ top: CORE }}><strong>Models</strong>For coding and design</p>
-      <p style={{ top: RING }}><strong>Gateway</strong>Cheaper AI credits</p>
-      <p style={{ top: FLOOR }}><strong>Infrastructure</strong>Carbon&apos;s own machines</p>
+      <p style={{ top: CORE }}><strong>{t("Models", "Modèles")}</strong>{t("For coding and design", "Pour le code et le design")}</p>
+      <p style={{ top: RING }}><strong>{t("Gateway", "Passerelle")}</strong>{t("Cheaper AI credits", "Crédits IA moins chers")}</p>
+      <p style={{ top: FLOOR }}><strong>Infrastructure</strong>{t("Carbon's own machines", "Les machines de Carbon")}</p>
     </div>
   );
 }

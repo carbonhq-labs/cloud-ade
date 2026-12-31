@@ -5,15 +5,17 @@ import {
 } from "lucide-react";
 import { AddTab, ChatIcon, ItemTab } from "@/components/app/Tabs";
 import { ScaledWindow } from "@/components/illustrations/ScaledWindow";
+import { useCopy, type Text } from "./copy";
 import { AppWindow, AtomRow, Composer, Dots, Pull, Stance, ThreadRow, Tool, Transcript, Turn, Worked, appStyles as a } from "./AppWindow";
 
 const PANEL = 344;
 
-/// The app at a laptop's size. Inert: a focused control would take the arrow
+/// The app at a laptop's size, in English on both editions as the app itself is. Inert: a focused control would take the arrow
 /// keys the deck turns slides with.
-export function Frame({ label, width, height = Math.round((width * 710) / 944), children }: { label: string; width: number; height?: number; children: ReactNode }) {
+export function Frame({ label, width, height = Math.round((width * 710) / 944), children }: { label: Text; width: number; height?: number; children: ReactNode }) {
+  const { t } = useCopy();
   return (
-    <div role="img" aria-label={label}>
+    <div role="img" aria-label={t(...label)}>
       <div inert>
         <ScaledWindow width={width} height={height}>{children}</ScaledWindow>
       </div>
@@ -68,7 +70,7 @@ function PullPanel() {
 
 export function WorkspaceWindow() {
   return (
-    <Frame label="The Carbon app: Atoms and threads on the left, a conversation with an agent, and its pull request on the right" width={1130}>
+    <Frame label={["The Carbon app: Atoms and threads on the left, a conversation with an agent, and its pull request on the right", "L’app Carbon : Atoms et threads à gauche, une conversation avec un agent et sa pull request à droite"]} width={1130}>
       <AppWindow
         tabs={<><ItemTab icon={<ChatIcon />} label="Stuck turn" active /><AddTab /></>}
         atoms={
@@ -170,7 +172,7 @@ function MachineMenu() {
 
 export function CloudWindow() {
   return (
-    <Frame label="A thread running on Carbon Cloud, with its machine's CPU, memory and disk" width={1010}>
+    <Frame label={["A thread running on Carbon Cloud, with its machine's CPU, memory and disk", "Un thread sur Carbon Cloud, avec le processeur, la mémoire et le disque de sa machine"]} width={1010}>
       <AppWindow
         tabs={<><ItemTab icon={<ChatIcon />} label="Usage billing" active /><AddTab /></>}
         atoms={

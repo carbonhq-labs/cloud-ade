@@ -5,6 +5,8 @@
 /// proposals made for the deck and are marked as such on the slides. Change a
 /// number here and every slide that reads it follows.
 
+import type { Text } from "./copy";
+
 export const YEARS = [2027, 2028, 2029] as const;
 export type ScenarioId = "low" | "mid" | "high" | "goal";
 
@@ -78,7 +80,7 @@ const yearEnd = (subs: number, mix: Mix, accts: number, entArr: number): YearInp
 
 export type Scenario = {
   id: ScenarioId;
-  name: string;
+  name: Text;
   entPrice: number;
   entMinutes: number;
   /// Yearly growth of tools and infrastructure (AI plans, Workspace, other
@@ -97,7 +99,7 @@ export type Scenario = {
 
 export const SCENARIOS: readonly Scenario[] = [
   {
-    id: "low", marketingShare: 0.1, spendCap: Infinity, toolsGrowth: 3, name: "Low", entPrice: 500, entMinutes: 650_000,
+    id: "low", marketingShare: 0.1, spendCap: Infinity, toolsGrowth: 3, name: ["Low", "Bas"], entPrice: 500, entMinutes: 650_000,
     years: [
       yearEnd(2_515, [0.7, 0.23, 0.07], 5, 27_070),
       yearEnd(5_852, [0.7, 0.23, 0.07], 30, 177_077),
@@ -105,7 +107,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    id: "mid", team: [10, 38, 90], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "Medium", entPrice: 800, entMinutes: 1_000_000,
+    id: "mid", team: [10, 38, 90], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: ["Medium", "Moyen"], entPrice: 800, entMinutes: 1_000_000,
     years: [
       yearEnd(5_869, [0.65, 0.27, 0.08], 12, 115_827),
       yearEnd(15_674, [0.6, 0.3, 0.1], 91, 872_051),
@@ -113,7 +115,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    id: "high", team: [10, 50, 120], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "High", entPrice: 1_500, entMinutes: 2_500_000,
+    id: "high", team: [10, 50, 120], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: ["High", "Haut"], entPrice: 1_500, entMinutes: 2_500_000,
     years: [
       yearEnd(12_576, [0.5, 0.34, 0.16], 30, 531_452),
       yearEnd(37_618, [0.45, 0.35, 0.2], 277, 4_993_772),
@@ -121,7 +123,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    id: "goal", team: [10, 25, 60], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: "Goal", entPrice: 1_000, entMinutes: 1_500_000,
+    id: "goal", team: [10, 25, 60], marketingShare: 0.2, spendCap: 2, toolsGrowth: 2, name: ["Goal", "Objectif"], entPrice: 1_000, entMinutes: 1_500_000,
     years: [
       yearEnd(6_752, [0.6, 0.3, 0.1], 12, 145_000),
       yearEnd(16_544, [0.55, 0.32, 0.13], 109, 1_305_000),
@@ -510,7 +512,7 @@ export type BootstrapId = "low" | "mid" | "high";
 export type BootstrapMonth = { arr: number; cash: number; headcount: number; paid: number };
 export type BootstrapCase = {
   id: BootstrapId;
-  name: string;
+  name: Text;
   years: readonly YearInput[];
   results: YearResult[];
   months: BootstrapMonth[];
@@ -615,13 +617,16 @@ export function lifetimeValue(price: number, margin: number, churn: number) {
 
 /// Two levels: the founding team owns the holding, and the holding owns Carbon
 /// beside its employees and investors. Shares are fractions of each company.
-export const CAP_TABLE = {
+export const CAP_TABLE: {
+  holding: readonly { holder: Text; share: number }[];
+  company: { holding: number; employees: number };
+} = {
   holding: [
-    { holder: "Matthieu Duchatellier, founder", share: 0.64 },
-    { holder: "Lucas Huang, founder", share: 0.12 },
-    { holder: "Chief Technology Officer", share: 0.15 },
-    { holder: "Founding Sales, Global", share: 0.05 },
-    { holder: "Founding Marketing, Global", share: 0.04 },
+    { holder: ["Matthieu Duchatellier, founder", "Matthieu Duchatellier, fondateur"], share: 0.64 },
+    { holder: ["Lucas Huang, founder", "Lucas Huang, fondateur"], share: 0.12 },
+    { holder: ["Chief Technology Officer", "Direction technique (CTO)"], share: 0.15 },
+    { holder: ["Founding Sales, Global", "Ventes monde, équipe fondatrice"], share: 0.05 },
+    { holder: ["Founding Marketing, Global", "Marketing monde, équipe fondatrice"], share: 0.04 },
   ],
   company: { holding: 0.9, employees: 0.1 },
-} as const;
+};
