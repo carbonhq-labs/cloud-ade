@@ -5,7 +5,8 @@ import AtomAvatar from "@/components/atoms/AtomAvatar";
 import type { AtomPresence } from "@/components/atoms/types";
 import { CircleDot } from "lucide-react";
 
-import { BrainGlyph18, FilesGlyph18, House3Glyph18, MsgSmileGlyph18, PenNib2Glyph18, QuickTimerGlyph18 } from "@/components/icons/nucleo";
+import SpacesIcon from "@/components/icons/SpacesIcon";
+import { BrainGlyph18, House3Glyph18, MsgSmileGlyph18, PenNib2Glyph18, QuickTimerGlyph18 } from "@/components/icons/nucleo";
 
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { Button } from "@/components/ui/button";
@@ -112,7 +113,7 @@ export default function Rail({
       )}
       {spaces && !hiddenPages.includes("Spaces") && (
         <RailButton label="Spaces" shortcut="spaces.open" current={place === "spaces"} onClick={onSpaces} onHover={hover("spaces")}>
-          <FilesGlyph18 />
+          <SpacesIcon />
         </RailButton>
       )}
       {onAutomations && !hiddenPages.includes("Automations") && <RailButton label="Automations" shortcut="automations.open" current={place === "automations"} onClick={onAutomations}>

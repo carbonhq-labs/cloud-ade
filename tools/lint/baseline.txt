@@ -167,10 +167,6 @@ apps/desktop/src/demo/ThreadActions.tsx react-hooks(exhaustive-deps) 1fd4b35a35d
 apps/desktop/src/demo/ThreadFile.tsx typescript(no-misused-promises) 90df6f03ec946101
 apps/desktop/src/demo/ThreadTeamUI.tsx typescript(no-misused-promises) aaae6e003b81bc57
 apps/desktop/src/demo/ThreadTeamUI.tsx typescript(no-misused-promises) db73142bb24c0c02
-apps/desktop/src/demo/canvas.tsx react(jsx-key) 97168bde07c63d7d
-apps/desktop/src/demo/canvas.tsx react(jsx-key) 97168bde07c63d7d
-apps/desktop/src/demo/canvas.tsx react(jsx-key) 97168bde07c63d7d
-apps/desktop/src/demo/canvas.tsx react(jsx-key) 97168bde07c63d7d
 apps/desktop/src/demo/codeRender.tsx react-hooks(exhaustive-deps) 0175f6f2fd18cb2c
 apps/desktop/src/demo/composerVariants/LiveComposer.tsx typescript(no-misused-promises) 8e23811439e96dd5
 apps/desktop/src/demo/newTaskHome.tsx react-hooks(exhaustive-deps) efe0fc1d12b444ea
