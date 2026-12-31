@@ -273,23 +273,21 @@ td[data-carbon] .dot { background: var(--accent); }
 .callouts p { margin: 0; padding: 20px 22px; border-radius: 14px; background: var(--wash); font-size: 17px; line-height: 1.4; color: #3a3a3f; }
 .callouts strong { display: block; margin-bottom: 6px; font-size: 30px; font-weight: 500; letter-spacing: -0.03em; color: var(--accent); }
 
-/* Purpose path: three steps that darken as the business moves toward the AI itself. */
-.path { display: grid; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 20px; min-height: 0; margin: 0; padding: 0; list-style: none; }
-.step { position: relative; display: flex; flex-direction: column; overflow: hidden; padding: 36px 36px 40px; border: 1px solid transparent; box-shadow: var(--shadow-border); border-radius: 20px; }
+/* Purpose path: one step a slide, its card beside what it looks like. */
+.path { display: grid; flex: 1; grid-template-columns: 456px 944px; gap: 24px; min-height: 0; }
+.step { display: flex; flex-direction: column; padding: 36px 36px 40px; border: 1px solid transparent; box-shadow: var(--shadow-border); border-radius: 20px; }
 .step[data-tone="wash"] { background: var(--wash); box-shadow: none; }
 .step[data-tone="ink"] { background: var(--ink); color: var(--paper); box-shadow: none; }
-.step[data-tone="ink"]::after {
-  content: ""; position: absolute; top: -60px; right: -60px; width: 360px; height: 360px;
-  background-image: radial-gradient(circle, var(--accent) 1.7px, transparent 2px);
-  background-size: 14px 14px;
-  mask-image: radial-gradient(circle at 65% 35%, #000 0%, transparent 62%);
-}
-.stepNo { position: relative; z-index: 1; font-size: 112px; font-weight: 500; line-height: 0.8; letter-spacing: -0.06em; color: var(--accent); }
+.stepNo { font-size: 112px; font-weight: 500; line-height: 0.8; letter-spacing: -0.06em; color: var(--accent); }
 .stepWhen { margin: auto 0 14px; font: 500 14px/1 var(--font-sans); color: var(--muted); }
 .step[data-tone="ink"] .stepWhen { color: #ffffff8c; }
 .stepTitle { margin: 0 0 14px; font-size: 34px; font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; }
-.stepText { min-height: 5.8em; margin: 0; font-size: 19px; line-height: 1.45; color: #3a3a3f; }
+.stepText { margin: 0; font-size: 19px; line-height: 1.45; color: #3a3a3f; }
 .step[data-tone="ink"] .stepText { color: #ffffffbf; }
+.stack { position: relative; height: 710px; overflow: hidden; border-radius: 20px; background: var(--ink); }
+.stack canvas { width: 944px; height: 710px; }
+.stack p { position: absolute; left: 706px; margin: 0; font: 400 16px/1.4 var(--font-sans); color: #ffffff8c; transform: translateY(-50%); }
+.stack strong { display: block; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; color: var(--paper); }
 
 /* The cover is the one first-time entrance: it plays once on load, kicker to atom ~100ms apart.
    Later visits to slide 1 show it settled, since the animation ran when the deck mounted. */
