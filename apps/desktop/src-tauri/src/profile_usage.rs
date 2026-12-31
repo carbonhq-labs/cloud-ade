@@ -33,8 +33,10 @@ pub(crate) async fn profile_usage() -> Result<ProfileUsage, Fail> {
         .collect();
     let longest_turn_ms = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<u64>> {
         let mut longest = None;
+        let path = |item: &store::SessionIndexItem| dir.join(format!("{}.jsonl", item.session_id));
+        session_log::read_ahead(items.iter().map(path));
         for item in items.iter() {
-            let turn = session_log::with(&dir.join(format!("{}.jsonl", item.session_id)), |log| {
+            let turn = session_log::with(&path(item), |log| {
                 turns_since(log.turns(), &item.created).filter_map(|turn| turn.duration_ms).max()
             })
             .context("could not read recorded turns")?;

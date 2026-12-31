@@ -578,12 +578,12 @@ fn carbon_logs(
     by_cwd: &mut HashMap<String, Hours>,
 ) -> anyhow::Result<u64> {
     let mut undated = 0;
-    for item in items {
-        if !with_claude_and_codex && matches!(item.harness, Harness::ClaudeCode | Harness::Codex) {
-            continue;
-        }
+    let counted = || items.iter().filter(|item| with_claude_and_codex || !matches!(item.harness, Harness::ClaudeCode | Harness::Codex));
+    let path = |item: &store::SessionIndexItem| sessions.join(format!("{}.jsonl", item.session_id));
+    session_log::read_ahead(counted().map(path));
+    for item in counted() {
         let hours = by_cwd.entry(item.cwd.clone()).or_default();
-        session_log::with(&sessions.join(format!("{}.jsonl", item.session_id)), |log| {
+        session_log::with(&path(item), |log| {
             for turn in turns_since(log.turns(), &item.created) {
                 let tokens = turn.fresh + turn.cache_read;
                 match turn.at {

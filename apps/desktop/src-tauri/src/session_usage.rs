@@ -181,6 +181,10 @@ fn log_path(dir: &Path, item: &SessionIndexItem) -> PathBuf {
     dir.join(format!("{}.jsonl", item.session_id))
 }
 
+fn read_ahead(dir: &Path, items: &[SessionIndexItem], since: i64) {
+    session_log::read_ahead(items.iter().map(|item| log_path(dir, item)).filter(|path| !untouched_since(path, since)));
+}
+
 fn created(item: &SessionIndexItem) -> i64 {
     DateTime::parse_from_rfc3339(&item.created).map_or(1, |date| date.timestamp_millis())
 }
@@ -378,6 +382,7 @@ impl CodexLogs {
 /// Reads the logs written to since `since`, the same ones the page itself asks for.
 pub(crate) fn codex_logs(home: &Path, sessions: &Path, items: &[SessionIndexItem], since: i64) -> anyhow::Result<CodexLogs> {
     let mut logs = CodexLogs::default();
+    read_ahead(sessions, items, since);
     for item in items {
         let path = log_path(sessions, item);
         let unread = untouched_since(&path, since);
@@ -486,6 +491,10 @@ fn page(
     let mut sessions: BTreeMap<String, From> = items.iter().map(|item| (item.session_id.clone(), From::Log(item))).collect();
     sessions.extend(deleted.into_iter().map(|entry| (entry.id.clone(), From::Kept(entry))));
 
+    // Later pages find them read already.
+    if after.is_empty() {
+        read_ahead(dir, items, since);
+    }
     let (after, given) = after.split_once('#').unwrap_or((after, "0"));
     let given: usize = given.parse().unwrap_or(0);
     let mut rows = Vec::new();
