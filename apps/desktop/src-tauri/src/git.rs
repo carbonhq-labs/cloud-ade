@@ -2107,20 +2107,45 @@ async fn create_worktree_among(running: &AtomicUsize, project_path: &str, name: 
     // session's branch aim at the *base's* branch.
     let checkout = CheckoutCount::begin(running);
     let parallel = if checkout.alone { parallel } else { Vec::new() };
-    let mut args: Vec<&str> = parallel.iter().flat_map(|setting| ["-c", setting]).collect();
-    args.extend([
-        "worktree",
-        "add",
-        "--no-track",
-        "-B",
-        &branch,
-        "--end-of-options",
-        worktree_argument(project_path, &path),
-        base,
-    ]);
-    run(project_path, &args).await?;
+    let settings: Vec<&str> = parallel.iter().flat_map(|setting| ["-c", setting]).collect();
+    let onto_branch = ["--no-track", "-B", &branch, "--end-of-options", worktree_argument(project_path, &path), base];
+    let mut args = [&settings[..], &["worktree", "add"], &onto_branch].concat();
+    let mut waits = HALF_MADE_WAITS.iter();
+
+    while let Err(e) = run(project_path, &args).await {
+        // With the folder there, the error is a `post-checkout` hook's own, and
+        // another try would run the hook again.
+        let wait = waits.next().filter(|_| met_half_made_worktree(&e.to_string()) && !Path::new(&path).exists());
+        let Some(wait) = wait else { return Err(e) };
+        tokio::time::sleep(std::time::Duration::from_millis(*wait)).await;
+
+        // Git makes the branch before it can fail this way. Resetting it to where
+        // it is would run a `reference-transaction` hook a second time.
+        if resolve_commit(project_path, &format!("refs/heads/{branch}")).await == commit {
+            args = [&settings[..], &["worktree", "add", "--end-of-options", onto_branch[4], &branch]].concat();
+        }
+    }
 
     Ok(path)
+}
+
+/// Milliseconds between tries at a creation that failed on a half-made worktree.
+/// One is half made for microseconds, so one still so at the end is broken.
+const HALF_MADE_WAITS: [u64; 6] = [10, 20, 40, 80, 160, 320];
+
+/// Whether git failed because a worktree's registration was half made, which it
+/// writes file by file with no lock. Any git listing the worktrees dies on another's
+/// `commondir` while it is still empty, and a prune deletes one not yet `locked`.
+/// A lock here would miss `claude -w`, an agent's git and a second server.
+fn met_half_made_worktree(stderr: &str) -> bool {
+    // Reading an empty file sets no error, and each system words that its own way.
+    // macOS answers "Invalid argument" for a file made in a folder being deleted.
+    const GONE_OR_EMPTY: [&str; 5] =
+        [": No such file or directory", ": Invalid argument", ": Undefined error: 0", ": Success", ": No error"];
+    let last = stderr.lines().last().unwrap_or_default();
+    // The registration, not the tree itself, whose folder is also a `worktrees`.
+    let registration = last.rsplit_once("/worktrees/").is_some_and(|(within, _)| !within.ends_with("/.claude"));
+    registration && GONE_OR_EMPTY.iter().any(|end| last.ends_with(end)) || last.contains("could not find created worktree")
 }
 
 /// One checkout among those this process runs, counted until dropped, so a failed
@@ -2726,10 +2751,7 @@ mod tests {
         create_worktree_among(&running, at, "taken", "HEAD").await.expect_err("the name is taken");
         assert_eq!(count(), 0, "kept by a failed one");
 
-        let hook = dir.join(".git/hooks/post-checkout");
-        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        std::fs::write(&hook, "#!/bin/sh\nsleep 1\n").unwrap();
-        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        hook(&dir, "post-checkout", "sleep 1");
         {
             let mut slow = std::pin::pin!(create_worktree_among(&running, at, "cancelled", "HEAD"));
             while count() == 0 {
@@ -2741,6 +2763,142 @@ mod tests {
         // Git itself runs on, and still writes here.
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What git leaves while it registers a worktree, for a creation to meet.
+    #[cfg(unix)]
+    fn half_made(repo: &Path) -> PathBuf {
+        let entry = repo.join(".git/worktrees/other");
+        std::fs::create_dir_all(&entry).unwrap();
+        std::fs::write(entry.join("gitdir"), repo.join("other/.git").to_str().unwrap()).unwrap();
+        std::fs::write(entry.join("locked"), "initializing").unwrap();
+        std::fs::write(entry.join("commondir"), "").unwrap();
+        entry
+    }
+
+    #[cfg(unix)]
+    fn hook(repo: &Path, name: &str, script: &str) {
+        let hook = repo.join(".git/hooks").join(name);
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_creation_waits_out_another_half_made_and_runs_each_hook_once() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        let log = dir.join(".git/ran");
+        hook(&dir, "reference-transaction", &format!("[ $1 = committed ] && cat >> '{}'; exit 0", log.display()));
+        hook(&dir, "post-checkout", &format!("echo post-checkout >> '{}'", log.display()));
+        let ran = |name: &str| {
+            let ran = std::fs::read_to_string(&log).unwrap().replace(name, "NAME");
+            std::fs::remove_file(&log).unwrap();
+            ran
+        };
+
+        create_worktree(at, "alone", "HEAD").await.unwrap();
+        let alone = ran("alone");
+        assert!(alone.contains("refs/heads/worktree-NAME") && alone.contains("post-checkout"), "{alone}");
+
+        let entry = half_made(&dir);
+        let fill = async {
+            // Not before the first try has failed, which its branch shows.
+            while !dir.join(".git/refs/heads/worktree-met").exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            std::fs::write(entry.join("commondir"), "../..\n").unwrap();
+        };
+        let (tree, ()) = tokio::join!(create_worktree(at, "met", "HEAD"), fill);
+        assert_eq!(current_branch(&tree.unwrap()).await.as_deref(), Some("worktree-met"));
+        assert_eq!(ran("met"), alone);
+
+        // A branch left from before is still moved to the base.
+        run(at, &["commit", "-q", "--allow-empty", "-m", "next"]).await.unwrap();
+        run(at, &["branch", "worktree-old", "HEAD~1"]).await.unwrap();
+        let tree = create_worktree(at, "old", "HEAD").await.unwrap();
+        assert_eq!(resolve_commit(&tree, "HEAD").await, resolve_commit(at, "HEAD").await);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_creation_that_cannot_work_says_so_in_gits_words() {
+        let dir = scratch_repo().await;
+        let at = dir.to_str().unwrap();
+        let running = AtomicUsize::new(0);
+
+        // A registration that stays broken is an error, not a wait without end.
+        let entry = half_made(&dir);
+        let err = create_worktree_among(&running, at, "broken", "HEAD").await.unwrap_err().to_string();
+        assert!(err.contains(".git/worktrees/other/commondir"), "{err}");
+        assert!(!dir.join(".claude/worktrees/broken").exists() && !dir.join(".git/worktrees/broken").exists());
+        assert_eq!(running.load(Ordering::Relaxed), 0);
+        std::fs::remove_dir_all(&entry).unwrap();
+
+        // A hook that fails on the same line has run, and is not run again.
+        let log = dir.join(".git/ran");
+        let line = "fatal: failed to read .git/worktrees/other/commondir: No error";
+        hook(&dir, "post-checkout", &format!("echo ran >> '{}'; echo '{line}' >&2; exit 1", log.display()));
+        let err = create_worktree(at, "hooked", "HEAD").await.unwrap_err().to_string();
+        assert!(err.ends_with(line), "{err}");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "ran\n");
+
+        for real in [
+            "fatal: '/r/.claude/worktrees/a' already exists",
+            "fatal: could not create leading directories of '/r/.claude/worktrees/a/.git': No such file or directory",
+            "fatal: could not open '.git/worktrees/a/locked' for writing: No space left on device",
+            "fatal: failed to read .git/worktrees/a/commondir: Permission denied",
+            &format!("{line}\nfatal: ref updates aborted by hook"),
+        ] {
+            assert!(!met_half_made_worktree(real), "{real}");
+        }
+        // Each captured from git 2.54 with creations, removals and prunes at once.
+        for passing in [
+            "Preparing worktree (new branch 'worktree-a')\nfatal: failed to read .git/worktrees/b/commondir: Undefined error: 0",
+            "fatal: failed to read .git/worktrees/b/commondir: No such file or directory",
+            "fatal: Invalid path '/r/.git/worktrees/b': No such file or directory",
+            "fatal: could not open '.git/worktrees/a/locked' for writing: No such file or directory",
+            "fatal: could not open '.git/worktrees/a/locked' for writing: Invalid argument",
+            "fatal: could not open '.git/worktrees/a/gitdir' for writing: No such file or directory",
+            "error: could not find created worktree 'a'",
+        ] {
+            assert!(met_half_made_worktree(passing), "{passing}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Without the retry about 3 bursts of 24 in 10 fail, so 20 miss it one time in
+    /// 1,000. CARBON_BURSTS and CARBON_BURST_SIZE make a longer run.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "7s of git on every core, which makes timed tests beside it fail"]
+    async fn worktrees_made_at_the_same_instant_all_succeed() {
+        let set = |name: &str, or: usize| std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(or);
+        let (bursts, size) = (set("CARBON_BURSTS", 20), set("CARBON_BURST_SIZE", 24));
+        let mut failed = Vec::new();
+        for burst in 0..bursts {
+            // A repo each: in one full of worktrees git slows down, and the
+            // creations drift apart.
+            let dir = scratch_repo().await;
+            let at = dir.to_str().unwrap();
+            let mut making = tokio::task::JoinSet::new();
+            for n in 0..size {
+                let at = at.to_owned();
+                making.spawn(async move { create_worktree(&at, &format!("b{burst}-{n}"), "HEAD").await });
+            }
+            // As every removal does, Carbon's own included.
+            let pruning = async {
+                loop {
+                    run(at, &["worktree", "prune"]).await.ok();
+                }
+            };
+            let made = tokio::select! { made = making.join_all() => made, () = pruning => unreachable!() };
+            failed.extend(made.into_iter().filter_map(Result::err).map(|e| format!("burst {burst}: {e:#}")));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        assert!(failed.is_empty(), "{} of {bursts} bursts of {size}: {failed:#?}", failed.len());
     }
 
     /// Several processes write the same tree one does: names, bytes, modes, links.
