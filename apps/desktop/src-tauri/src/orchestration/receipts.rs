@@ -259,29 +259,57 @@ async fn save(path: &Path, record: &Record, lock: std::sync::Arc<std::fs::File>)
     .await?
 }
 
+/// Runs `read` over each item, a few at once, answering in the order given. A
+/// short list stays on this thread, since starting others costs more than it saves.
+pub(super) fn read_each<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = items.len().div_ceil(64).min(8);
+    if workers < 2 {
+        return items.iter().map(read).collect();
+    }
+    let read = &read;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = items
+            .chunks(items.len().div_ceil(workers))
+            .map(|part| {
+                let work = move || part.iter().map(read).collect::<Vec<_>>();
+                // A refused thread must not cost the recovery, so its part is read here.
+                std::thread::Builder::new().spawn_scoped(scope, work).map_err(|_| work())
+            })
+            .collect();
+        parts.into_iter().flat_map(|part| part.map_or_else(|done| done, |thread| thread.join().unwrap())).collect()
+    })
+}
+
 /// Scope directories share the existing receipt format, including forwarded operations.
-async fn unfinished(root: &Path) -> Result<Vec<(std::path::PathBuf, Record)>> {
-    let mut found = vec![];
-    let mut scopes = match tokio::fs::read_dir(root).await {
+fn unfinished(root: &Path) -> Result<Vec<(PathBuf, Record)>> {
+    let (mut found, mut paths) = (vec![], vec![]);
+    let scopes = match std::fs::read_dir(root) {
         Ok(scopes) => scopes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
         Err(error) => return Err(error.into()),
     };
-    while let Some(scope) = scopes.next_entry().await? {
-        if !scope.file_type().await?.is_dir() { continue; }
-        let mut files = tokio::fs::read_dir(scope.path()).await?;
-        while let Some(file) = files.next_entry().await? {
-            if file.path().extension().is_none_or(|ext| ext != "json") { continue; }
-            let read: Result<Record> = async {
-                let record: Record = serde_json::from_slice(&tokio::fs::read(file.path()).await?)?;
-                if record.version != 1 { bail!("unsupported request receipt version; update Carbon"); }
-                Ok(record)
-            }.await;
-            match read {
-                Ok(record) if record.response.is_none() => found.push((file.path(), record)),
-                Ok(_) => {},
-                Err(error) => eprintln!("[receipt record {}] {error:#}", file.path().display()),
-            }
+    for scope in scopes {
+        let scope = scope?;
+        if !scope.file_type()?.is_dir() { continue; }
+        for file in std::fs::read_dir(scope.path())? {
+            let path = file?.path();
+            if path.extension().is_some_and(|ext| ext == "json") { paths.push(path); }
+        }
+    }
+    let records = read_each(&paths, |path| -> Result<Option<Record>> {
+        let record: Record = serde_json::from_slice(&std::fs::read(path)?)?;
+        if record.version != 1 { bail!("unsupported request receipt version; update Carbon"); }
+        Ok(record.response.is_none().then_some(record))
+    });
+    let mut scopes = SCOPES.lock().unwrap_or_else(|e| e.into_inner());
+    for (path, record) in paths.into_iter().zip(records) {
+        match record {
+            Ok(Some(record)) => found.push((path, record)),
+            // Kept for `interruptions`, which would otherwise read it again.
+            Ok(None) => if let (Some(scope), Some(name)) = (path.parent(), path.file_name()) {
+                scopes.entry(scope.to_owned()).or_default().answered.insert(name.to_owned());
+            },
+            Err(error) => eprintln!("[receipt record {}] {error:#}", path.display()),
         }
     }
     Ok(found)
@@ -290,7 +318,7 @@ async fn unfinished(root: &Path) -> Result<Vec<(std::path::PathBuf, Record)>> {
 /// A reservation proves identity, never that its worktree or harness side effects did not run.
 pub(super) async fn recover_startup() -> Result<()> {
     let root = crate::store::get_home_app_dir().await?.join("orchestration-requests");
-    for (path, mut record) in unfinished(&root).await? {
+    for (path, mut record) in tokio::task::spawn_blocking(move || unfinished(&root)).await?? {
         let recovered: Result<()> = async {
         let (_, lock) = locked_path(path.parent().context("receipt has no scope")?, &record.receipt.request_id).await?;
         let task = super::tasks::by_operation(&record.receipt.operation_id).await.unwrap_or_else(|error| {
@@ -359,6 +387,8 @@ impl Scope {
     }
 }
 
+static SCOPES: LazyLock<Mutex<HashMap<PathBuf, Scope>>> = LazyLock::new(Default::default);
+
 /// Atomic receipt reads remain available while an unrelated request holds its execution lock.
 pub(crate) async fn interruptions() -> Result<Vec<(OperationReceipt, String)>> {
     let root = crate::store::get_home_app_dir().await?.join("orchestration-requests");
@@ -366,7 +396,6 @@ pub(crate) async fn interruptions() -> Result<Vec<(OperationReceipt, String)>> {
 }
 
 fn interruptions_at(root: &Path) -> Result<Vec<(OperationReceipt, String)>> {
-    static SCOPES: LazyLock<Mutex<HashMap<PathBuf, Scope>>> = LazyLock::new(Default::default);
     let mut found = vec![];
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
@@ -739,5 +768,73 @@ mod tests {
         let found = interruptions_at(&home.0).unwrap();
         assert_eq!(found.iter().map(|(r, _)| r.request_id.as_str()).collect::<Vec<_>>(), ["cut"]);
         assert_eq!(interruptions_at(&home.0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn receipts_read_together_match_reading_them_one_by_one() {
+        let home = Home::new();
+        for i in 0..4_000 {
+            let scope = home.0.join(format!("scope-{}", if i % 3 == 0 { 0 } else { i % 60 }));
+            std::fs::create_dir_all(&scope).unwrap();
+            let id = format!("request-{i}");
+            let bytes = serde_json::to_vec(&Record {
+                version: if i % 211 == 0 { 2 } else { 1 },
+                fingerprint: hash(id.as_bytes()),
+                receipt: OperationReceipt { request_id: id.clone(), operation_id: id.clone(), session_id: id.clone(), worktree_name: None },
+                response: (i % 5 > 1).then_some(Response::Sent { queued: false }),
+                error: (i % 5 == 1).then(|| "cut off".into()),
+            }).unwrap();
+            let path = scope.join(format!("{}.json", hash(id.as_bytes())));
+            match i % 97 {
+                1 => std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap(),
+                2 => std::fs::write(&path, b"").unwrap(),
+                3 => std::fs::create_dir(&path).unwrap(),
+                4 => {
+                    // A crash before the rename leaves the new bytes beside the old receipt.
+                    std::fs::write(path.with_extension("json.carbon-crashed"), &bytes[..40]).unwrap();
+                    std::fs::write(&path, bytes).unwrap();
+                }
+                _ => std::fs::write(&path, bytes).unwrap(),
+            }
+        }
+        std::fs::write(home.0.join("stray.json"), b"{").unwrap();
+
+        let mut expected = vec![];
+        for scope in std::fs::read_dir(&home.0).unwrap().map(|scope| scope.unwrap().path()).filter(|path| path.is_dir()) {
+            for path in std::fs::read_dir(scope).unwrap().map(|file| file.unwrap().path()) {
+                if path.extension().is_none_or(|ext| ext != "json") { continue; }
+                let record = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok());
+                expected.extend(record.filter(|r| r.version == 1 && r.response.is_none()).map(|record| (path, record)));
+            }
+        }
+        let found = unfinished(&home.0).unwrap();
+        assert!(found.iter().any(|(_, r)| r.error.is_none()) && found.iter().any(|(_, r)| r.error.is_some()));
+        assert_eq!(serde_json::to_value(&found).unwrap(), serde_json::to_value(&expected).unwrap());
+
+        // What recovery remembered hides no operation that ended without an outcome.
+        let expected = expected.into_iter().filter_map(|(_, r)| r.error.map(|reason| (r.receipt, reason))).collect::<Vec<_>>();
+        assert_eq!(serde_json::to_value(interruptions_at(&home.0).unwrap()).unwrap(), serde_json::to_value(expected).unwrap());
+    }
+
+    /// A process of its own, since the stack no system can give is set for all of one.
+    /// Not on Windows, where the test runner itself stops when it is refused a thread.
+    #[cfg(unix)]
+    #[test]
+    fn items_are_read_in_order_when_threads_are_refused() {
+        if std::env::var_os("CARBON_TEST_NO_THREADS").is_some() {
+            assert!(std::thread::Builder::new().spawn(|| ()).is_err());
+            let items = (0..1_000).collect::<Vec<_>>();
+            assert_eq!(read_each(&items, |item| *item), items);
+            return;
+        }
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::items_are_read_in_order_when_threads_are_refused"), "--test-threads=1"])
+            .env("CARBON_TEST_NO_THREADS", "1")
+            .env("RUST_MIN_STACK", (1_u64 << 60).to_string())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&child.stderr));
     }
 }

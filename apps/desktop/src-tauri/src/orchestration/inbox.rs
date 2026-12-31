@@ -356,7 +356,7 @@ fn list(
     root: &Path,
     known: &mut HashMap<OsString, DeliverySummary>,
 ) -> Result<(HashMap<OsString, DeliverySummary>, bool)> {
-    let (mut found, mut whole) = (HashMap::new(), true);
+    let (mut found, mut unread, mut whole) = (HashMap::new(), vec![], true);
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((found, whole)),
@@ -364,8 +364,7 @@ fn list(
     };
     for entry in entries {
         let name = entry?.file_name();
-        let path = root.join(&name);
-        if path.extension().is_none_or(|extension| extension != "json") {
+        if Path::new(&name).extension().is_none_or(|extension| extension != "json") {
             continue;
         }
         if let Some(done) = known
@@ -373,26 +372,24 @@ fn list(
             .filter(|d| matches!(d.state, DeliveryState::Submitted | DeliveryState::Canceled))
         {
             found.insert(name, done);
-            continue;
+        } else {
+            unread.push(name);
         }
-        // An unreadable record is skipped without replacing its durable retry fence.
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                eprintln!("[inbox record {}] {error:#}", path.display());
-                whole = false;
-                continue;
-            }
-        };
-        match serde_json::from_slice::<Record>(&bytes) {
-            Ok(record) if record.version == 1 => { found.insert(name, record.summary); }
-            Ok(_) => {
-                whole = false;
-                eprintln!("[inbox record {}] unsupported inbox version; update Carbon", path.display());
-            }
+    }
+    let records = receipts::read_each(&unread, |name| -> Result<DeliverySummary> {
+        let record: Record = serde_json::from_slice(&std::fs::read(root.join(name))?)?;
+        if record.version != 1 {
+            bail!("unsupported inbox version; update Carbon");
+        }
+        Ok(record.summary)
+    });
+    for (name, record) in unread.into_iter().zip(records) {
+        match record {
+            Ok(summary) => { found.insert(name, summary); }
+            // An unreadable record is skipped without replacing its durable retry fence.
             Err(error) => {
                 whole = false;
-                eprintln!("[inbox record {}] {error:#}", path.display());
+                eprintln!("[inbox record {}] {error:#}", root.join(&name).display());
             }
         }
     }
@@ -403,10 +400,8 @@ fn list(
 static INBOX: std::sync::LazyLock<tokio::sync::Mutex<Inbox>> = std::sync::LazyLock::new(Default::default);
 
 /// Unfinished transport calls are reconciled once, before a worker may dispatch accepted work.
-async fn recover(root: &Path) -> Result<()> {
-    let mut inbox = Inbox::default();
-    inbox.refresh(root).await?;
-    for summary in inbox.pending.iter() {
+async fn recover(root: &Path, deliveries: &[DeliverySummary]) -> Result<()> {
+    for summary in deliveries {
         if summary.state != DeliveryState::Submitting {
             continue;
         }
@@ -525,7 +520,8 @@ pub(crate) async fn recipients_waiting() -> Result<Vec<String>> {
 }
 
 /// Reconcile ambiguous submissions before task replay or either worker can dispatch.
-pub(super) async fn recover_startup() -> Result<()> { recover(&root().await?).await }
+/// Through the shared inbox, so the workers do not read every message again.
+pub(super) async fn recover_startup() -> Result<()> { recover(&root().await?, &pending_deliveries().await?).await }
 
 /// Retry only a failure recorded before publication; uncertain submissions stay fenced.
 pub(crate) async fn retry_failed(session_id: &str, message_id: &str) -> Result<DeliverySummary> {
@@ -738,7 +734,7 @@ mod tests {
             fenced.load(Ordering::SeqCst),
             "a published prompt must never remain accepted for redispatch"
         );
-        recover(&home.0).await.unwrap();
+        recover(&home.0, &listed(&home.0).await).await.unwrap();
         assert_eq!(
             load(&home.0, &receipt.operation_id)
                 .await
@@ -775,7 +771,7 @@ mod tests {
             ),
         );
         assert_eq!(one.unwrap().message_id, two.unwrap().message_id);
-        recover(&home.0).await.unwrap();
+        recover(&home.0, &listed(&home.0).await).await.unwrap();
         let reopened = load(&home.0, &receipt.operation_id).await.unwrap().unwrap();
         assert_eq!(reopened.record.summary.state, DeliveryState::Accepted);
         assert_eq!(reopened.prompt(), "attributed payload");
@@ -804,7 +800,7 @@ mod tests {
             .await
             .unwrap();
         drop(dispatch);
-        recover(&home.0).await.unwrap();
+        recover(&home.0, &listed(&home.0).await).await.unwrap();
         let dispatch = load(&home.0, &receipt.operation_id).await.unwrap().unwrap();
         assert_eq!(dispatch.record.summary.state, DeliveryState::Uncertain);
         assert!(dispatch
@@ -832,7 +828,7 @@ mod tests {
             .await
             .unwrap();
         drop(dispatch);
-        recover(&home.0).await.unwrap();
+        recover(&home.0, &listed(&home.0).await).await.unwrap();
         let dispatch = load(&home.0, &receipt.operation_id).await.unwrap().unwrap();
         assert_eq!(dispatch.record.summary.state, DeliveryState::Submitted);
     }
@@ -868,7 +864,7 @@ mod tests {
         let mut dispatch = load(&home.0, &receipt.operation_id).await.unwrap().unwrap();
         dispatch.cancel("Explicit cancellation").await.unwrap();
         drop(dispatch);
-        recover(&home.0).await.unwrap();
+        recover(&home.0, &listed(&home.0).await).await.unwrap();
         assert_eq!(
             load(&home.0, &receipt.operation_id)
                 .await
@@ -896,7 +892,7 @@ mod tests {
         let second = make_receipt();
         accept_at(&home.0, &first, "first", None).await.unwrap();
         accept_at(&home.0, &second, "second", None).await.unwrap();
-        recover(&home.0).await.unwrap();
+        recover(&home.0, &listed(&home.0).await).await.unwrap();
         assert_eq!(
             listed(&home.0)
                 .await
@@ -961,5 +957,104 @@ mod tests {
         dispatch.retry().await.unwrap();
         inbox.refresh(&home.0).await.unwrap();
         assert_eq!(inbox.pending.len(), 1);
+    }
+
+    /// The reader `list` replaced: one file after another, remembering nothing.
+    fn one_by_one(root: &Path) -> (Vec<DeliverySummary>, bool) {
+        let (mut found, mut whole) = (vec![], true);
+        for entry in std::fs::read_dir(root).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|extension| extension != "json") { continue; }
+            let record = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok());
+            match record.filter(|record| record.version == 1) {
+                Some(record) => found.push(record.summary),
+                None => whole = false,
+            }
+        }
+        found.sort_by(|a, b| a.accepted_at.cmp(&b.accepted_at).then(a.message_id.cmp(&b.message_id)));
+        (found, whole)
+    }
+
+    fn json(value: &impl Serialize) -> serde_json::Value {
+        serde_json::to_value(value).unwrap()
+    }
+
+    fn assert_same(inbox: &Inbox, root: &Path) {
+        let (all, whole) = one_by_one(root);
+        let pending = all.iter().filter(|d| is_pending(d.state)).collect::<Vec<_>>();
+        assert_eq!(json(&*inbox.pending), json(&pending));
+        assert_eq!(json(&*inbox.all), json(&all));
+        assert_eq!(inbox.complete, whole);
+    }
+
+    #[tokio::test]
+    async fn recovery_through_a_held_inbox_matches_reading_every_message_again() {
+        use DeliveryState::*;
+        let home = Home::new();
+        std::fs::create_dir_all(&home.0).unwrap();
+        let native = home.0.join("native.jsonl");
+        let mut lines = String::new();
+        for i in 0..4_000 {
+            let id = format!("message-{i}");
+            // Few are mid-submission: recovering one syncs it to disk.
+            let state = if i % 100 == 7 { Submitting } else { [Accepted, Submitted, Failed, Uncertain, Canceled][i % 5] };
+            if i % 200 == 7 {
+                lines += &json(&serde_json::json!({"type":"user", "message":{"content":format!("[Carbon delivery {id}]")}})).to_string();
+                lines.push('\n');
+            }
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "version": if i % 211 == 0 { 2 } else { 1 },
+                // Shared times, so ties fall to the ID.
+                "summary": {"messageId": id, "requestId": id, "sessionId": format!("session-{}", i % 40), "fromSessionId": null,
+                    "state": state, "acceptedAt": format!("2026-01-01T00:{:02}:00Z", i * 7 % 60), "detail": null},
+                "prompt": "work".repeat(i % 300), "sender": null, "evidence": [native],
+            })).unwrap();
+            let path = home.0.join(format!("{}.json", receipts::hash(id.as_bytes())));
+            match i % 97 {
+                1 => std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap(),
+                2 => std::fs::write(&path, b"").unwrap(),
+                3 => std::fs::create_dir(&path).unwrap(),
+                4 => {
+                    // A crash before the rename leaves the new bytes beside the old record.
+                    std::fs::write(path.with_extension("json.carbon-crashed"), &bytes[..40]).unwrap();
+                    std::fs::write(&path, bytes).unwrap();
+                }
+                _ => std::fs::write(&path, bytes).unwrap(),
+            }
+        }
+        std::fs::write(native, lines).unwrap();
+
+        let mut inbox = Inbox::default();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_same(&inbox, &home.0);
+        assert!(!inbox.complete);
+        recover(&home.0, &inbox.pending.clone()).await.unwrap();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_same(&inbox, &home.0);
+        assert!(inbox.pending.iter().all(|d| d.state != Submitting));
+        let recovered = |state| inbox.all.iter().filter(|d| d.state == state && d.detail.is_some()).count();
+        assert!(recovered(Submitted) > 0 && recovered(Uncertain) > 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recovery_is_seen_through_a_listing_held_from_before_it() {
+        let home = Home::new();
+        let receipt = make_receipt();
+        accept_at(&home.0, &receipt, "work", None).await.unwrap();
+        accept_at(&home.0, &make_receipt(), "waiting", None).await.unwrap();
+        load(&home.0, &receipt.operation_id).await.unwrap().unwrap().transition(DeliveryState::Submitting, None).await.unwrap();
+        settle(&home.0);
+        let mut inbox = Inbox::default();
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(inbox.stamp.is_some(), "a readable, settled folder is not listed again");
+        let held = inbox.pending.clone();
+        inbox.refresh(&home.0).await.unwrap();
+        assert!(Arc::ptr_eq(&held, &inbox.pending));
+
+        recover(&home.0, &held).await.unwrap();
+        inbox.refresh(&home.0).await.unwrap();
+        assert_same(&inbox, &home.0);
+        assert!(inbox.pending.iter().any(|d| d.state == DeliveryState::Uncertain));
     }
 }
