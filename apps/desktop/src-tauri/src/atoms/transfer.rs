@@ -354,6 +354,7 @@ async fn import_in(service: &Service, mut bundle: Bundle, operation: String, ses
         reactions: bundle.reactions,
         moving: None,
         arrived: Some(operation),
+        opening_mode: None,
     };
     let arrived = Arrived { id: atom.id.clone(), session_id: atom.session_id.clone() };
     // Last, since the routine clock runs on what is saved here.

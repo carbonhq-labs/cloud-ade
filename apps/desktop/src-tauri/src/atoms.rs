@@ -4,6 +4,7 @@
 //! with the window closed. See docs/atoms.md.
 pub(crate) mod asks;
 pub(crate) mod board;
+pub(crate) mod commands;
 pub(crate) mod routines;
 pub(crate) mod shared;
 pub(crate) mod transfer;
@@ -86,6 +87,11 @@ struct Atom {
     /// The move that brought it here, so a retry of that move is recognised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     arrived: Option<String>,
+    /// The mode its first chat opens in, where an agent narrower than the usual
+    /// one made it. Saved, since a server stopped before that chat exists opens
+    /// it again at the next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opening_mode: Option<ApprovalPolicy>,
 }
 
 type MessageReactions = BTreeMap<String, BTreeSet<MessageReaction>>;
@@ -565,8 +571,16 @@ fn identity(agents_md: &str) -> (Option<String>, Option<String>) {
     (name, role)
 }
 
-fn agents_md(name: &str) -> String {
-    format!("# {name}\n\n(No role yet. Learn it from the user, then rewrite this file.)\n\n## Standing rules\n")
+fn agents_md(name: &str, role: Option<&str>) -> String {
+    let role = role.unwrap_or("(No role yet. Learn it from the user, then rewrite this file.)");
+    format!("# {name}\n\n{role}\n\n## Standing rules\n")
+}
+
+/// Trimmed and on one line: it becomes the heading of `AGENTS.md`.
+fn valid_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    ensure!(!name.is_empty() && !name.chars().any(char::is_control), "Enter a name on one line.");
+    Ok(name)
 }
 
 /// Carbon's half of the instructions, rewritten on every start so an update
@@ -696,7 +710,7 @@ async fn default_model(harness: Harness) -> ModelId {
 
 /// Opens the Atom's session with a first turn of its own, so the session
 /// exists before anyone messages it: routines and other Atoms address it by id.
-async fn bootstrap(service: &Service, atom: &Atom, model: Option<ModelId>, prompt: &str) -> Result<()> {
+async fn bootstrap(service: &Service, atom: &Atom, model: Option<ModelId>, prompt: &str, from: Option<MessageSender>) -> Result<()> {
     let model = match model {
         Some(model) => model,
         None => default_model(atom.harness).await,
@@ -714,7 +728,7 @@ async fn bootstrap(service: &Service, atom: &Atom, model: Option<ModelId>, promp
             atom.harness,
             model,
             None,
-            auto_or_first(atom.harness),
+            atom.opening_mode.unwrap_or_else(|| auto_or_first(atom.harness)),
             false,
             &folder.to_string_lossy(),
             None,
@@ -723,7 +737,7 @@ async fn bootstrap(service: &Service, atom: &Atom, model: Option<ModelId>, promp
             None,
             false,
             Some(&name),
-            Some(sender(atom, "Carbon")),
+            from,
             None,
             None,
             &service.sink,
@@ -783,11 +797,33 @@ fn unique_name(atoms: &[Atom], name: &str) -> String {
     out
 }
 
-async fn create_atom(service: &Service, id: Option<Uuid>, name: String, look: String, harness: Harness, model: Option<ModelId>, follows: &[NewFollow]) -> Result<Atom> {
-    let name = name.trim();
-    ensure!(!name.is_empty() && !name.chars().any(char::is_control), "Enter a name on one line.");
+/// What an Atom is made from. The app sets no role, prompt or mode.
+struct NewAtom {
+    id: Option<Uuid>,
+    name: String,
+    look: Option<String>,
+    harness: Harness,
+    model: Option<ModelId>,
+    follows: Vec<NewFollow>,
+    role: Option<String>,
+    /// The first message and who sent it, in place of the greeting. No sender is
+    /// the user, from a terminal.
+    prompt: Option<(String, Option<MessageSender>)>,
+    opening_mode: Option<ApprovalPolicy>,
+    /// Numbers a name already saved. The CLI checks the live names itself and
+    /// takes the one asked for, or an Atom that renamed itself would still hold it.
+    numbered: bool,
+}
+
+/// Held across a check for a name and the save that takes it.
+static NAMED: Mutex<()> = Mutex::const_new(());
+
+async fn create_atom(service: &Service, new: NewAtom) -> Result<Atom> {
+    let NewAtom { id, name, look, harness, model, follows, role, prompt, opening_mode, numbered } = new;
+    let name = valid_name(&name)?;
+    let look = look.unwrap_or_else(|| format!("auto-{}", Uuid::new_v4()));
     validate_look(&look)?;
-    let board = AtomBoard::with_follows(follows, crate::board::archive::refuse_archived)?;
+    let board = AtomBoard::with_follows(&follows, crate::board::archive::refuse_archived)?;
     ensure!(
         crate::binpath::agent_available(harness).await,
         "{} isn't installed on this machine.",
@@ -807,6 +843,7 @@ async fn create_atom(service: &Service, id: Option<Uuid>, name: String, look: St
         reactions: BTreeMap::new(),
         moving: None,
         arrived: None,
+        opening_mode,
     };
     let mut shared = BTreeMap::new();
     for channel in &atom.board.follows {
@@ -818,7 +855,9 @@ async fn create_atom(service: &Service, id: Option<Uuid>, name: String, look: St
         for channel in &atom.board.follows {
             crate::board::archive::refuse_archived(channel)?;
         }
-        atom.name = unique_name(&s.atoms, name);
+        if numbered {
+            atom.name = unique_name(&s.atoms, name);
+        }
         let from = board::follow_point();
         for channel in atom.board.follows.clone() {
             atom.board.start_follow(&channel, shared.remove(&channel).or_else(|| from.clone()));
@@ -829,7 +868,7 @@ async fn create_atom(service: &Service, id: Option<Uuid>, name: String, look: St
     let folder = service.folder(&atom.id);
     let written = async {
         write_guides(&folder, &atom.name).await?;
-        write_private(&folder.join("AGENTS.md"), agents_md(&atom.name).as_bytes())?;
+        write_private(&folder.join("AGENTS.md"), agents_md(&atom.name, role.as_deref()).as_bytes())?;
         anyhow::Ok(())
     }
     .await;
@@ -843,9 +882,24 @@ async fn create_atom(service: &Service, id: Option<Uuid>, name: String, look: St
             .await;
         return Err(e);
     }
-    write_roster(service).await?;
+    // Rebuilt each minute, so a failed write never costs the Atom its first message.
+    if let Err(e) = write_roster(service).await {
+        eprintln!("[atoms roster] {e:#}");
+    }
     board::reconcile();
-    bootstrap(service, &atom, model, "Read ATOM.md and AGENTS.md in your folder. Greet the user in one line and ask what they want you to do.").await?;
+    let (prompt, from) = match prompt {
+        Some((prompt, from)) => (format!("{prompt}\n\nRead ATOM.md and AGENTS.md in your folder first."), from),
+        None => {
+            let ask = match role {
+                Some(_) => "Greet the user in one line, say what you are here to do and ask for anything you need to start.",
+                None => "Greet the user in one line and ask what they want you to do.",
+            };
+            (format!("Read ATOM.md and AGENTS.md in your folder. {ask}"), Some(sender(&atom, "Carbon")))
+        }
+    };
+    bootstrap(service, &atom, model, &prompt, from)
+        .await
+        .map_err(|e| anyhow!("{} was created, but its chat could not start: {e:#}", atom.name))?;
     Ok(atom)
 }
 
@@ -1035,7 +1089,7 @@ async fn restore_chats(service: &'static Service) {
     for atom in atoms.into_iter().filter(|a| a.moving.is_none()) {
         if matches!(store::get_session_index_item(&atom.session_id).await, Ok(None)) {
             eprintln!("[atoms] restoring the missing chat of {}", atom.id);
-            if let Err(e) = bootstrap(service, &atom, None, RESET_PROMPT).await {
+            if let Err(e) = bootstrap(service, &atom, None, RESET_PROMPT, Some(sender(&atom, "Carbon"))).await {
                 eprintln!("[atoms restore] {e:#}");
             }
         }
@@ -1276,7 +1330,6 @@ pub(crate) async fn set_projects(mut projects: Vec<GithubProject>) -> Result<(),
 /// `id` names both the Atom and its chat, so the app can draw one before its
 /// machine exists, and asking twice makes one Atom.
 pub(crate) async fn create(id: Option<Uuid>, name: Option<String>, look: Option<String>, harness: Harness, model: Option<ModelId>, follows: Option<Vec<NewFollow>>) -> Result<String, Fail> {
-    static NAMED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one_at_a_time = NAMED.lock().await;
     if let Some(id) = id.map(|id| id.to_string()) {
         if service()?.state.lock().await.atoms.iter().any(|a| a.id == id) {
@@ -1284,8 +1337,8 @@ pub(crate) async fn create(id: Option<Uuid>, name: Option<String>, look: Option<
         }
     }
     let name = name.unwrap_or_else(|| "New Atom".into());
-    let look = look.unwrap_or_else(|| format!("auto-{}", Uuid::new_v4()));
-    Ok(create_atom(service()?, id, name, look, harness, model, &follows.unwrap_or_default()).await?.id)
+    let new = NewAtom { id, name, look, harness, model, follows: follows.unwrap_or_default(), role: None, prompt: None, opening_mode: None, numbered: true };
+    Ok(create_atom(service()?, new).await?.id)
 }
 
 /// The private Board channel an Atom named `name` would be given if created
@@ -1300,10 +1353,7 @@ pub(crate) async fn own_channel(name: String) -> Result<Option<String>, Fail> {
 /// Renames by rewriting `AGENTS.md`'s heading, the one place the name is read from.
 pub(crate) async fn rename(id: String, name: String) -> Result<(), Fail> {
     let service = service()?;
-    let name = name.trim().to_owned();
-    if name.is_empty() {
-        return Err(anyhow!("Enter a name.").into());
-    }
+    let name = valid_name(&name)?.to_owned();
     // First, so an id naming no Atom (or a path) never reaches the disk.
     service.settled_atom(&id).await?;
     let path = service.folder(&id).join("AGENTS.md");
@@ -1548,12 +1598,13 @@ pub(crate) async fn reset(id: String, harness: Option<Harness>) -> Result<(), Fa
             let a = atom_mut(s, &id)?;
             a.session_id = fresh;
             a.harness = harness;
+            a.opening_mode = None;
             a.reactions.clear();
             Ok(a.clone())
         })
         .await?;
     write_roster(service).await?;
-    bootstrap(service, &atom, None, RESET_PROMPT).await?;
+    bootstrap(service, &atom, None, RESET_PROMPT, Some(sender(&atom, "Carbon"))).await?;
     // Only once the new chat exists: the sessions the Atom started move to it,
     // or they leave its Tasks tab, their results go to a deleted chat, and the
     // delete below takes every hidden one with it.
@@ -2360,7 +2411,7 @@ mod tests {
 
     #[test]
     fn a_new_atom_has_its_chosen_name_and_no_role() {
-        let (name, role) = identity(&agents_md("Scout"));
+        let (name, role) = identity(&agents_md("Scout", None));
         assert_eq!(name.as_deref(), Some("Scout"));
         assert_eq!(role, None);
     }

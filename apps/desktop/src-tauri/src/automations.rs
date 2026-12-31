@@ -1622,7 +1622,9 @@ pub(crate) fn find_named<'a, T>(rows: &'a [T], key: &str, of: impl Fn(&T) -> (&s
     let by_prefix: Vec<_> = rows.iter().filter(|row| key.len() >= 4 && of(row).0.starts_with(key)).collect();
     let by_name: Vec<_> = rows.iter().filter(|row| of(row).1.eq_ignore_ascii_case(key.trim())).collect();
     match (by_prefix.as_slice(), by_name.as_slice()) {
-        ([one], _) | ([], [one]) => Ok(one),
+        ([one], []) | ([], [one]) => Ok(one),
+        // A name can look like another row's id, and the caller may be deleting.
+        ([one], [same]) if std::ptr::eq(*one, *same) => Ok(one),
         ([], []) => bail!("no {noun} {key:?} — {hint}"),
         _ => bail!("{key:?} names several {noun}s — use its id"),
     }

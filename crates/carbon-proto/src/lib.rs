@@ -108,7 +108,8 @@ use std::path::PathBuf;
 /// v53 replaces the canvas document commands of v23 to v51 with `canvas tools` and `canvas tool`,
 /// which run the design tools of the editor canvases now open in.
 /// v54 uses Design markup and property names. Older editors silently ignore them on write.
-pub const PROTOCOL_VERSION: u32 = 54;
+/// v55 adds `carbon atom`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 55;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -172,6 +173,7 @@ impl Request {
             Request::CreateSession(create) if create.permission_mode.is_some() => PERMISSION_CEILING,
             Request::Automation(_) => 30,
             Request::Routine(_) => 44,
+            Request::Atom(_) => 55,
             Request::Discover(_) => 20,
             Request::CreateSession(create) if create.configuration => 20,
             Request::Recovery(_) => 21,
@@ -236,6 +238,7 @@ impl Request {
 pub enum Request {
     Automation(AutomationRequest),
     Routine(RoutineRequest),
+    Atom(AtomRequest),
     Discover(DiscoveryRequest),
     Recovery(RecoveryRequest),
     Task(TaskRequest),
@@ -504,6 +507,44 @@ pub struct RoutineRequest {
     pub atom: Option<String>,
     #[serde(flatten)]
     pub action: RoutineAction,
+}
+
+/// `carbon atom`. Any session or a terminal may create and rename one; only a
+/// terminal may remove one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AtomRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(flatten)]
+    pub action: AtomAction,
+}
+
+/// An Atom is named by its id, an id prefix or its exact name.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum AtomAction {
+    List,
+    /// The one `id` names, for the CLI to show before it removes it.
+    Show { id: String },
+    Create { fields: AtomFields },
+    Rename { id: String, name: String },
+    Remove { id: String },
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AtomFields {
+    pub name: String,
+    /// One line, written under the name in its `AGENTS.md`.
+    pub role: Option<String>,
+    /// Its first message, in place of the greeting.
+    pub prompt: Option<String>,
+    /// `<shape>-<color>`. Absent draws one at random.
+    pub look: Option<String>,
+    /// Absent takes the calling session's agent.
+    pub harness: Option<String>,
+    pub model: Option<String>,
 }
 
 /// A routine is named by its id, an id prefix or its exact name.
@@ -1534,6 +1575,8 @@ pub enum Response {
     Automation { data: serde_json::Value },
     /// One routine for a verb that names one, `{ "routines": [...] }` for `list`.
     Routine { data: serde_json::Value },
+    /// One Atom for a verb that names one, `{ "atoms": [...] }` for `list`.
+    Atom { data: serde_json::Value },
     Task { task: TaskSummary },
     Transcript { page: TranscriptPage },
     Waited { wait: SessionWaited },
@@ -2137,6 +2180,7 @@ mod tests {
             .chain([&Request::CreateSession(CreateSession { permission_mode: Some("plan".into()), ..Default::default() })])
             .chain([&Request::Simulator(SimulatorRequest { session_id: "s".into(), action: SimulatorAction::Open })])
             .chain([&Request::Routine(RoutineRequest { session_id: None, atom: None, action: RoutineAction::List })])
+            .chain([&Request::Atom(AtomRequest { session_id: None, action: AtomAction::List })])
             .chain([&Request::Artifact(ArtifactRequest::Preview { html: String::new(), width: 720, dark: false })])
             .map(Request::version)
             .max();
@@ -2174,6 +2218,20 @@ mod tests {
         let back: Envelope = serde_json::from_value(line).unwrap();
         let Request::Routine(RoutineRequest { action: RoutineAction::Edit { fields, .. }, .. }) = back.request else { panic!("another request") };
         assert_eq!((fields.schedule.as_deref(), fields.check.as_deref(), fields.board), (Some("daily 08:00"), Some(""), None));
+    }
+
+    #[test]
+    fn an_atom_goes_out_as_v55_on_its_own_and_to_another_machine() {
+        let create = Request::Atom(AtomRequest {
+            session_id: Some("caller".into()),
+            action: AtomAction::Create { fields: AtomFields { name: "Scout".into(), role: Some("Watches PRs".into()), ..Default::default() } },
+        });
+        assert_eq!(Request::OnMachine(OnMachine { machine: "vps".into(), request: Box::new(create.clone()) }).version(), 55);
+        let line: serde_json::Value = serde_json::from_str(&encode_line(&Envelope::new(create)).unwrap()).unwrap();
+        assert_eq!((&line["v"], &line["cmd"], &line["action"], &line["sessionId"]), (&55.into(), &"atom".into(), &"create".into(), &"caller".into()));
+        let back: Envelope = serde_json::from_value(line).unwrap();
+        let Request::Atom(AtomRequest { action: AtomAction::Create { fields }, .. }) = back.request else { panic!("another request") };
+        assert_eq!((fields.name.as_str(), fields.role.as_deref(), fields.prompt), ("Scout", Some("Watches PRs"), None));
     }
 
     #[test]

@@ -336,6 +336,9 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
         Request::Automation(A::Create { parent_session_id, .. }) => parent_session_id.as_deref(),
         Request::Automation(A::Edit { .. } | A::Run { .. } | A::Resume { .. }) => None,
         Request::Routine(routine) => routine.session_id.as_deref(),
+        // Reading is anybody's, so a caller this index lost can still do it.
+        Request::Atom(atom) if matches!(atom.action, carbon_proto::AtomAction::List | carbon_proto::AtomAction::Show { .. }) => return Ok(None),
+        Request::Atom(atom) => atom.session_id.as_deref(),
         // Its session is the one whose simulator it is, not a claim of who asks.
         Request::Simulator(simulator) if builds(simulator) => None,
         _ => return Ok(None),
@@ -348,9 +351,9 @@ async fn ceiling_for(request: &Request) -> Result<Option<Ceiling>> {
             bail!("CARBON_SESSION_ID names session {claimed}, but this command runs under session {kernel}. Leave the variable as Carbon set it.");
         }
     }
-    // Routines need the caller even on bypass. Resolve it once so a process
+    // Routines and Atoms need the caller even on bypass. Resolve it once so a process
     // exiting between permission and ownership checks cannot change the answer.
-    if matches!(request, Request::Routine(_)) {
+    if matches!(request, Request::Routine(_) | Request::Atom(_)) {
         let Some(id) = kernel.as_deref().or(claimed) else { return Ok(None) };
         let row = store::get_session_index_item(id).await?.context("Cannot verify the calling session's permission mode.")?;
         return Ok(Some(Ceiling { mode: row.permission_mode, session_id: row.session_id }));
@@ -434,7 +437,9 @@ pub(crate) async fn on_machine(machine: &str, request: Request, ceiling: Option<
     let bound = collect::bind(machine, &request).await?;
     let result = async {
         // Before the receipt probe, which needs the machine answering too.
-        if matches!(request, Request::CreateSession(_) | Request::StartDraft(_)) {
+        if matches!(request, Request::CreateSession(_) | Request::StartDraft(_))
+            || matches!(&request, Request::Atom(atom) if matches!(atom.action, carbon_proto::AtomAction::Create { .. }))
+        {
             crate::machines::wake_if_asleep(machine).await.map_err(anyhow::Error::msg)?;
         }
         if key.is_some() {
@@ -588,6 +593,7 @@ pub async fn answer_forward(forward: Forward, app: Sink) -> Response {
                     Request::CreateDraft(create) => create_draft(create, caller, &app, ceiling).await,
                     Request::Automation(request) => automation(request, caller, &app, ceiling).await,
                     Request::StartDraft(start) => start_draft(start, caller, &app, ceiling).await,
+                    Request::Atom(request) => atom(request, forward.sender, ceiling).await,
                     Request::SendMessage(send) => send_message(send, forward.sender, receipt.as_ref(), &app).await,
                     // The connection between the machines gives up before a first
                     // build or a slow boot is done, and both go on without it.
@@ -825,8 +831,19 @@ mod elsewhere {
                 )
                 .await?;
             }
+            Request::Atom(atom) => {
+                let parent = parent_of(ceiling.map(|c| c.session_id.as_str())).await?;
+                if let (carbon_proto::AtomAction::Create { fields }, Some(parent)) = (&mut atom.action, parent) {
+                    fields.harness.get_or_insert_with(|| parent.harness.wire_name());
+                    forward.sender = Some(MessageSender {
+                        session_id: parent.session_id,
+                        title: parent.title,
+                        machine: Some(this_machine().await),
+                    });
+                }
+            }
             Request::SendMessage(send) => {
-                if let Some(from) = sender(send).await {
+                if let Some(from) = sender(send.from_session_id.as_deref()).await {
                     forward.sender = Some(MessageSender {
                         machine: Some(this_machine().await),
                         ..from
@@ -871,6 +888,7 @@ mod elsewhere {
             Request::CreateSession(_)
                 | Request::CreateDraft(_)
                 | Request::StartDraft(_)
+                | Request::Atom(_)
                 | Request::Automation(A::Create { .. } | A::Edit { .. } | A::Run { .. } | A::Resume { .. })
         ) || matches!(request, Request::Simulator(simulator) if builds(simulator))
     }
@@ -1065,6 +1083,7 @@ async fn dispatch_inner(
             let caller = ceiling.map(|c| c.session_id.clone());
             Ok(Response::Routine { data: crate::atoms::routines::request(request, caller, ceiling.map(|c| c.mode)).await? })
         }
+        Request::Atom(request) => atom(request, None, ceiling).await,
         Request::Recovery(request) => {
             use carbon_proto::RecoveryRequest;
             let value = match request {
@@ -2477,7 +2496,7 @@ async fn send_message(
 
     let from = match carried {
         Some(from) => Some(from),
-        None => sender(&send).await,
+        None => sender(send.from_session_id.as_deref()).await,
     };
     let prompt = attribute(&send.prompt, from.as_ref());
     let sent = deliver_message(&send, &target, prompt, from, receipt, app).await;
@@ -2627,8 +2646,8 @@ fn attribute(prompt: &str, from: Option<&MessageSender>) -> String {
 /// it — and for one whose sender has since been deleted. One lookup answers for
 /// both readers, so neither the prefix nor the card claims a session the index
 /// can no longer name.
-async fn sender(send: &SendMessage) -> Option<MessageSender> {
-    let from = send.from_session_id.as_deref()?;
+async fn sender(from: Option<&str>) -> Option<MessageSender> {
+    let from = from?;
 
     store::get_session_index_item(from)
         .await
@@ -2639,6 +2658,45 @@ async fn sender(send: &SendMessage) -> Option<MessageSender> {
             title: item.title,
             machine: None,
         })
+}
+
+/// `carbon atom`. The ceiling names the caller, even one on bypass, and a caller
+/// on another machine arrives as `carried`.
+async fn atom(request: carbon_proto::AtomRequest, carried: Option<MessageSender>, ceiling: Option<&Ceiling>) -> Result<Response> {
+    use crate::atoms::commands;
+    use carbon_proto::AtomAction as A;
+    let data = match request.action {
+        A::List => commands::list().await?,
+        A::Show { id } => commands::show(&id).await?,
+        A::Create { fields } => {
+            let caller = ceiling.map(|c| c.session_id.as_str());
+            let parent = match caller {
+                Some(id) => store::get_session_index_item(id).await?,
+                None => None,
+            };
+            let harness = resolve_harness(fields.harness.as_deref(), parent.as_ref())?;
+            // Never the caller's own model: an Atom outlives the work it was picked for.
+            let model = match &fields.model {
+                Some(model) => Some(resolve_model(Some(model), None, harness).await?),
+                None => None,
+            };
+            let from = match carried {
+                Some(from) => Some(from),
+                None => sender(caller).await,
+            };
+            let prompt = fields.prompt.as_deref().map(|p| attribute(p, from.as_ref()));
+            commands::create(fields, prompt.map(|p| (p, from)), harness, model, ceiling.map(|c| c.mode)).await?
+        }
+        A::Rename { id, name } => commands::rename(&id, name).await?,
+        A::Remove { id } => {
+            // The chat, its memory and its rules go for good, so no agent may ask.
+            if ceiling.is_some() {
+                bail!("Only the user can delete an Atom, from a terminal or the Atoms page. Tell them which one and why.");
+            }
+            commands::remove(&id).await?
+        }
+    };
+    Ok(Response::Atom { data })
 }
 
 /// The caller's pick, else the parent's, else Claude Code.
