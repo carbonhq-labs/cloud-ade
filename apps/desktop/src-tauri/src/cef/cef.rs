@@ -1167,16 +1167,19 @@ fn apply_layout() {
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), size));
             view.setHidden(false);
         } else {
-            if show && asleep && !view.isHidden() && holds_focus(view) {
-                rest::keep_focus(id);
-            }
+            let typing = show && asleep && !view.isHidden() && holds_focus(view);
             view.setHidden(!show || asleep);
+            if typing {
+                rest::owe_keyboard(id, view);
+            }
         }
         if !view.isHidden() {
             rest::unhidden(id);
         }
     }
-    rest::uncover_all_but(shown.filter(|&id| !automation::covered(id)));
+    let in_pane = shown.filter(|&id| !automation::covered(id));
+    rest::uncover_all_but(in_pane);
+    rest::settle_keyboard(in_pane, window_visible);
 }
 
 /// The page sits at the foot of a rounded sheet, and being a native view it
@@ -1406,8 +1409,21 @@ fn hole_base(known: &[(usize, usize)], obj: &AnyObject) -> Option<&'static AnyCl
     }
 }
 
+/// This Mac's server telling the app something, for the pages an agent works on.
+#[cfg(target_os = "macos")]
+pub fn server_said(event: &str, payload: &serde_json::Value) {
+    rest::server_said(event, payload);
+}
+
 /// Marks a tab seen now.
 fn touch(id: i32) {
+    #[cfg(target_os = "macos")]
+    rest::used(id);
+    seen(id);
+}
+
+/// Keeps a tab from being discarded, which the one in the pane never is.
+fn seen(id: i32) {
     if let Some(t) = TABS.lock().unwrap().iter_mut().find(|t| t.id == id) {
         t.seen = Instant::now();
     }
@@ -1466,7 +1482,7 @@ fn wake_at(id: i32, destination: Option<&str>) -> Result<i32, String> {
 /// mid-screenshot, and either half of a live popup pair. Main thread.
 fn sweep() {
     if let Some(id) = shown_tab() {
-        touch(id);
+        seen(id);
     }
     if automation::capturing() {
         return;
@@ -1523,6 +1539,12 @@ fn refocus_webview(from: &NSView) {
     }
     let Some(window) = from.window() else { return };
     let Some(parent) = (unsafe { from.superview() }) else { return };
+    focus_webview(&window, &parent);
+}
+
+/// Gives the keyboard to the app's own webview, a child of `parent`.
+#[cfg(target_os = "macos")]
+fn focus_webview(window: &objc2_app_kit::NSWindow, parent: &NSView) {
     // By kind, not name: wry subclasses it as `WryWebView`.
     let Some(wk) = AnyClass::get(c"WKWebView") else { return };
     let subviews = parent.subviews();
@@ -2573,7 +2595,12 @@ fn tab_state(tab: i32) -> Option<(String, String, bool)> {
 /// closing when the verb arrived is not a ghost yet, and `wake` skips it.
 async fn awake(tab: i32) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    rest::roused(tab).await;
+    {
+        if let Some(session) = session_of(tab) {
+            rest::worked_on(&session, tab);
+        }
+        rest::roused(tab).await;
+    }
     let waking = TABS.lock().unwrap().iter().any(|t| t.id == tab && t.waking);
     if browser_of(tab).is_some() && !waking {
         return Ok(());
@@ -2596,6 +2623,8 @@ async fn awake(tab: i32) -> Result<(), String> {
 
 async fn open_url(session: &str, url: String, target: automation::OpenTarget) -> Result<i32, String> {
     let id = load(session.to_string(), url, LoadTarget::Agent(target), target == automation::OpenTarget::New)?;
+    #[cfg(target_os = "macos")]
+    rest::worked_on(session, id);
     // Another tab can arrive first if the reader opens one at the same time.
     let start = Instant::now();
     while session_of(id).is_none() {
@@ -2940,6 +2969,8 @@ pub(crate) fn activate(session_id: String, id: i32, focus: bool) -> Result<(), S
             return;
         }
         let focus = focus || browser_holds_focus(&session_id);
+        #[cfg(target_os = "macos")]
+        let focus = focus || rest::owes_keyboard(&session_id);
         set_active(&session_id, Some(id));
         apply_layout();
         // Not a covered tab: it is parked off-screen, and keys landing there

@@ -939,7 +939,7 @@ impl Live {
     fn payload(&self, figma_credentials: bool) -> Value {
         let tasks: Vec<&Value> = self.tasks.values().collect();
         let queued: Vec<&Value> = self.queued.values().collect();
-        json!({ "asks": self.asks, "tasks": tasks, "queued": queued, "secrets": crate::secrets::snapshot(figma_credentials) })
+        json!({ "asks": self.asks, "tasks": tasks, "queued": queued, "running": self.running, "secrets": crate::secrets::snapshot(figma_credentials) })
     }
 }
 
@@ -2400,6 +2400,7 @@ mod tests {
     fn live_state_keeps_only_answerable_asks() {
         let mut live = Live::default();
         live.note("session_status", &json!({ "sessionId": "s", "status": "in_progress" }));
+        assert_eq!(live.payload(false)["running"], json!(["s"]));
         live.note("agent_event", &ask("s", "r1"));
         live.note("agent_event", &ask("s", "r2"));
         live.note(

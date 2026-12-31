@@ -826,6 +826,10 @@ async fn serve(id: &str, ws: Socket) {
             }
         } else if let (Some(event), Some(sink)) = (frame.get("event").and_then(Value::as_str), SINK.get()) {
             let payload = frame.get("payload").cloned().unwrap_or(Value::Null);
+            #[cfg(all(feature = "cef", target_os = "macos"))]
+            if id == LOCAL {
+                crate::cef::server_said(event, &payload);
+            }
             let _ = sink.emit("server_event", json!({ "server": id, "event": event, "payload": payload }));
         }
     }
