@@ -100,6 +100,9 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 /// hidden after all once unseen for a while (`rest`).
 static WARM: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
 const WARM_TABS: usize = 4;
+/// The tab the last `apply_layout` put in the pane, or 0.
+#[cfg(target_os = "macos")]
+static IN_PANE: AtomicI32 = AtomicI32::new(0);
 
 struct Tab {
     id: i32,
@@ -678,8 +681,8 @@ wrap_app! {
         /// page whose window is covered, and a `carbon browser record` then
         /// records nothing — measured, zero frames with Carbon behind another
         /// app. Recording is done while the reader is elsewhere, so that is
-        /// the case that matters. The switch is for the whole process, so on
-        /// the Mac `rest` hides the pages nobody can see instead.
+        /// the case that matters. Only the presented tab is affected; the
+        /// others are hidden views and stay throttled.
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
             let is_browser = process_type.map(|p| p.to_string().is_empty()).unwrap_or(true);
             let Some(command_line) = command_line.filter(|_| is_browser) else { return };
@@ -692,15 +695,6 @@ wrap_app! {
             };
             command_line.append_switch_with_value(Some(&enable_features), Some(&CefString::from(features.as_str())));
             command_line.append_switch(Some(&CefString::from("disable-backgrounding-occluded-windows")));
-            // Five minutes hidden, a page's timers drop from once a second to
-            // once a minute, which is too slow for a socket's heartbeat.
-            #[cfg(target_os = "macos")]
-            {
-                let disable = CefString::from("disable-features");
-                let set = CefString::from(&command_line.switch_value(Some(&disable))).to_string();
-                let set = if set.is_empty() { "IntensiveWakeUpThrottling".to_owned() } else { format!("{set},IntensiveWakeUpThrottling") };
-                command_line.append_switch_with_value(Some(&disable), Some(&CefString::from(set.as_str())));
-            }
             // DirectComposition crashes the GPU process on some Windows hosts.
             #[cfg(windows)]
             command_line.append_switch(Some(&CefString::from("disable-direct-composition")));
@@ -1104,13 +1098,13 @@ fn shown_tab() -> Option<i32> {
 #[cfg(target_os = "macos")]
 fn apply_layout() {
     let shown = shown_tab();
-    let window_visible = rest::window_visible();
+    // Seen until now, for the rest that counts from it.
+    let left = IN_PANE.swap(shown.unwrap_or(0), Ordering::Relaxed);
+    if shown != Some(left) {
+        touch(left);
+    }
     if let Some(id) = shown {
-        // Seen means drawn where the reader can see it, or a chat growing
-        // under a covered window would keep its page from resting.
-        if window_visible {
-            touch(id);
-        }
+        touch(id);
         wake(id);
     }
     let layout = LAYOUT.lock().unwrap().as_ref().map(|(_, l)| l.clone());
@@ -1136,8 +1130,6 @@ fn apply_layout() {
         // A covered tab stays out of the pane even while active: it is laid
         // out at a shot's or recording's size, and the pane draws a still.
         let show = shown == Some(id) && !automation::covered(id);
-        // In the pane but nobody can see the window: its still stands in.
-        let asleep = rest::resting(id) && !(show && window_visible);
         if show {
             if let (Some(layout), Some(parent)) = (layout.as_ref(), unsafe { view.superview() }) {
                 let parent_height = parent.bounds().size.height;
@@ -1148,7 +1140,6 @@ fn apply_layout() {
                 view.setFrame(frame);
                 cut_hole(view, layout, parent_height);
                 round_foot(view, layout.radius);
-                rest::cover(id, view, &parent, layout);
             }
             if let Some(host) = browser.host() {
                 host.notify_move_or_resize_started();
@@ -1158,28 +1149,22 @@ fn apply_layout() {
         if !show && !view.isHidden() {
             refocus_webview(view);
         }
+        let rests = !show && parked.is_none() && warm.contains(&id) && rest::resting(id);
+        if !rests {
+            rest::end(id, view, show);
+        }
         if let Some((w, h)) = parked {
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), NSSize::new(w as f64, h as f64)));
             view.setHidden(false);
-        } else if !show && warm.contains(&id) && !asleep {
+        } else if !show && warm.contains(&id) && !rests {
             // At its own size, so coming back is a move and never a relayout.
             let size = view.frame().size;
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), size));
             view.setHidden(false);
         } else {
-            let typing = show && asleep && !view.isHidden() && holds_focus(view);
-            view.setHidden(!show || asleep);
-            if typing {
-                rest::owe_keyboard(id, view);
-            }
-        }
-        if !view.isHidden() {
-            rest::unhidden(id);
+            view.setHidden(!show);
         }
     }
-    let in_pane = shown.filter(|&id| !automation::covered(id));
-    rest::uncover_all_but(in_pane);
-    rest::settle_keyboard(in_pane, window_visible);
 }
 
 /// The page sits at the foot of a rounded sheet, and being a native view it
@@ -1226,18 +1211,7 @@ static HOLE: Mutex<Option<HitArea>> = Mutex::new(None);
 /// reach the webview under them while retaining the page's own corner rounding.
 #[cfg(target_os = "macos")]
 fn cut_hole(view: &NSView, layout: &Layout, parent_height: f64) {
-    let shapes = mask_hole(view, layout, parent_height);
-    if shapes.is_empty() {
-        *HOLE.lock().unwrap() = None;
-        return;
-    }
-    adopt_hole_class(view);
-    *HOLE.lock().unwrap() = Some(HitArea { view: view as *const NSView as usize, shapes });
-}
-
-/// The drawing half of `cut_hole`: masks the view's layer and answers what was cut.
-#[cfg(target_os = "macos")]
-fn mask_hole(view: &NSView, layout: &Layout, parent_height: f64) -> Vec<CutShape> {
+    let view_ptr = view as *const NSView as usize;
     // AppKit's origin is the bottom left; the layout's is the top left.
     let in_parent = |x: f64, y: f64, width: f64, height: f64| {
         NSRect::new(NSPoint::new(x, parent_height - y - height), NSSize::new(width, height))
@@ -1262,6 +1236,7 @@ fn mask_hole(view: &NSView, layout: &Layout, parent_height: f64) -> Vec<CutShape
     }
     view.setWantsLayer(true);
     if shapes.is_empty() {
+        *HOLE.lock().unwrap() = None;
         unsafe {
             let layer: *mut AnyObject = msg_send![view, layer];
             if !layer.is_null() {
@@ -1269,8 +1244,10 @@ fn mask_hole(view: &NSView, layout: &Layout, parent_height: f64) -> Vec<CutShape
                 let _: () = msg_send![layer, setMask: none];
             }
         }
-        return shapes;
+        return;
     }
+    adopt_hole_class(view);
+    *HOLE.lock().unwrap() = Some(HitArea { view: view_ptr, shapes: shapes.clone() });
     let bounds = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(layout.width, layout.height));
     let view_y = parent_height - layout.y - layout.height;
     let in_view = |rect: NSRect| {
@@ -1278,9 +1255,9 @@ fn mask_hole(view: &NSView, layout: &Layout, parent_height: f64) -> Vec<CutShape
     };
     unsafe {
         let layer: *mut AnyObject = msg_send![view, layer];
-        let Some(shape) = AnyClass::get(c"CAShapeLayer") else { return shapes };
+        let Some(shape) = AnyClass::get(c"CAShapeLayer") else { return };
         if layer.is_null() {
-            return shapes;
+            return;
         }
         let rule = objc2_foundation::NSString::from_str("even-odd");
         let make_mask = |cut: &CutShape| {
@@ -1303,7 +1280,6 @@ fn mask_hole(view: &NSView, layout: &Layout, parent_height: f64) -> Vec<CutShape
         }
         let _: () = msg_send![layer, setMask: masks[0]];
     }
-    shapes
 }
 
 #[repr(transparent)]
@@ -1409,21 +1385,14 @@ fn hole_base(known: &[(usize, usize)], obj: &AnyObject) -> Option<&'static AnyCl
     }
 }
 
-/// This Mac's server telling the app something, for the pages an agent works on.
+/// A session's turn ended, for the pages its agent used.
 #[cfg(target_os = "macos")]
-pub fn server_said(event: &str, payload: &serde_json::Value) {
-    rest::server_said(event, payload);
+pub fn turn_ended(session: &str) {
+    rest::turn_ended(session);
 }
 
 /// Marks a tab seen now.
 fn touch(id: i32) {
-    #[cfg(target_os = "macos")]
-    rest::used(id);
-    seen(id);
-}
-
-/// Keeps a tab from being discarded, which the one in the pane never is.
-fn seen(id: i32) {
     if let Some(t) = TABS.lock().unwrap().iter_mut().find(|t| t.id == id) {
         t.seen = Instant::now();
     }
@@ -1482,7 +1451,7 @@ fn wake_at(id: i32, destination: Option<&str>) -> Result<i32, String> {
 /// mid-screenshot, and either half of a live popup pair. Main thread.
 fn sweep() {
     if let Some(id) = shown_tab() {
-        seen(id);
+        touch(id);
     }
     if automation::capturing() {
         return;
@@ -1539,12 +1508,6 @@ fn refocus_webview(from: &NSView) {
     }
     let Some(window) = from.window() else { return };
     let Some(parent) = (unsafe { from.superview() }) else { return };
-    focus_webview(&window, &parent);
-}
-
-/// Gives the keyboard to the app's own webview, a child of `parent`.
-#[cfg(target_os = "macos")]
-fn focus_webview(window: &objc2_app_kit::NSWindow, parent: &NSView) {
     // By kind, not name: wry subclasses it as `WryWebView`.
     let Some(wk) = AnyClass::get(c"WKWebView") else { return };
     let subviews = parent.subviews();
@@ -2596,9 +2559,7 @@ fn tab_state(tab: i32) -> Option<(String, String, bool)> {
 async fn awake(tab: i32) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        if let Some(session) = session_of(tab) {
-            rest::worked_on(&session, tab);
-        }
+        rest::worked_on(tab);
         rest::roused(tab).await;
     }
     let waking = TABS.lock().unwrap().iter().any(|t| t.id == tab && t.waking);
@@ -2624,7 +2585,7 @@ async fn awake(tab: i32) -> Result<(), String> {
 async fn open_url(session: &str, url: String, target: automation::OpenTarget) -> Result<i32, String> {
     let id = load(session.to_string(), url, LoadTarget::Agent(target), target == automation::OpenTarget::New)?;
     #[cfg(target_os = "macos")]
-    rest::worked_on(session, id);
+    rest::worked_on(id);
     // Another tab can arrive first if the reader opens one at the same time.
     let start = Instant::now();
     while session_of(id).is_none() {
@@ -2969,8 +2930,6 @@ pub(crate) fn activate(session_id: String, id: i32, focus: bool) -> Result<(), S
             return;
         }
         let focus = focus || browser_holds_focus(&session_id);
-        #[cfg(target_os = "macos")]
-        let focus = focus || rest::owes_keyboard(&session_id);
         set_active(&session_id, Some(id));
         apply_layout();
         // Not a covered tab: it is parked off-screen, and keys landing there

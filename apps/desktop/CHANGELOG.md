@@ -42,7 +42,7 @@ reads:
 ### Fixed
 
 - Skill sync no longer misses the second of two quick edits to a skill.
-- **A page you left stops using your Mac’s processor.** In the built-in browser, a page you have not seen for about 30 seconds stops drawing, also when Carbon is behind another app. Sound, video, calls, downloads and recordings carry on.
+- **A browser tab you left stops using your Mac’s processor.** In the built-in browser, a tab you have not looked at for about 30 seconds stops drawing, and shows its last picture for a moment when you come back. Tabs playing sound or video, in a call, downloading or used by an agent carry on.
 
 ## 0.1.9 · 2026-12-28
 
