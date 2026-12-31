@@ -690,6 +690,63 @@ pub fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     Command::new(bin)
 }
 
+/// Git without its launcher. `Git\cmd\git.exe` only sets `PATH` and `MSYSTEM` and
+/// starts the real git, a second process on every call. Both are set here as it sets
+/// them: without `MSYSTEM` git puts `~/bin` ahead of its own tools, and an `ssh`
+/// there would replace the one it ships.
+#[cfg(windows)]
+pub(crate) fn git_command() -> Command {
+    static DIRECT: OnceLock<Option<(PathBuf, OsString, String)>> = OnceLock::new();
+    let direct = DIRECT.get_or_init(|| {
+        let git = behind_launcher(&search_path("git")?)?;
+        let bin = git.parent()?;
+        let system = bin.parent()?;
+        let tools = system.parent()?.join("usr").join("bin");
+        let inherited = std::env::var_os("PATH")?;
+        let own = git_home().map(|home| home.join("bin"));
+        let dirs = [bin.to_path_buf(), tools].into_iter().chain(own).chain(std::env::split_paths(&inherited));
+        let path = std::env::join_paths(dirs).ok()?;
+        Some((git.clone(), path, system.file_name()?.to_str()?.to_uppercase()))
+    });
+    match direct {
+        // Asked each time: an update to Git can move it while Carbon runs.
+        Some((git, path, system)) if git.is_file() => {
+            let mut command = command(git);
+            command.env("PATH", path).env("MSYSTEM", system);
+            command
+        }
+        _ => command("git"),
+    }
+}
+
+/// The home folder Git for Windows settles on, in its own order.
+#[cfg(windows)]
+fn git_home() -> Option<PathBuf> {
+    let var = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(home) = var("HOME") {
+        return Some(home.into());
+    }
+    let drive = var("HOMEDRIVE").zip(var("HOMEPATH")).map(|(mut drive, path)| {
+        drive.push(path);
+        PathBuf::from(drive)
+    });
+    drive.filter(|home| home.is_dir()).or_else(|| var("USERPROFILE").map(PathBuf::from))
+}
+
+/// The git that Git for Windows' launcher starts, or `None` where `git` is not that launcher.
+#[cfg(windows)]
+fn behind_launcher(git: &Path) -> Option<PathBuf> {
+    let dir = git.parent()?;
+    if !dir.file_name()?.eq_ignore_ascii_case("cmd") {
+        return None;
+    }
+    let root = dir.parent()?;
+    ["ucrt64", "mingw64", "clangarm64", "mingw32"]
+        .iter()
+        .map(|system| root.join(system).join("bin").join("git.exe"))
+        .find(|git| git.is_file())
+}
+
 /// Reads a generated Node shim so arguments never pass through cmd.exe.
 #[cfg(any(windows, test))]
 fn node_shim_script(bin: &Path) -> Option<PathBuf> {
@@ -954,6 +1011,42 @@ pub(crate) fn login_shell() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Compared with the launcher itself, so a version that sets more is caught here.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn git_hands_its_helpers_what_the_launcher_would() {
+        let Some(launcher) = search_path("git").filter(|git| behind_launcher(git).is_some()) else { return };
+        let seen = |mut git: Command| async move {
+            let out = git.args(["-c", "alias.seen=!command -v ssh; echo $MSYSTEM; echo $HOME; echo $PATH", "seen"]).output().await.unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            let mut lines: Vec<String> = String::from_utf8(out.stdout).unwrap().lines().map(Into::into).collect();
+            let path = lines.pop().unwrap();
+            let mut dirs: Vec<String> = Vec::new();
+            for dir in path.split(':') {
+                if !dirs.iter().any(|known| known == dir) {
+                    dirs.push(dir.into());
+                }
+            }
+            (lines, dirs)
+        };
+        assert_eq!(seen(git_command()).await, seen(command(launcher)).await);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_git_for_windows_launcher_is_skipped() {
+        let root = std::env::temp_dir().join(format!("carbon-git-{}", uuid::Uuid::now_v7()));
+        for dir in ["cmd", "mingw64/bin", "shims"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("git.exe"), "").unwrap();
+        }
+        assert_eq!(behind_launcher(&root.join("cmd/git.exe")), Some(root.join("mingw64/bin/git.exe")));
+        assert_eq!(behind_launcher(&root.join("shims/git.exe")), None);
+        std::fs::remove_dir_all(root.join("mingw64")).unwrap();
+        assert_eq!(behind_launcher(&root.join("cmd/git.exe")), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn windows_discovery_honors_executable_extensions_without_picking_powershell_scripts() {

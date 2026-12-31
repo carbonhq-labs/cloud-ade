@@ -17,6 +17,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 const MAX_BYTES: usize = 32 << 20;
 const MAX_FILES: usize = 8192;
@@ -140,26 +141,42 @@ fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// How long a version is believed on its files' stamps alone. NTFS leaves a folder's
+/// listing as it was when a file in it is edited through another hard link, and
+/// opening the file by this path is what brings it up to date.
+const REREAD: Duration = Duration::from_secs(10 * 60);
+
+struct Known {
+    stamp: u64,
+    version: String,
+    expires: Instant,
+}
+
 /// Each skill's version beside the stamps of the files it was read from. Every
 /// connected server asks for all of them twice a minute.
-static VERSIONS: LazyLock<Mutex<HashMap<PathBuf, (u64, String)>>> = LazyLock::new(Default::default);
+static VERSIONS: LazyLock<Mutex<HashMap<PathBuf, Known>>> = LazyLock::new(Default::default);
 
 /// Hashes the names and stamps of every file a [`Folder`] would read, opening none.
-fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<()> {
+/// Answers when the newest of them was written.
+fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<SystemTime> {
+    let mut newest = SystemTime::UNIX_EPOCH;
     let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
-        let meta = entry.path().symlink_metadata()?;
+        // Read off the listing on Windows, where asking the path opens every file.
+        let meta = entry.metadata()?;
         let name = entry.file_name();
         (&name, meta.is_dir(), is_link(&meta)).hash(into);
         if !name.to_str().is_some_and(allowed) || is_link(&meta) {
             continue;
         }
         if meta.is_dir() {
-            stamps(&entry.path(), into)?;
+            newest = newest.max(stamps(&entry.path(), into)?);
             continue;
         }
-        (meta.len(), meta.modified()?, executable(&meta)).hash(into);
+        let modified = meta.modified()?;
+        newest = newest.max(modified);
+        (meta.len(), modified, executable(&meta)).hash(into);
         // Moves on an edit that puts the old modified time back.
         #[cfg(unix)]
         {
@@ -167,7 +184,7 @@ fn stamps(dir: &Path, into: &mut DefaultHasher) -> Result<()> {
             (meta.ino(), meta.ctime(), meta.ctime_nsec()).hash(into);
         }
     }
-    Ok(())
+    Ok(newest)
 }
 
 /// [`snapshot`]'s version alone, from memory while no file of the skill has moved.
@@ -175,17 +192,19 @@ fn version(path: &Path) -> Result<Option<String>> {
     // Taken before the read, so a file changed between the two costs another read.
     let mut hasher = DefaultHasher::new();
     let stamp = match path.symlink_metadata() {
-        Ok(meta) if meta.is_dir() && !is_link(&meta) => stamps(path, &mut hasher).ok().map(|()| hasher.finish()),
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => stamps(path, &mut hasher).ok().map(|newest| (hasher.finish(), newest)),
         _ => None,
     };
-    if let (Some(stamp), Some((known, version))) = (stamp, VERSIONS.lock().unwrap().get(path)) {
-        if *known == stamp {
-            return Ok(Some(version.clone()));
+    if let (Some((stamp, _)), Some(known)) = (stamp, VERSIONS.lock().unwrap().get(path)) {
+        if known.stamp == stamp && Instant::now() < known.expires {
+            return Ok(Some(known.version.clone()));
         }
     }
     let version = snapshot(path)?.map(|s| s.version);
-    if let (Some(stamp), Some(version)) = (stamp, &version) {
-        VERSIONS.lock().unwrap().insert(path.to_owned(), (stamp, version.clone()));
+    // Two edits in one tick of the clock share a stamp, so a skill just written is read again.
+    let settled = |newest: SystemTime| newest.elapsed().is_ok_and(|age| age > Duration::from_secs(2));
+    if let (Some((stamp, _)), Some(version)) = (stamp.filter(|(_, newest)| settled(*newest)), &version) {
+        VERSIONS.lock().unwrap().insert(path.to_owned(), Known { stamp, version: version.clone(), expires: Instant::now() + REREAD });
     }
     Ok(version)
 }
@@ -531,33 +550,53 @@ mod tests {
         let home = std::env::temp_dir().join(format!("carbon-skill-version-{}", uuid::Uuid::now_v7()));
         let skill = home.join("review");
         fs::create_dir_all(skill.join("scripts")).unwrap();
-        fs::write(skill.join("SKILL.md"), "one").unwrap();
+        // Dated an hour back, since a skill just written is never remembered.
+        let start = SystemTime::now() - Duration::from_secs(3600);
+        let write = |file: &str, text: &str, at: u64| {
+            fs::write(skill.join(file), text).unwrap();
+            let file = fs::File::options().write(true).open(skill.join(file)).unwrap();
+            file.set_modified(start + Duration::from_secs(at)).unwrap();
+        };
+        let remember = |version: &str| VERSIONS.lock().unwrap().get_mut(&skill).unwrap().version = version.into();
         let check = |what: &str, before: &str| {
             let now = version(&skill).unwrap().unwrap();
             assert_eq!(now, snapshot(&skill).unwrap().unwrap().version, "{what}");
             assert_ne!(now, before, "{what}");
-            assert_eq!(version(&skill).unwrap().unwrap(), now, "{what}, asked again");
+            remember("from memory");
+            assert_eq!(version(&skill).unwrap().unwrap(), "from memory", "{what}, asked again");
+            remember(&now);
             now
         };
+        write("SKILL.md", "one", 0);
         let v = check("first read", "");
-        let modified = fs::metadata(skill.join("SKILL.md")).unwrap().modified().unwrap();
-        fs::write(skill.join("SKILL.md"), "two").unwrap();
+        write("SKILL.md", "two", 1);
         let v = check("same length", &v);
-        fs::write(skill.join("scripts/run.sh"), "x").unwrap();
+        write("scripts/run.sh", "x", 2);
         let v = check("new nested file", &v);
         #[cfg(unix)]
         let v = {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(skill.join("scripts/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
             let v = check("made executable", &v);
-            fs::write(skill.join("SKILL.md"), "six").unwrap();
-            fs::File::options().write(true).open(skill.join("SKILL.md")).unwrap().set_modified(modified).unwrap();
+            write("SKILL.md", "six", 1);
             check("old modified time put back", &v)
         };
-        #[cfg(not(unix))]
-        let _ = modified;
         fs::remove_file(skill.join("scripts/run.sh")).unwrap();
-        check("file removed", &v);
+        let v = check("file removed", &v);
+
+        let linked = home.join("dotfiles.md");
+        fs::hard_link(skill.join("SKILL.md"), &linked).unwrap();
+        fs::write(&linked, "ten").unwrap();
+        VERSIONS.lock().unwrap().get_mut(&skill).unwrap().expires = Instant::now();
+        let now = version(&skill).unwrap().unwrap();
+        assert_ne!(now, v, "edited through another hard link");
+        assert_eq!(now, snapshot(&skill).unwrap().unwrap().version);
+
+        for text in ["red", "tan", "sky"] {
+            fs::write(skill.join("SKILL.md"), text).unwrap();
+            let now = version(&skill).unwrap().unwrap();
+            assert_eq!(now, snapshot(&skill).unwrap().unwrap().version, "edits in quick succession");
+        }
         fs::remove_file(skill.join("SKILL.md")).unwrap();
         assert!(version(&skill).is_err(), "a folder that is no skill any more is not remembered as one");
         fs::remove_dir_all(home).unwrap();

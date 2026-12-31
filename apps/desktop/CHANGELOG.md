@@ -33,6 +33,16 @@ reads:
   roadmap's vote store from `apps/web/.env.local` (`vercel env pull`) and
   freezes the counts here.
 
+## Unreleased
+
+### Improved
+
+- **Carbon stays quiet in the background on Windows.** Creating a worktree or installing packages no longer keeps a processor core busy, and unchanged shared Atom files are no longer read again every few seconds.
+
+### Fixed
+
+- Skill sync no longer misses the second of two quick edits to a skill.
+
 ## 0.1.9 · 2026-12-28
 
 ### New
