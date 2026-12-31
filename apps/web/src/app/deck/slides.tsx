@@ -814,7 +814,7 @@ export const SLIDES: Slide[] = [
               <img className={s.portrait} src="/deck/matthieu.jpg" alt="" width={80} height={80} />
               <div>
                 <p className={s.founderName}>Matthieu Duchatellier</p>
-                <p className={s.cardKicker}>Founder · product manager and design engineer</p>
+                <p className={s.cardKicker}>Founder and Head of Product</p>
                 <ul className={s.list}>
                   <li>Built Carbon end to end and designed the Carbon Sans typeface</li>
                   <li>Co-founder and product designer, Wondertale, Oct 2024 – Dec 2026: helped clients bring in $3M of revenue and funding</li>
@@ -830,7 +830,7 @@ export const SLIDES: Slide[] = [
               <img className={s.portrait} src="/deck/lucas.jpg" alt="" width={80} height={80} />
               <div>
                 <p className={s.founderName}>Lucas Huang</p>
-                <p className={s.cardKicker}>Co-founder · founding designer</p>
+                <p className={s.cardKicker}>Founder and Head of Design</p>
                 <ul className={s.list}>
                   <li>Designed Carbon&apos;s visual branding and built the website</li>
                   <li>Built an AI product to save and reproduce designs and animations directly in code</li>
@@ -847,7 +847,7 @@ export const SLIDES: Slide[] = [
           <div className={s.hires}>
             <p className={s.cardKicker}>Open roles <Tag kind="placeholder" /></p>
             <div className={s.roles}>
-              {["CTO", "Founding Sales, Global", "Founding Marketing, Global", "Founding engineer, Desktop", "Founding engineer, Cloud", "Founding engineer, Mobile", "Design engineer, canvas", "Developer community lead"].map((role) => (
+              {["Chief Technology Officer", "Founding Sales, Global", "Founding Marketing, Global", "Founding engineer, Desktop", "Founding engineer, Cloud", "Founding engineer, Mobile", "Design engineer, canvas", "Developer community lead"].map((role) => (
                 <div key={role} className={s.slot}>{role}</div>
               ))}
             </div>

@@ -557,8 +557,8 @@ export function lifetimeValue(price: number, margin: number, churn: number) {
 export const CAP_TABLE = {
   holding: [
     { holder: "Matthieu Duchatellier, founder", share: 0.64 },
-    { holder: "Lucas Huang, co-founder", share: 0.12 },
-    { holder: "CTO", share: 0.15 },
+    { holder: "Lucas Huang, founder", share: 0.12 },
+    { holder: "Chief Technology Officer", share: 0.15 },
     { holder: "Founding Sales, Global", share: 0.05 },
     { holder: "Founding Marketing, Global", share: 0.04 },
   ],
