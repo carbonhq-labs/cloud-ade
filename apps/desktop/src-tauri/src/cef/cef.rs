@@ -54,6 +54,9 @@ pub mod passwords;
 #[cfg(target_os = "macos")]
 #[path = "extensions/extensions.rs"]
 pub mod extensions;
+#[cfg(target_os = "macos")]
+#[path = "rest.rs"]
+mod rest;
 #[path = "annotate.rs"]
 mod annotate;
 #[path = "downloads.rs"]
@@ -93,9 +96,13 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 /// off-screen rather than hidden, because a hidden view drops its painted
 /// frame and draws white until Chromium paints again — the flash on every tab
 /// switch. Parked, the frame is still there and coming back is a move.
-/// Capped, since a parked tab keeps running as if on screen.
+/// Capped, since a parked tab keeps running as if on screen, and on the Mac
+/// hidden after all once unseen for a while (`rest`).
 static WARM: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
 const WARM_TABS: usize = 4;
+/// The tab the last `apply_layout` put in the pane, or 0.
+#[cfg(target_os = "macos")]
+static IN_PANE: AtomicI32 = AtomicI32::new(0);
 
 struct Tab {
     id: i32,
@@ -407,6 +414,7 @@ fn start() -> Option<bool> {
     {
         start_pump(app.clone());
         extensions::started(starting);
+        rest::init();
     }
     #[cfg(target_os = "linux")]
     linux::READY.store(true, Ordering::Release);
@@ -1090,6 +1098,11 @@ fn shown_tab() -> Option<i32> {
 #[cfg(target_os = "macos")]
 fn apply_layout() {
     let shown = shown_tab();
+    // Seen until now, for the rest that counts from it.
+    let left = IN_PANE.swap(shown.unwrap_or(0), Ordering::Relaxed);
+    if shown != Some(left) {
+        touch(left);
+    }
     if let Some(id) = shown {
         touch(id);
         wake(id);
@@ -1136,10 +1149,14 @@ fn apply_layout() {
         if !show && !view.isHidden() {
             refocus_webview(view);
         }
+        let rests = !show && parked.is_none() && warm.contains(&id) && rest::resting(id);
+        if !rests {
+            rest::end(id, view, show);
+        }
         if let Some((w, h)) = parked {
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), NSSize::new(w as f64, h as f64)));
             view.setHidden(false);
-        } else if !show && warm.contains(&id) {
+        } else if !show && warm.contains(&id) && !rests {
             // At its own size, so coming back is a move and never a relayout.
             let size = view.frame().size;
             view.setFrame(NSRect::new(NSPoint::new(-20000.0, 0.0), size));
@@ -1368,6 +1385,12 @@ fn hole_base(known: &[(usize, usize)], obj: &AnyObject) -> Option<&'static AnyCl
     }
 }
 
+/// A session's turn ended, for the pages its agent used.
+#[cfg(target_os = "macos")]
+pub fn turn_ended(session: &str) {
+    rest::turn_ended(session);
+}
+
 /// Marks a tab seen now.
 fn touch(id: i32) {
     if let Some(t) = TABS.lock().unwrap().iter_mut().find(|t| t.id == id) {
@@ -1480,14 +1503,10 @@ fn sweep() {
 /// tab being put back must not take focus off the presented page.
 #[cfg(target_os = "macos")]
 fn refocus_webview(from: &NSView) {
-    let Some(window) = from.window() else { return };
-    let holds = window
-        .firstResponder()
-        .and_then(|r| r.downcast_ref::<NSView>().map(|v| v.isDescendantOf(from)))
-        .unwrap_or(false);
-    if !holds {
+    if !holds_focus(from) {
         return;
     }
+    let Some(window) = from.window() else { return };
     let Some(parent) = (unsafe { from.superview() }) else { return };
     // By kind, not name: wry subclasses it as `WryWebView`.
     let Some(wk) = AnyClass::get(c"WKWebView") else { return };
@@ -1497,19 +1516,22 @@ fn refocus_webview(from: &NSView) {
     }
 }
 
+/// Whether the first responder sits inside this view.
+#[cfg(target_os = "macos")]
+fn holds_focus(view: &NSView) -> bool {
+    view.window()
+        .and_then(|w| w.firstResponder())
+        .and_then(|r| r.downcast_ref::<NSView>().map(|v| v.isDescendantOf(view)))
+        .unwrap_or(false)
+}
+
 /// Whether the first responder sits inside one of the session's tab views.
 /// Main thread only.
 #[cfg(target_os = "macos")]
 fn browser_holds_focus(session: &str) -> bool {
     let views: Vec<usize> =
         TABS.lock().unwrap().iter().filter(|t| t.session == session && t.view != 0).map(|t| t.view).collect();
-    views.into_iter().any(|view| {
-        let view: &NSView = unsafe { &*(view as *const NSView) };
-        view.window()
-            .and_then(|w| w.firstResponder())
-            .and_then(|r| r.downcast_ref::<NSView>().map(|v| v.isDescendantOf(view)))
-            .unwrap_or(false)
-    })
+    views.into_iter().any(|view| holds_focus(unsafe { &*(view as *const NSView) }))
 }
 
 /// Unhides a tab's view off-screen, so Chromium treats it as visible and
@@ -1557,8 +1579,28 @@ wrap_client! {
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(downloads::CarbonDownload::new(self.session.clone(), self.tab))
         }
+        #[cfg(target_os = "macos")]
+        fn audio_handler(&self) -> Option<AudioHandler> {
+            Some(CarbonAudio::new(self.tab))
+        }
         fn focus_handler(&self) -> Option<FocusHandler> {
             Some(CarbonFocus::new(self.session.clone()))
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+wrap_audio_handler! {
+    struct CarbonAudio {
+        tab: i32,
+    }
+
+    impl AudioHandler {
+        /// Asked each time the page starts to make a sound. `0` takes no copy
+        /// of it, so it plays as if nobody had asked.
+        fn audio_parameters(&self, _browser: Option<&mut Browser>, _params: Option<&mut AudioParameters>) -> ::std::os::raw::c_int {
+            rest::heard(self.tab);
+            0
         }
     }
 }
@@ -1746,6 +1788,7 @@ wrap_life_span_handler! {
             {
                 passwords::forget(id);
                 extensions::tab_closed(id);
+                rest::forget(id);
             }
             let session = self.session.clone();
             // A discarded tab keeps its entry; only the browser goes.
@@ -1931,6 +1974,12 @@ wrap_display_handler! {
                 t.url = url;
             });
         }
+
+        #[cfg(target_os = "macos")]
+        fn on_media_access_change(&self, _browser: Option<&mut Browser>, video: ::std::os::raw::c_int, audio: ::std::os::raw::c_int) {
+            rest::in_call(self.tab, video != 0 || audio != 0);
+        }
+
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(CefString::to_string).unwrap_or_default();
             if let Some((session, url)) = history_target(self.tab) {
@@ -2053,6 +2102,7 @@ wrap_load_handler! {
         fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
             let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
             passwords::watch(self.tab, &CefString::from(&frame.url()).to_string());
+            rest::new_page(self.tab);
         }
 
         /// A new main-frame document: the page colour script goes in, and an
@@ -2507,6 +2557,11 @@ fn tab_state(tab: i32) -> Option<(String, String, bool)> {
 /// on a live one. The wake is asked for again each round: a tab still
 /// closing when the verb arrived is not a ghost yet, and `wake` skips it.
 async fn awake(tab: i32) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        rest::worked_on(tab);
+        rest::roused(tab).await;
+    }
     let waking = TABS.lock().unwrap().iter().any(|t| t.id == tab && t.waking);
     if browser_of(tab).is_some() && !waking {
         return Ok(());
@@ -2529,6 +2584,8 @@ async fn awake(tab: i32) -> Result<(), String> {
 
 async fn open_url(session: &str, url: String, target: automation::OpenTarget) -> Result<i32, String> {
     let id = load(session.to_string(), url, LoadTarget::Agent(target), target == automation::OpenTarget::New)?;
+    #[cfg(target_os = "macos")]
+    rest::worked_on(id);
     // Another tab can arrive first if the reader opens one at the same time.
     let start = Instant::now();
     while session_of(id).is_none() {
@@ -2829,6 +2886,8 @@ fn load(session_id: String, url: String, target: LoadTarget, activate: bool) -> 
             },
         };
         if let Some((id, frame)) = tab.and_then(|id| Some((id, browser_of(id)?.main_frame()?))) {
+            #[cfg(target_os = "macos")]
+            rest::rouse(id);
             frame.load_url(Some(&CefString::from(url.as_str())));
             // Drawn at once, as a browser does: the address otherwise
             // waits for the commit, and a page that never answers never
