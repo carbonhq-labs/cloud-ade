@@ -188,11 +188,13 @@
 .mapTop { top: 18px; }
 .mapBottom { bottom: 18px; }
 .mapAxis { display: flex; justify-content: space-between; margin-top: 14px; padding-inline: 24px; font: 500 14px/1 var(--font-sans); color: var(--muted); }
-.point { position: absolute; translate: -6px -50%; display: flex; align-items: center; gap: 7px; font-size: 15px; white-space: nowrap; }
-.point::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
-.point[data-left] { flex-direction: row-reverse; translate: calc(-100% + 6px) -50%; }
-.point[data-carbon] { font-size: 20px; font-weight: 600; color: var(--accent); }
-.point[data-carbon]::before { width: 18px; height: 18px; background: var(--accent); }
+/* Filled, so an axis never runs through a name. */
+.point { position: absolute; z-index: 1; translate: -13px -50%; display: flex; align-items: center; gap: 8px; font-size: 15px; white-space: nowrap; background: var(--wash); }
+.point :is(img, svg) { width: 26px; height: 26px; object-fit: contain; }
+.point img[src$=".png"] { border-radius: 6px; }
+.point[data-left] { flex-direction: row-reverse; translate: calc(-100% + 13px) -50%; }
+.point[data-carbon] { translate: -17px -50%; font-size: 20px; font-weight: 600; color: var(--accent); }
+.point[data-carbon] svg { width: 34px; height: 34px; }
 
 .matrix { width: 100%; border-collapse: collapse; font-size: 17px; }
 .matrix th, .matrix td { padding: 13px 10px; border-bottom: 1px solid var(--line); text-align: center; }

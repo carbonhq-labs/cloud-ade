@@ -1,4 +1,8 @@
 import type { ReactNode } from "react";
+import { ClaudeGlyph } from "@/components/ClaudeGlyph";
+import { GrokGlyph } from "@/components/GrokGlyph";
+import { OpenAIGlyph } from "@/components/OpenAIGlyph";
+import { OrbMark } from "@/components/Wordmark";
 import { REPO } from "@/lib/links";
 import { count, money, pct } from "./format";
 import { Molecule } from "./Molecule";
@@ -69,6 +73,22 @@ function Week({ name, low, high, columns, carbon }: { name: string; low: number;
     </div>
   );
 }
+
+/// Each product's own mark on the competitor map; a string is a file in `/deck/logos`.
+const MAP: { name: string; x: number; y: number; logo: string | ((props: { className?: string }) => ReactNode); carbon?: boolean; labelLeft?: boolean }[] = [
+  { name: "Carbon", x: 7, y: 9, logo: OrbMark, carbon: true },
+  { name: "Wonder", x: 7, y: 8, logo: "wonder.svg" },
+  { name: "pen.dev", x: 8, y: 7, logo: "pencil.png" },
+  { name: "Figma", x: 4, y: 8, logo: "figma.svg", labelLeft: true },
+  { name: "Orca", x: 10, y: 5, logo: "orca.png", labelLeft: true },
+  { name: "T3 Code", x: 8, y: 2, logo: "t3.png", labelLeft: true },
+  { name: "Emdash", x: 9, y: 2, logo: "emdash.svg" },
+  { name: "Capy", x: 8, y: 3, logo: "capy.svg" },
+  { name: "Claude Code", x: 1, y: 5, logo: ClaudeGlyph },
+  { name: "Codex app", x: 1, y: 6, logo: OpenAIGlyph },
+  { name: "Grok Build", x: 3, y: 2, logo: GrokGlyph },
+  { name: "Antigravity", x: 3, y: 3, logo: "antigravity.svg" },
+];
 
 function Mark({ v }: { v: string }) {
   if (v === "y") return <span className={s.dot} aria-label="Yes" />;
@@ -639,7 +659,7 @@ export const SLIDES: Slide[] = [
               ["Labs' own apps", "Claude Code desktop, Codex app, Google Antigravity, Grok Build (formerly Cursor)", "One vendor's models, bundled free in $20–200 plans"],
               ["Open-source ADEs", "T3 Code, Orca, Emdash, Synara, Paseo, Nimbalyst", "Free, code only; Orca and T3 Code lead on stars"],
               ["Cloud and paid ADEs", "Capy, Paradev, Conductor (bought by Meta, shut)", "$20–200 a month for cloud machines"],
-              ["Design tools", "Figma, Paper, Pencil, Wonder", "Adding agents to their own canvas"],
+              ["Design tools", "Figma, Paper, pen.dev, Wonder", "Adding agents to their own canvas"],
             ].map(([group, names, note]) => (
               <div key={group} className={s.landscapeRow}><p className={s.cardTitle}>{group}</p><p>{names}</p><em>{note}</em></div>
             ))}
@@ -648,13 +668,12 @@ export const SLIDES: Slide[] = [
           <div className={s.map}>
             <span className={s.mapTop}>↑ Code, design, docs</span>
             <span className={s.mapBottom}>↓ Code only</span>
-            {([
-              ["Carbon", 7, 9, true], ["Wonder", 7, 8], ["Pencil", 8, 7], ["Figma", 4, 8], ["Orca", 10, 5],
-              ["T3 Code", 8, 2, false, true], ["Emdash", 9, 2], ["Capy", 8, 3], ["Claude Code", 1, 5], ["Codex app", 1, 6],
-              ["Grok Build", 3, 2], ["Antigravity", 3, 3],
-            ] as [string, number, number, boolean?, boolean?][]).map(([name, x, y, carbon, labelLeft]) => (
+            {MAP.map(({ name, x, y, logo: Logo, carbon, labelLeft }) => (
               <span key={name} className={s.point} data-carbon={carbon || undefined} data-left={labelLeft || undefined}
-                style={{ left: `${8 + x * 8.4}%`, top: `${92 - y * 8.4}%` }}>{name}</span>
+                style={{ left: `${8 + x * 8.4}%`, top: `${92 - y * 8.4}%` }}>
+                {typeof Logo === "string" ? <img src={`/deck/logos/${Logo}`} alt="" /> : <Logo />}
+                {name}
+              </span>
             ))}
           </div>
           <figcaption className={s.mapAxis}><span>← One vendor&apos;s agent</span><span>Any agent →</span></figcaption>
