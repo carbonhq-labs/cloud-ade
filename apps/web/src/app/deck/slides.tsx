@@ -348,7 +348,7 @@ export const SLIDES: Slide[] = [
   {
     id: "workspace", chapter: "Purpose",
     render: () => (
-      <Step no="01" when="The product · now" title="A free, open-source workspace" visual={<WorkspaceWindow />}>
+      <Step no="01" when="The product core" title="A free, open-source workspace" visual={<WorkspaceWindow />}>
         Write code, design on a canvas and make documents and videos beside Claude Code, Codex, pi, Grok, Antigravity, fx, Mistral or any ACP agent.
       </Step>
     ),
