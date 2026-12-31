@@ -92,7 +92,8 @@ fn arm(session_id: String, at: String, sink: Sink) {
         let sent = manager()
             .send_msg(
                 &item.session_id, PROMPT, None, &[], &[], &[], item.harness, item.model, item.effort,
-                item.permission_mode, item.fast, &item.cwd, None, crate::session::Checkout::Current, false,
+                item.permission_mode, item.fast, &item.cwd, None, crate::session::Checkout::Current,
+                crate::session::PromptTarget::Existing,
                 None, false, None, None, Some(&at), None, &sink,
             )
             .await;

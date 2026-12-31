@@ -179,7 +179,7 @@ pub async fn init(
         // unless asked (v2.1.322), and with them the task list the pinned
         // summary draws. Read off the bundle, undocumented.
         .env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
-        .envs(mcp_wait::child_env(waits_for_mcp, model, [cwd, session_cwd]).await)
+        .envs(mcp_wait::child_env(waits_for_mcp, model, [cwd, session_cwd], &extra).await)
         .env("PATH", crate::harness::agent_path(&bin))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

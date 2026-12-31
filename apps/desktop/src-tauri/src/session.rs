@@ -836,9 +836,12 @@ pub(crate) struct TaskActivity {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PromptTarget {
+pub(crate) enum PromptTarget {
     Existing,
     New,
+    /// New, with a person at the composer: the one prompt that may start ahead
+    /// of its MCP servers.
+    Composed,
     Automation,
 }
 
@@ -1102,7 +1105,7 @@ impl SessionManager {
 
     /// Routes a prompt to a session: spawns a new child, reuses a live one, or
     /// respawns via `--resume` when the id is known but its process is gone.
-    pub async fn send_msg(
+    pub(crate) async fn send_msg(
         &self,
         session_id: &str,
         prompt: &str,
@@ -1130,7 +1133,7 @@ impl SessionManager {
         // user picks it, so by here the tree is already on it.
         branch: Option<&str>,
         checkout: Checkout<'_>,
-        is_new_session: bool,
+        target: PromptTarget,
         // Set only for a session created over the orchestration socket. The
         // composer never has one, and it is recorded rather than acted on —
         // the depth cap reads it back off the index on the *next* create.
@@ -1159,8 +1162,7 @@ impl SessionManager {
         self.send_msg_inner(
             session_id, prompt, canvas_target, annotations, attachment_paths, issue_ids, harness, model, effort,
             permission_mode, fast, cwd, branch, checkout,
-            if is_new_session { PromptTarget::New } else { PromptTarget::Existing },
-            parent_session_id, hidden, title, from, claim_continue, delivery, app, None, None,
+            target, parent_session_id, hidden, title, from, claim_continue, delivery, app, None, None,
         ).await
     }
 
@@ -1205,9 +1207,6 @@ impl SessionManager {
         mut dispatch: Option<&mut crate::orchestration::inbox::Dispatch>,
     ) -> Result<SendOutcome> {
         let is_new_session = target != PromptTarget::Existing;
-        // An Atom's routine reaches its chat as a message from the chat itself.
-        let unattended = target == PromptTarget::Automation
-            || from.as_ref().is_some_and(|from| from.session_id == session_id);
         let _counted = Sending::enter().await;
         let model = if matches!(harness, Harness::Acp(_)) && !is_new_session && !model.is_unset()
             && get_session_index_item(session_id).await?.is_some_and(|item| item.model == model) {
@@ -1438,7 +1437,8 @@ impl SessionManager {
                 spawn_worktree,
                 is_new_session,
                 None,
-                claude_code::mcp_wait::needs_servers(prompt, &mcp_servers, unattended),
+                // Nobody watches the others' first turn, to notice a tool it missed.
+                target != PromptTarget::Composed || claude_code::mcp_wait::needs_servers(prompt, &mcp_servers),
                 app,
             )
             .await.inspect_err(|_| product_metrics::launch_failed())?;
@@ -1901,7 +1901,9 @@ impl SessionManager {
             pending_worktree.as_deref(),
             handoff.is_some() || indexed.as_ref().is_some_and(|i| i.handoff_pending && harness == Harness::ClaudeCode),
             cli_fork,
-            claude_code::mcp_wait::needs_servers(prompt, mcp_servers, unattended),
+            // The conversation may call a tool it already knows, which the CLI
+            // holds for 10s only once the turn has started.
+            true,
             app,
         )
         .await.inspect_err(|_| product_metrics::launch_failed())?;
@@ -5239,6 +5241,93 @@ mod tests {
         assert!(!worktree_in_use(&owner, "different", &[borrower.clone()]));
         borrower.archived = true;
         assert!(!worktree_in_use(&owner, "shared", &[owner.clone(), borrower]));
+    }
+
+    /// Which sends start Claude ahead of its MCP servers, read off the child
+    /// `send_msg` really spawns. A process of its own, since the path to
+    /// `claude`, the home folder and the environment are all process-wide.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_new_thread_from_the_composer_starts_without_its_servers() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("carbon-waits-{}", uuid::Uuid::now_v7()));
+        let (bin, home, project) = (dir.join("bin"), dir.join("home"), dir.join("project"));
+        for folder in [&bin, &home, &project] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        // Notes what it was told, takes one prompt and leaves, so the next send resumes.
+        let claude = "#!/bin/sh\ncase \"$*\" in *--input-format*) ;; *) exit 0 ;; esac\n\
+            echo \"${CLAUDE_CODE_MCP_STARTUP_WAIT_MS-waits}\" >> \"$CARBON_WAITS_LOG\"\nread -r line\n";
+        std::fs::write(bin.join("claude"), claude).unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "session::tests::sends_of_every_kind", "--nocapture"])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", &home)
+            .env("SHELL", "/bin/sh")
+            .env("TMPDIR", &dir)
+            .env("CARBON_HOME", dir.join("carbon"))
+            .env("CARBON_NO_ANALYTICS", "1")
+            .env("CARBON_WAITS_LOG", dir.join("log"))
+            .env("CARBON_WAITS_PROJECT", &project)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    }
+
+    /// The process [`only_a_new_thread_from_the_composer_starts_without_its_servers`]
+    /// runs. Does nothing when run any other way.
+    #[tokio::test]
+    #[ignore = "run by the test above"]
+    async fn sends_of_every_kind() {
+        let (Ok(log), Ok(project)) = (std::env::var("CARBON_WAITS_LOG"), std::env::var("CARBON_WAITS_PROJECT")) else {
+            return;
+        };
+        let sink = Sink::new(|_, _| {});
+        let model = || crate::models::default_model_for(Harness::ClaudeCode).unwrap();
+        let spawns = || std::fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+        // What the child spawned for this send was told.
+        let told = |before: usize| async move {
+            for _ in 0..1000 {
+                if let Some(line) = spawns().get(before) {
+                    return line.clone();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("no child was spawned");
+        };
+        let send = |id: String, prompt: &'static str, target: PromptTarget| {
+            let (sink, project) = (&sink, project.as_str());
+            async move {
+                let before = spawns().len();
+                manager().send_msg(
+                    &id, prompt, None, &[], &[], &[], Harness::ClaudeCode, model(), None, ApprovalPolicy::Manual, false,
+                    project, None, Checkout::Current, target, None, false, Some("Waits"), None, None, None, sink,
+                ).await.unwrap();
+                told(before).await
+            }
+        };
+        let id = || uuid::Uuid::now_v7().to_string();
+
+        let thread = id();
+        assert_eq!(send(thread.clone(), "Fix the bug", PromptTarget::Composed).await, "0", "sent from the composer");
+        // Its child has left, or this prompt would go to that one.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(send(thread, "Go on", PromptTarget::Existing).await, "waits", "resumed");
+        assert_eq!(send(id(), "Fix the bug", PromptTarget::New).await, "waits", "started by an agent or the CLI");
+        assert_eq!(send(id(), "/mcp__linear__plan", PromptTarget::Composed).await, "waits", "names a server");
+        let before = spawns().len();
+        manager().send_automation(
+            &id(), "Fix the bug", &project, "Waits", Harness::ClaudeCode, model(), None, ApprovalPolicy::Manual, &sink,
+        ).await.unwrap();
+        assert_eq!(told(before).await, "waits", "an automation");
+
+        let agents = std::path::Path::new(&project).join(".claude/agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        std::fs::write(agents.join("tracker.md"), "---\nname: tracker\ntools: Read, mcp__linear__search\n---\n").unwrap();
+        assert_eq!(send(id(), "Fix the bug", PromptTarget::Composed).await, "waits", "an agent names a server's tool");
     }
 
     /// `steer` tells a send that failed after the bubble was logged from one

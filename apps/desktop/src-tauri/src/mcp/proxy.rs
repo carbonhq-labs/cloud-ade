@@ -1385,7 +1385,7 @@ for line in sys.stdin:
 
     /// One turn of Claude Code started as a thread starts it, behind this proxy, with
     /// a server that takes 3s to start and one that dies at once. Timed from the spawn.
-    async fn live_turn(id: &str, new: bool, waits: bool, model: &str, plan: bool, cwd: &str, tree: Option<&str>, prompt: &str) -> LiveTurn {
+    async fn live_turn(id: &str, waits: bool, model: &str, plan: bool, cwd: &str, tree: Option<&str>, prompt: &str) -> LiveTurn {
         use crate::events::ApprovalPolicy;
         use crate::harness::claude_code;
         use std::time::Instant;
@@ -1400,7 +1400,7 @@ for line in sys.stdin:
         let mode = if plan { ApprovalPolicy::Plan } else { ApprovalPolicy::BypassPermissions };
         let session_cwd = tree.map_or(cwd.to_owned(), |name| format!("{cwd}/.claude/worktrees/{name}"));
         let started = Instant::now();
-        let mut session = claude_code::init(id, &model, None, mode, false, cwd, &session_cwd, tree, new, None, waits, &sink, &proxy).await.unwrap();
+        let mut session = claude_code::init(id, &model, None, mode, false, cwd, &session_cwd, tree, true, None, waits, &sink, &proxy).await.unwrap();
         session.send_msg(prompt, &[], &[], &[], None, &[], None, None, None, &sink).await.unwrap();
         let mut out = LiveTurn { init: 0, text: 0, tools: vec![], servers: Value::Null };
         tokio::time::timeout(Duration::from_secs(60), async {
@@ -1417,7 +1417,7 @@ for line in sys.stdin:
             }
         }).await.unwrap();
         session.kill_tree().await.unwrap();
-        println!("new={new} waits={waits} plan={plan} tree={} init={}ms text={}ms tools={} servers={}", tree.is_some(), out.init, out.text, out.tools.len(), out.servers);
+        println!("waits={waits} plan={plan} tree={} init={}ms text={}ms tools={} servers={}", tree.is_some(), out.init, out.text, out.tools.len(), out.servers);
         out
     }
 
@@ -1436,23 +1436,18 @@ for line in sys.stdin:
 
     /// Run with `--nocapture` for the timings.
     #[test]
-    #[ignore = "uses a signed-in Claude Code account for 10 short prompts"]
+    #[ignore = "uses a signed-in Claude Code account for 5 short prompts"]
     fn live_first_turn_does_not_wait_for_a_slow_server() {
         runtime().block_on(async {
             let dir = live_folder();
             let cwd = dir.to_str().unwrap();
+            let id = || uuid::Uuid::now_v7().to_string();
             for waits in [true, false, true, false] {
-                let id = uuid::Uuid::now_v7().to_string();
-                for new in [true, false] {
-                    let turn = live_turn(&id, new, waits, "haiku", false, cwd, None, "Reply with just: ok").await;
-                    assert_eq!(turn.init > 2500, waits, "init came at {}ms", turn.init);
-                }
+                let turn = live_turn(&id(), waits, "haiku", false, cwd, None, "Reply with just: ok").await;
+                assert_eq!(turn.init > 2500, waits, "init came at {}ms", turn.init);
             }
-            let id = uuid::Uuid::now_v7().to_string();
-            for (new, ask) in [(true, ASK), (false, "Look up ticket 43 there too. One short sentence.")] {
-                let turn = live_turn(&id, new, false, "opus", false, cwd, None, ask).await;
-                assert!(turn.init < 2500 && turn.reached("acme"), "{:?}", turn.tools);
-            }
+            let turn = live_turn(&id(), false, "opus", false, cwd, None, ASK).await;
+            assert!(turn.init < 2500 && turn.reached("acme"), "{:?}", turn.tools);
             std::fs::remove_dir_all(dir).unwrap();
         });
     }
@@ -1463,7 +1458,7 @@ for line in sys.stdin:
         runtime().block_on(async {
             let dir = live_folder();
             let id = uuid::Uuid::now_v7().to_string();
-            let turn = live_turn(&id, true, false, "opus", true, dir.to_str().unwrap(), Some("calm-owl"), ASK).await;
+            let turn = live_turn(&id, false, "opus", true, dir.to_str().unwrap(), Some("calm-owl"), ASK).await;
             assert!(turn.init < 2500 && turn.reached("acme"), "{:?}", turn.tools);
             std::fs::remove_dir_all(dir).unwrap();
         });

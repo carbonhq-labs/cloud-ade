@@ -719,7 +719,7 @@ async fn bootstrap(service: &Service, atom: &Atom, model: Option<ModelId>, promp
             &folder.to_string_lossy(),
             None,
             session::Checkout::Current,
-            true,
+            session::PromptTarget::New,
             None,
             false,
             Some(&name),

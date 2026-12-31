@@ -373,7 +373,7 @@ async fn send_msg(
             cwd,
             branch,
             checkout,
-            is_new_session,
+            if is_new_session { session::PromptTarget::Composed } else { session::PromptTarget::Existing },
             // The composer never has a parent, and its prompts are the user's
             // own; only the orchestration socket sets either — or hides one.
             None,
