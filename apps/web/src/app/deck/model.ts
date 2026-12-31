@@ -22,7 +22,7 @@ type Offer = {
 export const PLANS = [
   { name: "Plus", price: 19, minutes: 10_000, credits: 5, documents: 50_000, brain: 3 },
   { name: "Pro", price: 100, minutes: 65_000, credits: 20, documents: 500_000, brain: 17 },
-  { name: "Max", price: 200, minutes: 270_000, credits: 50, documents: 1_000_000, brain: 35 },
+  { name: "Max", price: 200, minutes: 150_000, credits: 50, documents: 1_000_000, brain: 35 },
 ] as const;
 
 /// The goal's average enterprise account. Its Brain is assumed to cost what Max's does.
