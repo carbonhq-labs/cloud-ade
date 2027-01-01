@@ -1120,7 +1120,7 @@ async fn dispatch_inner(
         Request::Secret(request) => Ok(Response::Secret {
             data: crate::secrets::request(request, app).await.map_err(anyhow::Error::msg)?,
         }),
-        Request::Canvas(request) => Ok(Response::Canvas { data: crate::canvas_commands::request(request, app).await? }),
+        Request::Canvas(request) => Ok(Response::Canvas { data: crate::canvas_commands::request(request, agent_name(ceiling).await.as_deref(), app).await? }),
         Request::Pages(request) => Ok(Response::Pages {
             data: crate::pages::request(request, agent_name(ceiling).await.as_deref(), app).await.map_err(anyhow::Error::msg)?,
         }),

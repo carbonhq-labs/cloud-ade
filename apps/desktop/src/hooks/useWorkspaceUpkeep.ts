@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { closeWorkspaceDocuments, sendKeptDrafts } from "@/hooks/usePageDocument";
 import { useWorkspaceState } from "@/hooks/useWorkspaceItems";
-import { sendKeptCanvases } from "@/lib/sharedCanvas";
 import { closeServerTabs, editSpaceTabs } from "@/lib/spaceTabs";
 import type { ServerId } from "@/lib/transport";
 import { useSpacesWorkspace } from "@/lib/workspaceCloud";
@@ -13,9 +12,7 @@ export function useWorkspaceUpkeep() {
   const state = useWorkspaceState(server, true);
   const reachable = state?.online && !state.error ? server : undefined;
   useEffect(() => {
-    if (!reachable) return;
-    void sendKeptDrafts(reachable);
-    void sendKeptCanvases(reachable);
+    if (reachable) void sendKeptDrafts(reachable);
   }, [reachable]);
   const open = state?.refused ? undefined : server;
   const before = useRef<ServerId | undefined>(undefined);

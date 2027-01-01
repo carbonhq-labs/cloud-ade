@@ -8,6 +8,8 @@
 
 mod canvas;
 mod file;
+mod live;
+mod patch;
 mod ports;
 
 use std::collections::HashMap;
@@ -16,8 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use canvas::{Canvas, Say};
+use canvas::{Canvas, Heard, Say};
 use file::Unread;
+use live::Me;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -55,14 +58,17 @@ struct Request {
 #[serde(tag = "do", rename_all = "camelCase")]
 enum Ask {
     /// Opens a canvas, or answers with the one already open.
-    Open { path: PathBuf, #[serde(default)] converted: Option<Value> },
+    /// `shared` is who works on a canvas that belongs to a workspace.
+    Open { path: PathBuf, #[serde(default)] converted: Option<Value>, #[serde(default)] shared: Option<Me> },
+    /// What the workspace's service said of an open shared canvas.
+    Hear { path: PathBuf, heard: Heard },
+    /// Whether a shared canvas's copy holds anything the service has not written down. It need not be open.
+    Waits { path: PathBuf, shared: Me },
     /// Writes what is waiting. Nothing to do for a canvas that is not open.
     Flush { path: PathBuf },
     Close { path: PathBuf },
     /// Draws the canvas small into the file `to`, without opening it.
     Thumbnail { path: PathBuf, to: PathBuf, #[serde(default)] converted: Option<Value> },
-    /// Joins two versions of one canvas that both began at `base`. Texts in, text out.
-    Join { base: String, ours: String, theirs: String },
     /// Runs an agent's tool on an open canvas.
     Tool { path: PathBuf, session: String, #[serde(default)] client: String, name: String, #[serde(default)] arguments: Value },
     /// The tools agents have, and how to use them.
@@ -85,15 +91,15 @@ impl Host {
 
     fn answer(&self, ask: Ask) -> Result<Value, Unread> {
         Ok(match ask {
-            Ask::Open { path, converted } => {
+            Ask::Open { path, converted, shared } => {
                 let slot = self.slot(&path);
                 let mut held = lock(&slot);
                 let canvas = match &*held {
                     Some(canvas) => canvas.clone(),
-                    None => held.insert(Canvas::open(&path, &self.home, converted, self.say.clone())?).clone(),
+                    None => held.insert(Canvas::open(&path, &self.home, converted, shared, self.say.clone())?).clone(),
                 };
                 canvas.touch();
-                json!({ "design": canvas.id, "port": canvas.port, "token": canvas.token })
+                json!({ "design": canvas.id, "port": canvas.port, "token": canvas.token, "live": live::VERSION })
             }
             Ask::Flush { path } => {
                 if let Some(canvas) = &*lock(&self.slot(&path)) { canvas.flush()?; }
@@ -110,7 +116,18 @@ impl Host {
                 canvas::thumbnail(&path, &self.home, converted, &to)?;
                 Value::Null
             }
-            Ask::Join { base, ours, theirs } => json!({ "content": file::join_texts(&base, &ours, &theirs)? }),
+            Ask::Hear { path, heard } => {
+                let canvas = lock(&self.slot(&path)).clone().ok_or_else(|| "This canvas is not open.".to_owned())?;
+                canvas.hear(heard)?;
+                Value::Null
+            }
+            Ask::Waits { path, shared } => {
+                let open = lock(&self.slot(&path)).clone();
+                match open {
+                    Some(canvas) => canvas.waits()?,
+                    None => canvas::waits(&path, &shared)?,
+                }.into()
+            }
             Ask::Tool { path, session, client, name, arguments } => {
                 let canvas = lock(&self.slot(&path)).clone().ok_or_else(|| "This canvas is not open.".to_owned())?;
                 let answer = canvas.call(&session, &client, &name, arguments)?;

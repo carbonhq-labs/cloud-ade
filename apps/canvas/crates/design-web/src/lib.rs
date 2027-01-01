@@ -112,6 +112,20 @@ pub fn camera(at: [f32; 3]) {
     page("camera", &at.into_iter().map(JsValue::from).collect::<js_sys::Array>());
 }
 
+/// Tells the page what this person shows the others on a shared canvas, as JSON.
+pub fn here(shown: &str) { page("here", &shown.into()); }
+
+/// Tells the page which boxes to outline for the others, as JSON.
+pub fn outlines(boxes: &str) { page("outlines", &boxes.into()); }
+
+/// Tells the page where the board's camera is for what it draws over it.
+pub fn placed(at: [f32; 3]) {
+    page("placed", &at.into_iter().map(JsValue::from).collect::<js_sys::Array>());
+}
+
+/// Tells the page that this person moved away from whoever they followed.
+pub fn follow(on: bool) { page("follow", &on.into()); }
+
 /// Goes back to the page's code screen.
 pub fn unpair() {
     if page("unpair", &JsValue::UNDEFINED).is_none() { let _ = window().location().replace("/"); }

@@ -1,5 +1,5 @@
 import { useLanguage, useTranslate } from "@/lib/i18n";
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { canvasChords } from "@/lib/canvasChords";
@@ -34,12 +34,24 @@ type FromFrame =
   | ({ kind: "layers" } & AskScene)
   | { kind: "camera"; camera: AskCamera }
   | { kind: "crop"; id: number; bytes: ArrayBuffer | null }
+  | { kind: "here"; state: Record<string, unknown> | null }
+  | { kind: "follow" }
   | { kind: "download"; name: string; bytes: ArrayBuffer };
 
 /// Where the drawing shows between the editor's panels, in the frame's own pixels.
 type Board = { x: number; y: number; width: number; height: number };
 
 type Page = { path: string; src: string; at: number };
+
+/// The others on a shared canvas, as the board draws them, and what it says back.
+export type CanvasPeople = {
+  here: { seat: string; name: string; color: string; agent: boolean; own: boolean; state: Record<string, unknown> | null }[];
+  /// Whose view the board keeps to.
+  follow: string | null;
+  /// This window's reader moved away from who they followed.
+  onLeave: () => void;
+  onShow: (state: Record<string, unknown> | null) => void;
+};
 
 /** A canvas file of an attached project, in the editor. */
 export function CanvasEditor({ file, shown, onUse, libraryError }: { file: CanvasFile; shown?: boolean; onUse?: () => void; libraryError?: string }) {
@@ -53,7 +65,7 @@ export function CanvasEditor({ file, shown, onUse, libraryError }: { file: Canva
  * It is a frame because it owns its whole page, and because WebKit gives a graphics device to a
  * loopback page alone. Everything the two say to each other goes through `postMessage`.
  */
-export function CanvasFrame({ name, server, open, shown = true, marks, onUse, onSaved, notice }: {
+export function CanvasFrame({ name, server, open, shown = true, marks, people, controls, over, onUse, onSaved, notice, offline }: {
   /** Which canvas this is. The caller keys on it, so it never changes under a mounted frame. */
   name: string;
   server: string;
@@ -62,9 +74,17 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
   shown?: boolean;
   /** What Ask's notes call this canvas. Without it there is no Ask. */
   marks?: { title: string; url: string };
+  /** Only on a canvas others have open too. */
+  people?: CanvasPeople;
+  /** Goes before the editor's own controls in the bar. */
+  controls?: ReactNode;
+  /** Laid over the board. */
+  over?: ReactNode;
   onUse?: () => void;
   onSaved?: () => void;
   notice?: string;
+  /** What is drawn stays on this computer for now. */
+  offline?: boolean;
 }) {
   const tr = useTranslate();
   const embedded = useContext(EmbeddedCanvas);
@@ -165,6 +185,9 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
   // The page takes its chat along as it hides, and the tools would slide back into place on the return.
   useEffect(() => { if (ready && shown && frame.current?.offsetWidth) makeRoom(); }, [ready, shown, chat]);
 
+  const here = useEffectEvent(() => { if (people) post({ kind: "people", people: people.here, follow: people.follow }); });
+  useEffect(() => { if (ready) here(); }, [ready, people?.here, people?.follow]);
+
   const [asking, setAsking] = useState(false);
   const [scene, setScene] = useState<AskScene | null>(null);
   const camera = useRef<AskCamera>({ x: 0, y: 0, zoom: 1 });
@@ -235,6 +258,10 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
         crops.current.get(message.id)?.(message.bytes);
         crops.current.delete(message.id);
         return;
+      case "here":
+        return people?.onShow(message.state);
+      case "follow":
+        return people?.onLeave();
       case "link":
         if (/^(https?|mailto):/i.test(message.url)) openLink(message.url);
         return;
@@ -282,7 +309,7 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
       // Hidden, it keeps its size, or it would lay the board out again on the way back. Off to the side
       // rather than only invisible, the editor stops drawing.
       className={cn("ce-editor isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", !shown && "invisible translate-x-full")}>
-      {shown && <CanvasBar bar={page && bar} run={run} focus={focus} />}
+      {shown && <CanvasBar bar={page && bar} run={run} focus={focus} offline={offline}>{controls}</CanvasBar>}
       <div className="relative min-h-0 flex-1">
         {page && (
           <iframe
@@ -311,6 +338,9 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
           <p role="alert" className="absolute top-3 left-1/2 z-10 max-w-md -translate-x-1/2 rounded-lg border border-edge-surface bg-popover px-3 py-2 text-ui shadow-(--shadow-surface)">
             {problem}
           </p>
+        )}
+        {shown && ready && board && over && (
+          <div className="pointer-events-none absolute z-10" style={{ left: board.x, top: board.y, width: board.width, height: board.height }}>{over}</div>
         )}
         {shown && ready && asking && scene && board && askTarget && marks && (
           <div className="absolute z-10" style={{ left: board.x, top: board.y, width: board.width, height: board.height }}>

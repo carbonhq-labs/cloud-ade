@@ -9,6 +9,9 @@ pub struct CanvasRequest {
     pub project: String,
     pub folder: String,
     pub canvas: Option<String>,
+    /// On what the signed-in person's Cloud workspace shares, where `project` and `folder` say nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace: bool,
     pub command: CanvasCommand,
 }
 

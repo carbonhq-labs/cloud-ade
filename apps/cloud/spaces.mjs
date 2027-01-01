@@ -201,19 +201,21 @@ export function spaces(store, blobs, verify = store.paid) {
 
   /**
    * Saves what a room holds, joined with anything written past it, and answers with what the item is now.
-   * An agent's edit or a restored version is newer than the text it was written over, so it stays.
+   * An agent's edit or a restored version is newer than the text it was written over, so it stays. `join` is the
+   * room's way to join two changes of one text.
    */
-  const settle = (workspace, id, { known, title, body, editor, written, sitting }) => atomic(async () => {
-    requireThat(await one("SELECT 1 FROM workspaces WHERE id=?" + lock, workspace), gone, 404);
+  const settle = (workspace, id, { known, title, body, editor, join, sitting }) => atomic(async () => {
+    const w = await one("SELECT * FROM workspaces WHERE id=?" + lock, workspace);
+    requireThat(w, gone, 404);
     const row = await one("SELECT * FROM space_items WHERE workspace=? AND id=? AND trashed=0", workspace, id);
     requireThat(row, gone, 404);
     const moved = row.revision !== known.revision;
     const next = moved ? {
       title: pick(known.title, title, row.title)?.value ?? row.title,
-      body: mergeLatest(known.body, body, row.body, { mine: written, theirs: noteWritten(new Map(), known.body, row.body, Date.now() + 1000) }),
+      body: row.body === known.body ? body : join(known.body, body, row.body),
     } : { title, body };
     if (next.title !== row.title || next.body !== row.body) {
-      await change({ workspace, uid: editor }, row, next, moved ? undefined : sitting);
+      await change({ w, workspace, uid: editor }, row, next, moved ? undefined : sitting);
       await run("UPDATE space_state SET revision=revision+1 WHERE workspace=?", workspace);
     }
     const head = await one("SELECT revision FROM space_state WHERE workspace=?", workspace);
@@ -221,12 +223,13 @@ export function spaces(store, blobs, verify = store.paid) {
     return { ...saved, head: head.revision, wrote: saved.revision !== row.revision, moved };
   });
 
-  /** The Page somebody opens live. Refuses whoever may not be there. */
+  /** The item somebody opens live. Refuses whoever may not be there. */
   async function open(workspace, user, id) {
     const row = await item(await enter(workspace, user.id, false), id);
-    requireThat(row.kind === "page", "This can’t be edited live yet.");
+    requireThat(row.kind === "page" || row.kind === "canvas", "This can’t be edited live yet.");
     requireThat(!row.trashed, "Restore this item before editing it.", 409);
-    return { revision: row.revision, title: row.title, body: row.body };
+    if (row.kind === "canvas") content(row.kind, row.body);
+    return { kind: row.kind, revision: row.revision, title: row.title, body: row.body };
   }
 
   async function query(c, command, data) {

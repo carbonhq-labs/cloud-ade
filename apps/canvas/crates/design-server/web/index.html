@@ -15,16 +15,26 @@
       #boot[hidden], #boot [hidden] { display: none }
       #failed { max-width: 340px; text-align: center }
       #failed p { margin: 0 0 14px; text-wrap: pretty }
+      #people { position: fixed; z-index: 5; overflow: hidden; pointer-events: none; font: 500 11px/1.4 Allo, ui-sans-serif, -apple-system, "Segoe UI", sans-serif }
+      #people > * > * { position: absolute; top: 0; left: 0 }
+      #people i { border: 1.5px solid var(--person); box-sizing: border-box }
+      #people b { font-weight: 500; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; padding: 2px 7px; border-radius: 7px; background: var(--person); color: #fff }
+      #people .pointer { transition: transform 90ms linear }
+      #people.still .pointer { transition: none }
+      #people .pointer svg { display: block; width: 18px; height: 18px; fill: var(--person); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; filter: drop-shadow(0 1px 1.5px #0005) }
+      #people .pointer b { display: block; margin: -3px 0 0 13px; width: max-content; box-sizing: border-box }
+      @media (prefers-reduced-motion: reduce) { #people .pointer { transition: none } }
       button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent, light-dark(#171717, #e5e5e5)); color: var(--accentInk, light-dark(#fff, #161616)); font: 500 13px Allo, sans-serif }
       #loading { opacity: 0; animation: appear .2s .4s forwards }
       @keyframes appear { to { opacity: 1 } }
     </style>
   </head>
   <body>
+    <div id="people" aria-hidden="true"></div>
     <div id="boot">
       <div id="loading" role="status">Opening the canvas</div>
       <div id="failed" role="alert" hidden><p id="reason"></p><button type="button" id="again">Try again</button></div>
     </div>
-    <script type="module" src="/app.js?v=8759d467eb1f0d6b" data-wasm="/app.wasm?v=8759d467eb1f0d6b" data-size="40202271"></script>
+    <script type="module" src="/app.js?v=07004977c165ea80" data-wasm="/app.wasm?v=07004977c165ea80" data-size="40272619"></script>
   </body>
 </html>

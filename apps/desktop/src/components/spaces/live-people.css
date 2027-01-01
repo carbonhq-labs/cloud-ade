@@ -1,0 +1,10 @@
+.spaces-live-people { display: flex; align-items: center; margin-inline: 4px 6px; }
+.spaces-live-person { display: grid; place-items: center; width: 24px; height: 24px; margin-left: -5px; border: 2px solid var(--background); border-radius: 9999px; background: var(--person); color: #fff; font-size: 10px; font-weight: 600; text-transform: uppercase; }
+button.spaces-live-person { cursor: pointer; }
+.spaces-live-person:first-child { margin-left: 0; }
+.spaces-live-person[aria-pressed="true"] { outline: 2px solid var(--person); }
+.spaces-live-person[data-more] { background: var(--muted); color: var(--foreground); }
+.spaces-live-follow { position: absolute; inset: 0; z-index: 14; border: 2px solid var(--person); pointer-events: none; }
+.spaces-live-follow > p { position: absolute; bottom: 14px; left: 50%; display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 12px; border-radius: var(--radius-lg); background: var(--person); color: #fff; font-size: 12px; white-space: nowrap; transform: translateX(-50%); pointer-events: auto; }
+/* The editor's tools stand along the bottom of a board. */
+.ce-editor .spaces-live-follow > p { top: 14px; bottom: auto; }

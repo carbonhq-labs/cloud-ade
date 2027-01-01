@@ -1,7 +1,7 @@
 import { useTranslate } from "@/lib/i18n";
 import { canvasPath } from "@/lib/canvasFile";
 import { useCanvasActivity } from "@/lib/canvasActivity";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 import type { Project, WorkspaceItem } from "@/types/events";
 import LevelSwitch from "@/components/spaces/LevelSwitch";
 import { SharedCanvas } from "@/components/cloud/SharedCanvas";
+import { CanvasRailSlot } from "./CanvasBar";
 import { CanvasEditor } from "./CanvasEditor";
 import CanvasPicker from "./CanvasPicker";
 import CanvasThumbnail, { thumbnailArrived } from "./CanvasThumbnail";
@@ -204,6 +205,10 @@ export function CanvasLibrary({
   const shared = workspace && level === "workspace" ? workspace.server : undefined;
   const [trash, setTrash] = useState(false);
   const [opened, setOpened] = useState<{ id: string; title: string; server: string } | null>(null);
+  // The app's top rail belongs to the open tabs, and a shared canvas is not one of them.
+  const [sharedStart, setSharedStart] = useState<HTMLElement | null>(null);
+  const [sharedEnd, setSharedEnd] = useState<HTMLElement | null>(null);
+  const sharedRail = useMemo(() => ({ start: sharedStart, end: sharedEnd, sidebar: 0, onSidebar: () => {} }), [sharedStart, sharedEnd]);
   const sharedOpen = shared && !library.active && opened?.server === shared ? opened : null;
   const openShared = ({ id, title }: Pick<WorkspaceItem, "id" | "title">) => { if (shared) setOpened({ id, title, server: shared }); };
   const kept = useKeptTabs(library);
@@ -397,9 +402,13 @@ export function CanvasLibrary({
             <Button variant="ghost" size="sm" onClick={() => setOpened(null)}><ArrowLeft />{tr("Canvases")}</Button>
             <span className="truncate font-medium">{sharedOpen.title}</span>
             <span className="truncate text-xs text-muted-foreground">{workspace.name}</span>
+            <span ref={setSharedStart} className="ml-1 flex" />
+            <span ref={setSharedEnd} className="ml-auto flex" />
           </div>
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
-            <SharedCanvas key={sharedOpen.id} server={workspace.server} id={sharedOpen.id} />
+            <CanvasRailSlot.Provider value={sharedRail}>
+              <SharedCanvas key={sharedOpen.id} server={workspace.server} id={sharedOpen.id} />
+            </CanvasRailSlot.Provider>
           </div>
         </div>
       )}

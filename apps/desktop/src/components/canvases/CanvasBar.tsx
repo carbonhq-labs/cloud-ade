@@ -1,5 +1,5 @@
 import { useTranslate } from "@/lib/i18n";
-import { createContext, useContext, useRef } from "react";
+import { createContext, useContext, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Users } from "lucide-react";
 
@@ -52,15 +52,20 @@ export const CanvasRailSlot = createContext<{
 } | null>(null);
 
 /** The editor's File menu, layers toggle, page settings and saving status. `run` sends a press to it. */
-export function CanvasBar({ bar, run, focus }: { bar: CanvasBarState | null; run: (command: string) => void; focus: () => void }) {
+export function CanvasBar({ bar, run, focus, offline, children }: { bar: CanvasBarState | null; run: (command: string) => void; focus: () => void; offline?: boolean; children?: ReactNode }) {
   const tr = useTranslate();
   const rail = useContext(CanvasRailSlot);
   const toggleLayers = () => run("layers");
   useHotkey("sidebar.toggle", toggleLayers, { enabled: !!rail?.start && !!bar, page: true });
 
+  // Trouble in the editor itself comes before the workspace being out of reach.
+  const status = offline && bar?.status?.tone === "good"
+    ? { ...bar.status, tone: "busy" as const, text: tr("Offline"), help: tr("Your changes are kept on this computer and sent when you’re back online.") }
+    : bar?.status;
   const end = bar && (
     <div role="group" aria-label={tr("Canvas tools")} className="flex shrink-0 items-center gap-1">
-      {bar.status && <Status status={bar.status} onPress={() => run("status")} />}
+      {children}
+      {status && <Status status={status} onPress={() => run("status")} />}
       <FileMenu entries={bar.menu} run={run} focus={focus} />
       <HeaderIconButton label={tr("Page color and theme variables")} expanded={!!bar.page} disabled={bar.page === null} onClick={() => run("page")}>
         <Glyph d={icons.PAGE} />

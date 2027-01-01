@@ -1,83 +1,53 @@
-import { invoke, LOCAL, type ServerId } from "@/lib/transport";
+import { workspaceOf } from "@/lib/spaceSession";
+import type { Present, Rec } from "@/lib/liveSpaces";
+import { invoke, listen, LOCAL, type ServerId } from "@/lib/transport";
 import type { Opened } from "@/components/canvases/CanvasEditor";
-import type { WorkspaceItem } from "@/types/events";
 
-const RETRY_MS = 30_000;
+/// How a shared canvas stands, and who has it open.
+export type Room = { online: boolean; error: string | null; you: Omit<Present, "state"> | null; people: Present[] };
+export const away: Room = { online: false, error: null, you: null, people: [] };
 
-/// One at a time per canvas, so an open board and edits kept from before never send over each other.
-const turns = new Map<string, Promise<unknown>>();
-function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
-  const next = (turns.get(id) ?? Promise.resolve()).catch(() => {}).then(work);
-  turns.set(id, next);
-  const done = () => { if (turns.get(id) === next) turns.delete(id); };
-  next.then(done, done);
-  return next;
-}
+/// This Mac's server gives a canvas up a minute after a window last spoke of it.
+const ALIVE_MS = 20_000;
 
 /**
- * This computer's copy of a workspace's canvas. Its server joins the copy with what the service
- * holds, so the service only ever takes a finished canvas.
+ * One board's side of a canvas others have open too. This Mac's server holds the copy, sends what is drawn
+ * and takes what others draw; a window only shows who is there and says where its own reader is.
  */
-export function sharedCanvas(server: ServerId, id: string) {
-  // What the service holds, as last read.
-  let held: { body: string; revision: number } | null = null;
-  // Edits made while offline are in the copy already, so the first look sends them.
-  let edited = true;
-  // A whole canvas is sent each time, so one that was refused waits for the next edit or this long.
-  let refused: { error: unknown; until: number } | null = null;
-
-  /** Whether the service has moved on since the last read. */
-  const read = async () => {
-    const { body, revision, trashed } = await invoke<WorkspaceItem>("read_item", { id }, server);
-    if (trashed) throw new Error("This canvas is in the trash.");
-    if (held?.revision === revision) return false;
-    held = { body: body!, revision };
-    return true;
-  };
-
-  const sync = async () => {
-    const mine = edited;
-    const moved = await read();
-    if (!mine && !moved) return;
-    edited = false;
-    try {
-      const { body, revision } = held!;
-      const next = await invoke<string>("shared_canvas_sync", { id, body }, LOCAL);
-      if (next === body) return;
-      const saved = await invoke<WorkspaceItem>("update_item", { id, revision, body: next }, server);
-      held = { body: next, revision: saved.revision };
-      await invoke("shared_canvas_agreed", { id, body: next }, LOCAL);
-    } catch (error) {
-      edited = true;
-      throw error;
+export function sharedCanvas(server: ServerId, id: string, changed: (room: Room) => void) {
+  let state: Rec | null = null;
+  let waiting = false;
+  let sending = false;
+  let over = false;
+  // A computer where only an agent works on it has nobody looking.
+  const heard = listen<Room & { workspace: string; id: string }>("canvas_live", ({ payload, server: from }) => {
+    if (from === LOCAL && payload.workspace === workspaceOf(server) && payload.id === id) changed({ ...payload, people: payload.people.filter(({ agent, state }) => agent || state) });
+  });
+  const take = () => invoke<Opened>("open_canvas", { id }, server);
+  // One call at a time, and the newest word wins: two at once could arrive in either order.
+  const say = async () => {
+    waiting = true;
+    if (sending) return;
+    sending = true;
+    while (waiting) {
+      waiting = false;
+      const kept = await invoke<boolean>("show_canvas", { id, state }, server).catch(() => true);
+      if (kept || over) continue;
+      // The server started over, or gave it up while this Mac slept.
+      waiting = await take().then(() => true, () => false);
     }
+    sending = false;
   };
-  const settle = () => sync().catch((error) => (/conflict/i.test(String(error)) ? sync() : Promise.reject(error)));
-
+  const beat = setInterval(() => void say(), ALIVE_MS);
   return {
-    open: () => inTurn(id, async () => {
-      await read();
-      return invoke<Opened>("shared_canvas_open", { id, body: held!.body }, LOCAL);
-    }),
-    touch: () => { edited = true; refused = null; },
-    send: () => inTurn(id, settle),
-    /// Opening reads first, and joins what it reads.
-    look: () => inTurn(id, async () => {
-      if (!held) return;
-      if (refused && Date.now() < refused.until) throw refused.error;
-      refused = null;
-      await settle().catch((error) => { refused = { error, until: Date.now() + RETRY_MS }; throw error; });
-    }),
+    /// Listening comes first, or the room's first word is missed.
+    open: () => heard.then(take),
+    show(next: Rec | null) { state = next; void say(); },
+    close() {
+      over = true;
+      clearInterval(beat);
+      if (state) this.show(null);
+      void heard.then((off) => off());
+    },
   };
-}
-
-/// Sends the last edits of a canvas that is about to move, or says why it can't.
-export async function settleCanvas(server: ServerId, id: string) {
-  if ((await invoke<string[]>("shared_canvas_unsent", {}, LOCAL)).includes(id)) await sharedCanvas(server, id).send();
-}
-
-/// Sends canvas edits that were still here when their board closed, such as those made offline.
-export async function sendKeptCanvases(server: ServerId) {
-  const ids = await invoke<string[]>("shared_canvas_unsent", {}, LOCAL).catch(() => []);
-  for (const id of ids) await sharedCanvas(server, id).send().catch(() => { /* It stays kept, and the board says why when it is opened. */ });
 }

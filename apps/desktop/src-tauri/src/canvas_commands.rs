@@ -105,7 +105,11 @@ pub(crate) async fn remove_folder(project: String, folder: String, sink: &Sink) 
 
 /// Runs a `carbon canvas` command on the machine that owns the attached checkout, and links the
 /// canvas it worked on to the session it came from.
-pub(crate) async fn request(req: CanvasRequest, sink: &Sink) -> Result<Value> {
+/// `agent` names whoever a workspace's others see at work.
+pub(crate) async fn request(req: CanvasRequest, agent: Option<&str>, sink: &Sink) -> Result<Value> {
+    if req.workspace {
+        return crate::pages::workspace::canvas(req, agent).await.map_err(anyhow::Error::msg);
+    }
     let owner = req.session_id.clone();
     let create = matches!(req.command, Cmd::Create);
     let link = |name: &str| CanvasLink { project: req.project.clone(), folder: req.folder.clone(), name: name.to_owned(), archived: false };
@@ -151,7 +155,7 @@ async fn view(req: CanvasRequest, sink: &Sink) -> Result<Value> {
 }
 
 /// The design tools, or the one asked for with its fields.
-async fn tools(wanted: Option<&str>, sink: &Sink) -> Result<Value> {
+pub(crate) async fn tools(wanted: Option<&str>, sink: &Sink) -> Result<Value> {
     let mut all = host::tools(sink).await?;
     let Some(wanted) = wanted else {
         return Ok(json!({ "tools": all["tools"].take() }));

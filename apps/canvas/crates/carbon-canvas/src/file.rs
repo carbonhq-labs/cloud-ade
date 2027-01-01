@@ -127,7 +127,7 @@ fn sheet(value: &Value, out: &mut String) {
 }
 
 /// The document without what belongs to one open copy of it: its id, name and edit time.
-fn portable(document: &Document) -> Value {
+pub fn portable(document: &Document) -> Value {
     let mut value = serde_json::to_value(document).unwrap_or_default();
     design_model::write_v2_page_attributes(&mut value);
     if let Some(map) = value.as_object_mut() {
@@ -253,19 +253,6 @@ pub fn merge(base: &Document, ours: &Document, theirs: &Document) -> Option<Docu
     let value = |d: &Document| serde_json::to_value(d).ok();
     let joined = join(Some(&value(base)?), Some(&value(ours)?), Some(&value(theirs)?))?;
     Document::parse(joined.to_string()).ok()
-}
-
-/// Three versions of one file as one. Pictures are kept from both sides; writing drops the unused.
-pub fn join_texts(base: &str, ours: &str, theirs: &str) -> Result<String, Unread> {
-    let read = |text: &str| read(text.as_bytes(), "canvas", "Canvas");
-    let (base, ours, mut theirs) = (read(base)?, read(ours)?, read(theirs)?);
-    theirs.document = merge(&base.document, &ours.document, &theirs.document)
-        .ok_or_else(|| "Two people changed this canvas in ways that do not fit together.".to_owned())?;
-    theirs.beside = merge_beside(&base.beside, &ours.beside, &theirs.beside);
-    let shown: std::collections::HashSet<_> = design_model::assets::references(&theirs.document).into_iter().map(|id| id.into_owned()).collect();
-    theirs.assets.extend(ours.assets.into_iter().filter(|(id, _)| shown.contains(id)));
-    theirs.pictures.extend(ours.pictures);
-    Ok(write(&theirs))
 }
 
 /// The same for comments, by thread.
@@ -402,19 +389,6 @@ mod tests {
         assert_eq!(joined, theirs.document);
         let joined = merge(&base.document, &ours.document, &two("1px", "8px").document).unwrap();
         assert_eq!(joined, two("5px", "8px").document);
-    }
-
-    #[test]
-    fn two_texts_of_one_canvas_join_with_the_pictures_of_both() {
-        let picture = |name: &str| Asset { name: name.into(), media_type: "image/png".into(), bytes: vec![1] };
-        let (base, mut ours, mut theirs) = (two("1px", "2px"), two("5px", "2px"), two("1px", "8px"));
-        ours.assets.insert("unused".into(), picture("Ours"));
-        theirs.assets.insert("theirs".into(), picture("Theirs"));
-        let joined = join_texts(&write(&base), &write(&ours), &write(&theirs)).ok().unwrap();
-        let joined = read(joined.as_bytes(), "d", "Board").ok().unwrap();
-        assert_eq!(joined.document, two("5px", "8px").document);
-        assert_eq!(joined.assets.keys().collect::<Vec<_>>(), ["theirs"]);
-        assert!(matches!(join_texts(r#"{"version":1,"elements":[]}"#, "{}", "{}"), Err(Unread::Legacy)));
     }
 
     #[test]

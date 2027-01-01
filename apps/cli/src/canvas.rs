@@ -17,6 +17,9 @@ pub struct CanvasArgs {
     /// Canvas name returned by create or list.
     #[arg(long, global = true)]
     canvas: Option<String>,
+    /// Work on a canvas the signed-in person's Cloud workspace shares, by its name or ID.
+    #[arg(long, global = true, conflicts_with_all = ["project", "folder"])]
+    workspace: bool,
     #[command(subcommand)]
     command: CanvasCliCommand,
 }
@@ -126,6 +129,7 @@ pub fn run(args: CanvasArgs) -> Result<(), String> {
         CanvasCliCommand::Server(command) => command,
     };
     let project = match args.project {
+        _ if args.workspace => String::new(),
         Some(path) => path,
         None => {
             let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
@@ -144,7 +148,7 @@ pub fn run(args: CanvasArgs) -> Result<(), String> {
     }
     let is_tool = matches!(command, CanvasCommand::Tool { .. });
     let listing = matches!(command, CanvasCommand::Tools { name: None });
-    let request = CanvasRequest { session_id: super::parent_session_id(), project, folder: args.folder, canvas: args.canvas, command };
+    let request = CanvasRequest { session_id: super::parent_session_id(), project, folder: args.folder, canvas: args.canvas, workspace: args.workspace, command };
     match super::send(Request::Canvas(request))? {
         Response::Canvas { data } if is_tool => print_answer(&data, picture.as_deref()),
         Response::Canvas { data } if listing => {

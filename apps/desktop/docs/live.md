@@ -1,6 +1,6 @@
 # Live editing
 
-Items at the Workspace level of Spaces are edited together (#450). Pages come first, then canvases, then slides. Personal items have one owner and none of this.
+Items at the Workspace level of Spaces are edited together (#450). Pages and canvases do this today, slides come next. Personal items have one owner and none of this.
 
 ## The room
 
@@ -47,3 +47,28 @@ Everyone on the page is drawn in its bar, the reader first. The room tells each 
 After a break of more than ten seconds, or in a room with another epoch, the two sides are joined by paragraph. Where both changed the same one, **the version written last is shown and nobody is asked**. The other goes into the page's history first. When a paragraph was written is kept beside the draft, and by the service from its versions, with the two clocks compared.
 
 A room that cannot be reached is gone round: after 12 seconds the same text goes to `catchUp` over HTTP. It carries the seat and how many of its edits the base holds. Where the room took more than that, the service only answers how many (`held`), and the app asks again from there. Without it, the start of a sentence that did arrive is added beside the whole of it.
+
+## Canvases
+
+**A canvas needs no Yjs.** Design already keeps one as a tree of values with ids, so an edit is a list of values set and deleted by path ([patch.rs](../../canvas/crates/carbon-canvas/src/patch.rs), [jsonPatch.mjs](../../cloud/jsonPatch.mjs), held to one fixture). The room numbers the edits ([documentRoom.mjs](../../cloud/documentRoom.mjs)) and everyone applies them in that order, so the one that arrived last wins a value two people set.
+
+**This Mac's server sits in the room, never a window** ([canvases.rs](../src-tauri/src/pages_workspace/canvases.rs)). An agent works on a canvas with no window open, and the editor page may reload at any time. Three parts pass edits along:
+
+1. The board draws into the library of `carbon-canvas`, as on any canvas.
+2. [live.rs](../../canvas/crates/carbon-canvas/src/live.rs) in `carbon-canvas` compares that with what the room has, sends the difference and takes in the others'. It alone joins anything.
+3. The seat in Carbon's server carries both ways, enters again after a break, and tells windows how things stand (`canvas_live`).
+
+- **A number must be spelled one way everywhere.** Rust wrote `2048.0` where JavaScript writes `2048`, and two Macs corrected each other 1,800 times a second. Whole numbers go out as integers, and only what was drawn here is ever sent.
+- **What the room has is written down after the canvas file, never before.** The other way round, a crash leaves others' layers looking deleted here.
+- The copy is in `canvas/shared/<workspace>/<id>/`, beside `agreed.json`. What was drawn with no board open, or offline, is sent when the workspace comes back. Where both sides set one value the later one shows, and the other is kept in the engine's `conflicts/`, as a canvas has no history in the workspace.
+- A seat closes a minute after the last window or agent used it, once nothing waits to be sent. Windows say they are there every 20 seconds.
+- **Comments are signed with the person's id** on the way out and read as your own on the way in. Each keeps the name it was sent under, or two computers knowing one person by two names would correct each other for ever.
+
+### What others do on the board
+
+**A person's state is `{page, sel, view, drag, size, at}`**, ids and page points, 4096 characters at most. The editor makes all but the pointer ([people.rs](../../canvas/apps/design/src/people.rs)), the page around it adds that and sends at most 20 a second ([people.js](../../canvas/apps/web-editor/people.js)).
+
+- **Pointers and outlines are drawn by the page over the canvas**, so a pointer moves with no new frame. The editor says where the outlined layers stand here, since this copy's layout is the one on screen.
+- **A dragged layer travels as the place it should be at, never as a distance.** The edit that drops it and the word that the drag ended come by two roads, in either order. Measured against where the document has the layer, both orders land it once. Until the edit is here, a dropped layer waits two seconds where it was let go.
+- Following glides to what that person sees. Moving the board, pressing in it or writing stops it.
+- **Somebody with no state is not drawn as here.** It is a computer on which only an agent works. An agent has no page or pointer either: it is where the layers it last changed are. The editor already draws the agents of its own computer, so the page leaves those out.

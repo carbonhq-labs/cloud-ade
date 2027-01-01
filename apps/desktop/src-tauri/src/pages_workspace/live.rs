@@ -1,5 +1,5 @@
-//! This server's one connection to the rooms of a workspace's open pages. It carries what the editors
-//! and the service say to each other and reads none of it.
+//! This server's one connection to the rooms of a workspace's open items. It carries what the editors
+//! and the service say to each other and reads none of it. Canvases sit in this server (`canvases.rs`).
 
 use std::{
     net::SocketAddr,
@@ -21,6 +21,9 @@ const UNUSED: Duration = Duration::from_secs(90);
 /// The service pings every 30 seconds, so silence past this is a dead connection.
 const SILENT: Duration = Duration::from_secs(75);
 const ANSWER: Duration = Duration::from_secs(15);
+
+/// What `hello` names: how rooms work, which `pageForm.mjs` counts. For when no window has said it yet.
+pub(super) const ROOMS: u64 = 1;
 
 #[derive(Default)]
 pub(super) struct Live(Mutex<State>);
@@ -72,6 +75,7 @@ impl Library {
             let lasted = Instant::now();
             if let Err(error) = self.connected(version).await {
                 let _ = self.sink.emit(EVENT, json!({ "workspace": self.workspace, "error": error }));
+                self.canvases.down(Some(&error));
             }
             wait = if lasted.elapsed() > SILENT { 1 } else { (wait * 2).min(30) };
             tokio::time::sleep(Duration::from_secs(wait)).await;
@@ -110,6 +114,7 @@ impl Library {
         };
         let tell = |up: bool| self.sink.emit(EVENT, json!({ "workspace": self.workspace, "connection": connection, "up": up }));
         let _ = tell(true);
+        self.canvases.up();
         let mut heard = Instant::now();
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         loop {
@@ -142,6 +147,7 @@ impl Library {
         }
         self.live.held().outgoing = None;
         let _ = tell(false);
+        self.canvases.down(None);
         Ok(())
     }
 
@@ -155,6 +161,7 @@ impl Library {
             }
             return;
         }
+        let Some(message) = self.canvases.heard(message) else { return };
         let _ = self.sink.emit(EVENT, json!({ "workspace": self.workspace, "connection": connection, "message": message }));
     }
 

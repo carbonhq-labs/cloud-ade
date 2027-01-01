@@ -471,6 +471,8 @@ pub fn agent_author(name: &str, session: &str) -> String {
 
 /// Legacy messages and the local user have always stored plain display names.
 fn display_author(key: String) -> String {
+    // Someone else in the workspace a canvas is shared in, as `carbon-canvas` names them.
+    if let Some((_, name)) = key.strip_prefix("person:").and_then(|s| s.split_once(':')) { return name.to_owned(); }
     match key.strip_prefix("mcp:").and_then(|s| s.split_once(':')) {
         Some((digest, name)) if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) => {
             name.to_owned()

@@ -109,7 +109,8 @@ use std::path::PathBuf;
 /// which run the design tools of the editor canvases now open in.
 /// v54 uses Design markup and property names. Older editors silently ignore them on write.
 /// v55 adds `carbon atom`, which an older app cannot parse.
-/// v56 adds `--workspace` on `carbon pages`, which an older app cannot parse.
+/// v56 adds `--workspace` on `carbon pages`, which an older app cannot parse, and on `carbon canvas`,
+/// where it would work on a canvas of the project and answer success.
 pub const PROTOCOL_VERSION: u32 = 56;
 
 /// The version a request needs once the server must hold it under the calling
@@ -216,6 +217,8 @@ impl Request {
             | Request::ListShares(_) => 10,
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
+            // A server from before it would do the same to a canvas of the project.
+            Request::Canvas(canvas) if canvas.workspace => 56,
             Request::Canvas(canvas) => canvas.command.version(),
             Request::Pages(PageRequest::Workspace { .. }) => 56,
             Request::Pages(PageRequest::CreateDeck { .. }) => 22,
@@ -2140,11 +2143,14 @@ mod tests {
             assert!(wire.contains("lookup_receipt"));
         }
         let canvas = |command| Request::Canvas(canvas::CanvasRequest {
-            session_id: None, project: ".".into(), folder: String::new(), canvas: None, command,
+            session_id: None, project: ".".into(), folder: String::new(), canvas: None, workspace: false, command,
         });
         assert_eq!(canvas(canvas::CanvasCommand::Create).version(), 23);
         assert_eq!(canvas(canvas::CanvasCommand::Rename { name: "Home".into() }).version(), 32);
         assert_eq!(canvas(canvas::CanvasCommand::Tools { name: None }).version(), 53);
+        let mut shared = canvas(canvas::CanvasCommand::Create);
+        if let Request::Canvas(shared) = &mut shared { shared.workspace = true; }
+        assert_eq!(shared.version(), 56);
         let design = canvas(canvas::CanvasCommand::Tool {
             name: "writeHtml".into(), arguments: serde_json::json!({}), file: None, stdin: false, html: None, out: None,
         });
@@ -2200,7 +2206,7 @@ mod tests {
             name: "writeHtml".into(), arguments: serde_json::json!({ "html": "<b>Hi</b>" }),
             file: None, stdin: false, html: None, out: Some("a.png".into()),
         };
-        let request = Request::Canvas(CanvasRequest { session_id: None, project: ".".into(), folder: String::new(), canvas: Some("Demo".into()), command });
+        let request = Request::Canvas(CanvasRequest { session_id: None, project: ".".into(), folder: String::new(), canvas: Some("Demo".into()), workspace: false, command });
         let line = encode_line(&Envelope::new(request)).unwrap();
         assert!(line.contains(r#""v":54"#) && line.contains(r#"{"group":"tool","args":{"name":"writeHtml","arguments":{"html":"<b>Hi</b>"}}}"#), "{line}");
         let back: Envelope = serde_json::from_str(&line).unwrap();

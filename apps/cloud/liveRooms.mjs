@@ -1,10 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
-import * as Y from "yjs";
-import { mergeLatest, noteWritten, trimWritten } from "./documentMerge.mjs";
-import { formOf, pageVersion, readPage, tooLong, writePage } from "./pageFormat.mjs";
+import { DocumentRoom } from "./documentRoom.mjs";
+import { PageRoom } from "./pageRoom.mjs";
 import { Refusal, requireThat } from "./plans.mjs";
-import { titled } from "./spaces.mjs";
 
 export const livePath = "/spaces/live";
 const second = 1000;
@@ -13,12 +10,10 @@ const defaults = {
   busyCheck: 20 * second, idleCheck: 15 * 60 * second, seat: 60 * second, ping: 30 * second, agent: 60 * second,
 };
 const MB = 1024 * 1024;
-const limits = { message: 2 * MB, here: 4096, connections: 500, perPerson: 12, seats: 40, room: 100,
-  recent: 4 * MB, written: 2 * MB, waiting: 16 * MB, unread: 32 * MB, document: 16 * MB, kept: 2000 };
+/** A message carries a whole canvas at most, as it does when somebody brings back one they drew offline. */
+const limits = { message: 12 * MB, here: 4096, connections: 500, perPerson: 12, seats: 40, room: 100, waiting: 32 * MB, unread: 48 * MB, kept: 2000, open: 96 * MB };
 const day = 24 * 60 * 60 * second;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const merge = (base, mine, theirs, written) => mergeLatest(base, mine, theirs, {
-  mine: written, theirs: noteWritten(new Map(), base, theirs, Date.now() + second) });
 
 /**
  * The rooms of workspace items people have open. `library` is what `spaces` answers, and `identify(headers)`
@@ -53,191 +48,9 @@ export function liveRooms(library, identify, timing = {}) {
   const [times, arrived] = [remembered(), remembered()];
   const inside = workspace => [...connections].filter(c => c.workspace === workspace);
 
-  class Room {
-    constructor(workspace, id, item) {
-      Object.assign(this, { workspace, id, seats: new Map(), agents: new Map(), written: times.get(place(workspace, id)) ?? new Map(), recent: new Map(), saving: Promise.resolve() });
-      this.keep(item);
-      this.begin(item.title, item.body);
-    }
-
-    /** Starts the shared document over from this text. Whoever is here has to enter again. */
-    begin(title, body) {
-      this.doc?.destroy();
-      this.epoch = randomUUID();
-      this.size = 0;
-      this.form = formOf(body);
-      this.doc = new Y.Doc();
-      writePage(this.doc, this.form, body);
-      this.doc.getMap("meta").set("title", title);
-      // The rich editor respells Markdown, which is no edit, so the saved text is compared in its spelling.
-      this.spelled(body);
-      this.doc.on("update", (update, origin) => {
-        const message = { t: "edit", item: this.id, epoch: this.epoch, update: Buffer.from(update).toString("base64"), by: origin?.seat };
-        this.tell(message, origin);
-        this.schedule();
-      });
-    }
-
-    /** Notes that the document as it stands is this text, in whatever spelling the editor gives it. */
-    spelled(as) { this.respelled = { text: readPage(this.doc, this.form), as }; }
-
-    keep({ revision, title, body }) {
-      this.known = { revision, title, body };
-      this.recent.set(revision, { title, body });
-      let size = 0;
-      for (const past of this.recent.values()) size += past.body.length;
-      for (const [old, past] of this.recent) {
-        if (size <= limits.recent || old === revision) break;
-        size -= past.body.length;
-        this.recent.delete(old);
-      }
-    }
-
-    title() { return titled(this.doc.getMap("meta").get("title")); }
-    /** The text as it stands. What nobody touched is answered in the spelling it was saved in. */
-    text() {
-      const text = readPage(this.doc, this.form);
-      // No document may hold this letter, and one person's must not keep everybody's from being saved.
-      return text === this.respelled.text ? this.respelled.as : text.replaceAll("\0", "");
-    }
-
-    tell(message, except) {
-      const text = JSON.stringify(message);
-      for (const seat of this.seats.values()) {
-        if (seat === except) continue;
-        // One text for everyone but for who it is addressed to.
-        deliver(seat.connection.ws, `{"to":${JSON.stringify(seat.seat)},${text.slice(1)}`);
-      }
-    }
-
-    schedule() {
-      this.since ??= Date.now();
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => void this.save(), Math.max(0, Math.min(wait.pause, this.since + wait.longest - Date.now())));
-    }
-
-    /** Writes what changed, one save at a time. Also how somebody else's write of the item gets in here. */
-    save(force = false) {
-      return this.saving = this.saving.then(async () => {
-        if (this.gone) return;
-        clearTimeout(this.timer);
-        this.since = undefined;
-        let title, body;
-        try { [title, body] = [this.title(), this.text()]; } catch {
-          // Something no editor here can hold. Everyone starts over from what is saved and brings their own words back.
-          console.error("A live page couldn’t be read");
-          return this.turn(this.known.title, this.known.body, seat => seat.saved);
-        }
-        if (this.size > limits.document || (this.form === "rich" && tooLong(body))) this.turn(title, body);
-        const acks = new Map([...this.seats.values()].map(seat => [seat, seat.count]));
-        if (title !== this.known.title || body !== this.known.body || force) {
-          noteWritten(this.written, this.known.body, body, Date.now());
-          trimWritten(this.written, limits.written);
-          try {
-            const { head, wrote, moved, ...item } = await library.settle(this.workspace, this.id, {
-              known: this.known, title, body, editor: this.editor, written: this.written,
-              sitting: this.sitting && Date.now() - this.sitting.since < wait.sitting ? this.sitting.revision : undefined });
-            this.refused = false;
-            this.take({ title, body }, item);
-            if (moved) this.sitting = null;
-            if (wrote) {
-              this.sitting = { revision: item.revision, since: !moved && this.sitting && Date.now() - this.sitting.since < wait.sitting ? this.sitting.since : Date.now() };
-              headOf(this.workspace, head);
-            }
-          } catch (error) {
-            if (error instanceof Refusal && error.status === 404) return this.close("This item is no longer in the workspace.", 404);
-            this.refused = error instanceof Refusal;
-            if (this.refused) return this.tell({ t: "unsaved", item: this.id, message: error.message });
-            this.tell({ t: "unsaved", item: this.id });
-            // The database was away. What is here is tried again until it is back.
-            this.timer = setTimeout(() => void this.save(), wait.longest);
-            return;
-          }
-        }
-        for (const [seat, count] of acks) {
-          seat.saved = count;
-          if (this.seats.get(seat.seat) === seat) send(seat.connection, { t: "saved", to: seat.seat, item: this.id, epoch: this.epoch, count, revision: this.known.revision });
-        }
-      }).catch(() => console.error("Couldn’t save a live page"));
-    }
-
-    /** What the service now holds, after it was sent `sent`. More may have been typed on the way. */
-    take(sent, item) {
-      if (item.body === sent.body && item.title === sent.title) return this.keep(item);
-      const title = this.title();
-      const body = this.text();
-      const next = body === sent.body ? item.body : merge(sent.body, body, item.body, noteWritten(new Map(), sent.body, body, Date.now()));
-      this.keep(item);
-      if (formOf(next) !== this.form) return this.turn(title === sent.title ? item.title : title, next);
-      const by = this.agentEdit ?? { seat: undefined };
-      writePage(this.doc, this.form, next, by);
-      if (title === sent.title && item.title !== title) this.doc.transact(() => this.doc.getMap("meta").set("title", item.title), by);
-      this.spelled(next);
-    }
-
-    /** Opens the page anew in the form its text needs. Each is told how many of their edits that text has. */
-    turn(title, body, held = seat => seat.count, turned) {
-      this.begin(title, body);
-      for (const seat of this.seats.values()) send(seat.connection, { t: "reset", to: seat.seat, item: this.id, count: held(seat), ...(seat === turned && { turned: true }) });
-      if (body !== this.known.body || title !== this.known.title) this.schedule();
-    }
-
-    people() { return [...this.seats.values(), ...this.agents.values()].map(({ person, state }) => ({ ...person, state })); }
-
-    leave(seat) {
-      if (this.seats.get(seat.seat) !== seat) return;
-      this.seats.delete(seat.seat);
-      seat.connection.seats.delete(seat.seat);
-      if (seat.count) arrived.set(seat.seat, { id: this.id, count: seat.count });
-      this.tell({ t: "gone", item: this.id, seat: seat.seat });
-      if (this.seats.size) return;
-      this.idle();
-      void this.save();
-    }
-
-    /** Somebody whose connection dropped for a moment finds the same document. */
-    idle() {
-      clearTimeout(this.ending);
-      if (!this.seats.size && !this.gone) this.ending = setTimeout(() => void this.end(), wait.linger);
-    }
-
-    async end() {
-      await this.save();
-      if (this.seats.size || this.gone) return;
-      // Kept while it holds anything the database has not taken, unless it never will.
-      if (!this.refused && (this.title() !== this.known.title || this.text() !== this.known.body)) return this.idle();
-      this.stop();
-    }
-
-    close(message, status) {
-      this.tell({ t: "closed", item: this.id, message, status });
-      for (const seat of this.seats.values()) seat.connection.seats.delete(seat.seat);
-      this.seats.clear();
-      this.stop();
-    }
-
-    stop() {
-      this.gone = true;
-      times.set(place(this.workspace, this.id), this.written);
-      for (const timer of [this.timer, this.ending, ...[...this.agents.values()].map(a => a.timer)]) clearTimeout(timer);
-      if (rooms.get(place(this.workspace, this.id)) === this) rooms.delete(place(this.workspace, this.id));
-      this.doc.destroy();
-    }
-
-    /** An agent is no connection. It is shown for a while after each of its edits. */
-    visit({ user, name, agent }) {
-      const seat = `agent:${user}:${agent}`;
-      const known = this.agents.get(seat);
-      clearTimeout(known?.timer);
-      const entry = known ?? { person: { seat, user, name, agent }, state: null };
-      entry.timer = setTimeout(() => { this.agents.delete(seat); this.tell({ t: "gone", item: this.id, seat }); }, wait.agent);
-      this.agents.set(seat, entry);
-      if (!known) this.tell({ t: "here", item: this.id, ...entry.person, state: null });
-      return { seat };
-    }
-  }
-
   const headOf = (workspace, revision) => { for (const connection of inside(workspace)) send(connection, { t: "head", revision }); };
+  const house = { library, wait, send, deliver, times, arrived, headOf, place,
+    ended(room) { if (rooms.get(place(room.workspace, room.id)) === room) rooms.delete(place(room.workspace, room.id)); } };
   /** Items being read for a new room, and whether each was written meanwhile. */
   const reading = new Map();
   /** One room per item, however many people open it at once. */
@@ -249,7 +62,11 @@ export function liveRooms(library, identify, timing = {}) {
       // Asked each time: having a room is not being let into it.
       const item = await library.open(workspace, user, id);
       if (!rooms.has(key)) {
-        const room = new Room(workspace, id, item);
+        const Kind = item.kind === "page" ? PageRoom : DocumentRoom;
+        // Everything open is in memory, and a canvas can be megabytes.
+        const open = [...rooms.values()].reduce((sum, room) => sum + room.known.body.length, item.body.length);
+        requireThat(open <= limits.open, "Too much is being edited right now. Try again in a few minutes.", 503);
+        const room = new Kind(house, workspace, id, item);
         rooms.set(key, room);
         if (read.stale) void room.save(true);
       }
@@ -281,7 +98,7 @@ export function liveRooms(library, identify, timing = {}) {
     async hello(connection, { workspace, member, version }) {
       requireThat(!connection.workspace && typeof workspace === "string" && uuid.test(workspace), "Check workspace.");
       requireThat(member === connection.user.id, "Account changed.", 403);
-      requireThat(version === pageVersion, "Update Carbon to edit this workspace live.", 426);
+      requireThat(version === PageRoom.version, "Update Carbon to edit this workspace live.", 426);
       const asked = Date.now();
       await library.admit(workspace, connection.user);
       // Removed from the workspace while that was being asked, perhaps.
@@ -289,15 +106,14 @@ export function liveRooms(library, identify, timing = {}) {
       await check(connection, wait.idleCheck);
       send(connection, { t: "hello", now: Date.now() });
     },
-    async enter(connection, { item, seat: name, epoch, vector }) {
+    async enter(connection, { item, seat: name, ...asking }) {
       requireThat(typeof item === "string" && uuid.test(item) && typeof name === "string" && uuid.test(name), "Check item.");
       requireThat(connection.seats.size < limits.seats || connection.seats.has(name), "Too much is open at once.", 429);
       const room = await roomOf(connection.workspace, connection.user, item);
       // Whatever comes of this, a room nobody is in ends.
       room.idle();
       if (connection.gone) return;
-      const since = typeof vector === "string" ? Buffer.from(vector, "base64") : undefined;
-      if (since) Y.decodeStateVector(since);
+      const asked = room.asked(asking);
       for (const before of [connection.seats.get(name), room.seats.get(name)]) {
         if (!before) continue;
         // Back before the service noticed that the old connection died.
@@ -309,10 +125,7 @@ export function liveRooms(library, identify, timing = {}) {
         person: { seat: name, user: connection.user.id, name: connection.user.name } };
       clearTimeout(room.ending);
       room.tell({ t: "here", item, ...seat.person, state: null });
-      const same = epoch === room.epoch && since !== undefined;
-      const state = Y.encodeStateAsUpdate(room.doc, same ? since : undefined);
-      send(connection, { t: "room", to: name, item, epoch: room.epoch, form: room.form, same, state: Buffer.from(state).toString("base64"),
-        vector: Buffer.from(Y.encodeStateVector(room.doc)).toString("base64"), revision: room.known.revision, you: seat.person, people: room.people() });
+      send(connection, { t: "room", to: name, item, epoch: room.epoch, ...room.welcome(asked), revision: room.known.revision, you: seat.person, people: room.people() });
       room.seats.set(name, seat);
       connection.seats.set(name, seat);
     },
@@ -320,27 +133,12 @@ export function liveRooms(library, identify, timing = {}) {
       const held = connection.seats.get(seat);
       held?.room.leave(held);
     },
-    async edit(connection, { seat: name, epoch, update, count }) {
-      const seat = seated(connection, name);
-      if (!seat) return send(connection, { t: "left", to: name });
-      await check(connection, wait.busyCheck);
-      // Its document is another one by now, and it has been told to enter again.
-      if (seat.room.gone || epoch !== seat.room.epoch) return;
-      requireThat(typeof update === "string" && Number.isSafeInteger(count), "Check the edit.");
-      const { room } = seat;
-      const bytes = Buffer.from(update, "base64");
-      room.editor = connection.user.id;
-      room.size += bytes.length;
-      Y.applyUpdate(room.doc, bytes, seat);
-      const { store } = room.doc;
-      if (store.pendingStructs || store.pendingDs) {
-        // It builds on an edit that never got here. Confirming it would leave both on that one screen for good.
-        store.pendingStructs = store.pendingDs = null;
-        room.leave(seat);
-        return send(connection, { t: "left", to: name });
+    async edit(connection, message) {
+      const seat = await writing(connection, message);
+      if (seat && !seat.room.edit(seat, message)) {
+        seat.room.leave(seat);
+        send(connection, { t: "left", to: message.seat });
       }
-      seat.count = count;
-      room.schedule();
     },
     here(connection, { seat: name, state }) {
       const seat = seated(connection, name);
@@ -352,20 +150,10 @@ export function liveRooms(library, identify, timing = {}) {
     alive(connection, { seats }) {
       if (Array.isArray(seats)) for (const name of seats.slice(0, limits.seats)) if (typeof name === "string" && !seated(connection, name)) send(connection, { t: "left", to: name });
     },
-    /** A page's source rewritten past what its form can hold, or back to what the rich editor can. */
-    async turn(connection, { seat: name, epoch, before, after }) {
-      const seat = seated(connection, name);
-      if (!seat) return send(connection, { t: "left", to: name });
-      await check(connection, wait.busyCheck);
-      if (seat.room.gone || epoch !== seat.room.epoch) return;
-      requireThat(typeof before === "string" && typeof after === "string", "Check the page.");
-      const { room } = seat;
-      const text = room.text();
-      const next = mergeLatest(before, after, text, { mine: noteWritten(new Map(), before, after, Date.now()), theirs: new Map() });
-      room.editor = connection.user.id;
-      if (formOf(next) !== room.form) return room.turn(room.title(), next, undefined, seat);
-      writePage(room.doc, room.form, next);
-      send(connection, { t: "reset", to: name, item: room.id, count: seat.count, turned: true });
+    async turn(connection, message) {
+      const seat = await writing(connection, message);
+      requireThat(!seat || seat.room.rewrite, "Check the page.");
+      seat?.room.rewrite(seat, message);
     },
   };
   const seated = (connection, name) => {
@@ -373,6 +161,17 @@ export function liveRooms(library, identify, timing = {}) {
     if (seat) seat.heard = Date.now();
     return seat;
   };
+
+  /** The seat an edit comes from, if it is still one and its room still the one it means. */
+  async function writing(connection, { seat: name, epoch }) {
+    const seat = seated(connection, name);
+    if (!seat) { send(connection, { t: "left", to: name }); return null; }
+    await check(connection, wait.busyCheck);
+    // Its document is another one by now, and it has been told to enter again.
+    if (seat.room.gone || epoch !== seat.room.epoch) return null;
+    seat.room.editor = connection.user.id;
+    return seat;
+  }
 
   function drop(connection) {
     connection.gone = true;
@@ -449,7 +248,7 @@ export function liveRooms(library, identify, timing = {}) {
     attach(server) { server.on("upgrade", (req, socket, head) => void upgrade(req, socket, head)); },
     /** Saves what is typed this moment, before somebody reads or writes the item elsewhere. */
     async flush(workspace, id) { await rooms.get(place(workspace, id))?.save(); },
-    past: (workspace, id, revision) => rooms.get(place(workspace, id))?.recent.get(revision) ?? null,
+    past: (workspace, id, revision) => rooms.get(place(workspace, id))?.recent?.get(revision) ?? null,
     written: (workspace, id) => rooms.get(place(workspace, id))?.written ?? times.get(place(workspace, id)) ?? null,
     /** How many of an editor's edits got here, whether or not it was ever told. */
     reached(workspace, id, seat) {

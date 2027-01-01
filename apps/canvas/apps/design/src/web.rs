@@ -1256,8 +1256,12 @@ fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let waits = |s: &App| s.page.as_ref().map(|p| p.unsaved() > 0);
     let before = waits(s);
     let uncovered = clock > 0. && uncover(s, tx);
-    let changed = crate::poll(s, clock, tx) || uncovered;
-    if let Some(ed) = s.editor() { crate::ask::follow(ed); }
+    let led = s.editor_mut().is_some_and(|ed| crate::people::step(ed, clock, tx));
+    let changed = crate::poll(s, clock, tx) || uncovered || led;
+    if let Some(ed) = s.editor() {
+        crate::ask::follow(ed);
+        crate::people::follow(ed);
+    }
     s.send_edits();
     s.release_closed();
     s.fetch_thumbnails();

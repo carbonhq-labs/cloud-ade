@@ -7,6 +7,7 @@ import { useTranslate } from "@/lib/i18n";
 import type { LivePage } from "@/lib/livePage";
 import { colorOf, nameOf, type Present } from "@/lib/liveSpaces";
 import { initial } from "@/lib/shorten";
+import "./live-people.css";
 
 const SHOWN = 6;
 const nothing = () => () => {};

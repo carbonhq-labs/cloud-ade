@@ -116,6 +116,7 @@ async fn start(sink: &Sink) -> Result<Running> {
                         let _ = asked.send(said);
                     }
                 }
+                None if routed(&said) => {}
                 None => {
                     let _ = sink.emit("canvas_file", &said);
                 }
@@ -124,7 +125,9 @@ async fn start(sink: &Sink) -> Result<Running> {
         held(&answers).take();
         held(&PORTS).clear();
         let _ = child.wait().await;
-        let _ = sink.emit("canvas_file", json!({ "event": "closed" }));
+        let closed = json!({ "event": "closed" });
+        routed(&closed);
+        let _ = sink.emit("canvas_file", closed);
     });
     Ok(Running { lines, waiting })
 }
@@ -154,7 +157,6 @@ async fn ask(mut request: Value, sink: &Sink) -> Result<Value> {
     Ok(said["ok"].take())
 }
 
-
 async fn convert(raw: String) -> Result<Value> {
     tokio::task::spawn_blocking(move || crate::canvas_convert::convert(&raw)).await?
 }
@@ -172,7 +174,12 @@ async fn ask_of(path: &Path, mut request: Value, sink: &Sink) -> Result<Value> {
 
 /// Opens a canvas file. One from before Design changes on disk at the first edit, not here.
 async fn open_path(path: PathBuf, sink: &Sink) -> Result<Opened> {
-    let mut opened: Opened = serde_json::from_value(ask_of(&path, json!({ "do": "open" }), sink).await?)?;
+    let answer = ask_of(&path, json!({ "do": "open" }), sink).await?;
+    opened(path, answer)
+}
+
+fn opened(path: PathBuf, answer: Value) -> Result<Opened> {
+    let mut opened: Opened = serde_json::from_value(answer)?;
     held(&PORTS).insert(opened.port);
     opened.path = path;
     Ok(opened)
@@ -199,7 +206,12 @@ pub(crate) async fn close(path: &Path, sink: &Sink) -> Result<()> {
 /// Runs one of Design's agent tools on a canvas and saves what it changed.
 pub(crate) async fn tool(project: &str, folder: &str, canvas: &str, session: &str, name: &str, arguments: Value, sink: &Sink) -> Result<Value> {
     let Opened { path, .. } = open_file(project, folder, canvas, false, sink).await?;
-    ask(json!({ "do": "tool", "path": path, "session": session, "client": "Carbon", "name": name, "arguments": arguments }), sink).await
+    run(&path, session, "Carbon", name, arguments, sink).await
+}
+
+/// The same on a canvas that is open. Others who have it open see `client` at work.
+pub(crate) async fn run(path: &Path, session: &str, client: &str, name: &str, arguments: Value, sink: &Sink) -> Result<Value> {
+    ask(json!({ "do": "tool", "path": path, "session": session, "client": client, "name": name, "arguments": arguments }), sink).await
 }
 
 /// One at a time, so a library of many canvases leaves the rest of the machine to its work.
@@ -286,153 +298,46 @@ async fn flush(path: &Path, sink: &Sink) -> Result<()> {
     Ok(())
 }
 
-/// Canvases shared in a Carbon Cloud workspace. The service keeps the text; this machine edits a
-/// copy of it, beside the text both last agreed on, and joins the two when they part.
-pub(crate) mod shared {
-    use super::*;
+/// Any version of a canvas in Design's form.
+pub(crate) async fn current(text: &str) -> Result<String> {
+    let old = serde_json::from_str::<Value>(text).is_ok_and(|v| v.get("document").is_none() && v["elements"].is_array());
+    Ok(if old { convert(text.to_owned()).await?.to_string() } else { text.to_owned() })
+}
 
-    static SYNCING: Mutex<()> = Mutex::const_new(());
+type Listener = Box<dyn Fn(Value) -> bool + Send>;
 
-    async fn home(id: &str) -> Result<PathBuf> {
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-            bail!("Unknown shared canvas");
-        }
-        Ok(store::get_home_app_dir().await?.join("canvas/shared").join(id))
+/// Who carries the edits of an open shared canvas to its workspace, by the canvas's file.
+static LISTENERS: LazyLock<StdMutex<HashMap<PathBuf, Listener>>> = LazyLock::new(Default::default);
+
+/// Hands what the editor says of a shared canvas to `to`, until it answers false.
+pub(crate) fn listen(path: PathBuf, to: impl Fn(Value) -> bool + Send + 'static) {
+    held(&LISTENERS).insert(path, Box::new(to));
+}
+
+/// Passes on an edit, which is nobody else's business, or word that a canvas or all of them closed.
+fn routed(said: &Value) -> bool {
+    let (edit, path) = (said["event"] == "edit", said["path"].as_str().map(Path::new));
+    if edit || said["event"] == "closed" {
+        held(&LISTENERS).retain(|at, to| path.is_some_and(|path| path != at) || to(said.clone()));
     }
+    edit
+}
 
-    /// Any version of a canvas in Design's form.
-    pub(crate) async fn current(text: &str) -> Result<String> {
-        let old = serde_json::from_str::<Value>(text).is_ok_and(|v| v.get("document").is_none() && v["elements"].is_array());
-        Ok(if old { convert(text.to_owned()).await?.to_string() } else { text.to_owned() })
-    }
+/// Opens this machine's copy of a workspace's canvas for `me`, and answers how its edits are spelled.
+pub(crate) async fn open_shared(path: &Path, me: &Value, sink: &Sink) -> Result<(Opened, u64)> {
+    let answer = ask_of(path, json!({ "do": "open", "shared": me }), sink).await?;
+    let version = answer["live"].as_u64().context("Update Carbon to edit this canvas with others.")?;
+    Ok((opened(path.to_owned(), answer)?, version))
+}
 
-    /// Whether the copy already has everything the service holds: only this side has changed since
-    /// they last agreed, or both hold the same text.
-    fn keeps(ours: &str, agreed: Option<&str>, theirs: &str) -> bool {
-        ours == theirs || agreed == Some(theirs)
-    }
+/// Tells an open shared canvas what its workspace's service said.
+pub(crate) async fn hear(path: &Path, heard: Value, sink: &Sink) -> Result<()> {
+    ask(json!({ "do": "hear", "path": path, "heard": heard }), sink).await.map(|_| ())
+}
 
-    /// Takes what the service holds into the copy, and answers with the copy.
-    async fn take(id: &str, theirs: &str, sink: &Sink) -> Result<(PathBuf, String)> {
-        let home = home(id).await?;
-        tokio::fs::create_dir_all(&home).await?;
-        let (copy, agreed) = (home.join("Canvas.canvas.json"), home.join("agreed.json"));
-        flush(&copy, sink).await?;
-        let (ours, base) = (tokio::fs::read_to_string(&copy).await.ok(), tokio::fs::read_to_string(&agreed).await.ok());
-        let joined = match (ours, base) {
-            (Some(ours), base) if keeps(&ours, base.as_deref(), theirs) => ours,
-            (Some(ours), Some(base)) if base != ours => {
-                let request = json!({ "do": "join", "base": current(&base).await?, "ours": current(&ours).await?, "theirs": current(theirs).await? });
-                let joined = ask(request, sink).await?;
-                let joined = joined["content"].as_str().context("The shared canvas could not be joined")?;
-                store::write_atomic(&copy, joined).await?;
-                joined.to_owned()
-            }
-            _ => {
-                store::write_atomic(&copy, theirs).await?;
-                theirs.to_owned()
-            }
-        };
-        store::write_atomic(&agreed, theirs).await?;
-        Ok((copy, joined))
-    }
-
-    /// Opens the copy of a shared canvas, given what the service holds now.
-    pub(crate) async fn open(id: String, body: String, sink: &Sink) -> Result<Opened, crate::Fail> {
-        let _turn = SYNCING.lock().await;
-        let (copy, _) = take(&id, &body, sink).await?;
-        Ok(open_path(copy, sink).await?)
-    }
-
-    /// Joins what the service holds now with the copy, and answers with what it should hold next.
-    pub(crate) async fn sync(id: String, body: String, sink: &Sink) -> Result<String, crate::Fail> {
-        let _turn = SYNCING.lock().await;
-        Ok(take(&id, &body, sink).await?.1)
-    }
-
-    /// Every copy here, and whether it holds work the service has not taken.
-    async fn copies(sink: &Sink) -> Vec<(PathBuf, bool)> {
-        let Ok(home) = store::get_home_app_dir().await else { return vec![] };
-        let Ok(mut entries) = tokio::fs::read_dir(home.join("canvas/shared")).await else { return vec![] };
-        let mut found = Vec::new();
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let folder = entry.path();
-            if !folder.is_dir() {
-                continue;
-            }
-            let copy = folder.join("Canvas.canvas.json");
-            let _ = flush(&copy, sink).await;
-            let (ours, agreed) = (tokio::fs::read(&copy).await.ok(), tokio::fs::read(folder.join("agreed.json")).await.ok());
-            found.push((folder, ours.is_some() && ours != agreed));
-        }
-        found
-    }
-
-    /// The canvases with edits that never reached the service, such as those made offline.
-    pub(crate) async fn unsent(sink: &Sink) -> Result<Vec<String>, crate::Fail> {
-        let _turn = SYNCING.lock().await;
-        let waiting = copies(sink).await.into_iter().filter(|(_, unsent)| *unsent);
-        Ok(waiting.filter_map(|(folder, _)| Some(folder.file_name()?.to_str()?.to_owned())).collect())
-    }
-
-    /// Removes the copies the service has all of.
-    pub(crate) async fn forget_sent(sink: &Sink) {
-        let _turn = SYNCING.lock().await;
-        for (folder, unsent) in copies(sink).await {
-            if !unsent {
-                let _ = tokio::fs::remove_dir_all(folder).await;
-            }
-        }
-    }
-
-    /// Edits waiting to be sent belong to who made them, so nobody else signing in here finds them.
-    pub(crate) async fn belong_to(member: &str) -> Result<()> {
-        let _turn = SYNCING.lock().await;
-        let shared = store::get_home_app_dir().await?.join("canvas/shared");
-        let owner = shared.join("member");
-        let before = tokio::fs::read_to_string(&owner).await.ok();
-        if before.as_deref() != Some(member) {
-            if before.is_some() {
-                tokio::fs::remove_dir_all(&shared).await?;
-            }
-            tokio::fs::create_dir_all(&shared).await?;
-            store::write_atomic(&owner, member).await?;
-        }
-        Ok(())
-    }
-
-    /// Notes what the service has just taken, so the next join starts there.
-    pub(crate) async fn agreed(id: String, body: String) -> Result<(), crate::Fail> {
-        let _turn = SYNCING.lock().await;
-        Ok(store::write_atomic(&home(&id).await?.join("agreed.json"), body).await?)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn work_the_service_has_not_seen_is_never_replaced() {
-            assert!(keeps("mine", Some("old"), "old"));
-            assert!(keeps("same", Some("old"), "same"));
-            assert!(!keeps("old", Some("old"), "theirs"));
-            assert!(!keeps("mine", Some("old"), "theirs"));
-        }
-
-        #[tokio::test]
-        async fn an_id_cannot_leave_the_shared_folder() {
-            for id in ["", "..", "a/b", "../../sessions"] {
-                assert!(home(id).await.is_err(), "{id}");
-            }
-        }
-
-        #[tokio::test]
-        async fn a_canvas_from_before_joins_in_the_new_form() {
-            let new = r#"{"version":1,"document":{}}"#;
-            assert_eq!(current(new).await.unwrap(), new);
-            assert!(current(r#"{"version":1,"elements":[]}"#).await.unwrap().contains(r#""document""#));
-        }
-    }
+/// Whether a shared canvas's copy, open or not, holds anything the service has not written down.
+pub(crate) async fn waits(path: &Path, me: &Value, sink: &Sink) -> Result<bool> {
+    Ok(ask(json!({ "do": "waits", "path": path, "shared": me }), sink).await? == true)
 }
 
 /// The agent tools a canvas takes, with their fields.

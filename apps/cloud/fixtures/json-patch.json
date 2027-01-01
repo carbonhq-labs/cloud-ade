@@ -1,0 +1,34 @@
+{
+"patches": [
+  {"name":"sets, adds and deletes fields","from":{"a":{"b":1,"c":2}},"ops":[["s",["a","b"],3],["s",["a","d"],[1,1]],["d",["a","c"]]],"to":{"a":{"b":3,"d":[1,1]}}},
+  {"name":"drops a change to something gone","from":{"a":{}},"ops":[["s",["a","b","c"],1],["d",["a","x"]],["s",["z"],1]],"to":{"a":{},"z":1},"landed":1},
+  {"name":"names a list's items by id","from":{"l":[{"id":"x","v":1},{"id":"y","v":1}]},"ops":[["s",["l","y","v"],2],["d",["l","x"]]],"to":{"l":[{"id":"y","v":2}]}},
+  {"name":"moves, removes and adds in a list of ids","from":{"r":["a","b","c","d"]},"ops":[["o",["r"],["b"],[["d",null],["e","a"]]]],"to":{"r":["d","a","e","c"]}},
+  {"name":"adds and moves items that hold something","from":{"l":[{"id":"x","v":1},{"id":"y","v":2}]},"ops":[["o",["l"],[],[["y",null],["z","y",{"id":"z","v":3}]]]],"to":{"l":[{"id":"y","v":2},{"id":"z","v":3},{"id":"x","v":1}]}},
+  {"name":"puts an item whose neighbour is gone last","from":{"r":["a","b"]},"ops":[["o",["r"],[],[["c","gone"]]]],"to":{"r":["a","b","c"]}},
+  {"name":"leaves out an item moved after it was removed","from":{"l":[{"id":"x"}]},"ops":[["o",["l"],[],[["y","x"]]]],"to":{"l":[{"id":"x"}]}},
+  {"name":"replaces a list whose items have no ids","from":{"l":[1,1,2]},"ops":[["s",["l"],[1,2]]],"to":{"l":[1,2]}},
+  {"name":"keeps an empty list and a missing one apart","from":{"l":["a"]},"ops":[["o",["l"],["a"],[]],["s",["m"],[]]],"to":{"l":[],"m":[]}},
+  {"name":"reads keys that look like paths","from":{"a":{"x/y":1,"--w":{}}},"ops":[["s",["a","x/y"],2],["s",["a","--w","1/2"],"é😀"]],"to":{"a":{"x/y":2,"--w":{"1/2":"é😀"}}}}
+],
+"joins": [
+  {"name":"different fields both stay","base":{"n":{"a":{"w":1,"h":1}}},"mine":{"n":{"a":{"w":2,"h":1}}},"theirs":{"n":{"a":{"w":1,"h":3}}},"times":{"mine":{},"theirs":{}},"value":{"n":{"a":{"w":2,"h":3}}},"lost":{"mine":false,"theirs":false}},
+  {"name":"the later of two values stays","base":{"n":{"a":{"w":1}}},"mine":{"n":{"a":{"w":2}}},"theirs":{"n":{"a":{"w":3}}},"times":{"mine":{"n\na\nw":5},"theirs":{"n\na\nw":9}},"value":{"n":{"a":{"w":3}}},"lost":{"mine":true,"theirs":false}},
+  {"name":"the earlier person's other work stays too","base":{"n":{"a":{"w":1,"h":1}}},"mine":{"n":{"a":{"w":2,"h":2}}},"theirs":{"n":{"a":{"w":3,"h":1}}},"times":{"mine":{"n\na\nw":9},"theirs":{"n\na\nw":5}},"value":{"n":{"a":{"w":2,"h":2}}},"lost":{"mine":false,"theirs":true}},
+  {"name":"an item edited after it was deleted comes back whole","base":{"n":{"a":{"w":1,"h":1}}},"mine":{"n":{"a":{"w":2,"h":1}}},"theirs":{"n":{}},"times":{"mine":{"n\na\nw":9},"theirs":{"n\na":5}},"value":{"n":{"a":{"w":2,"h":1}}},"lost":{"mine":false,"theirs":true}},
+  {"name":"an item deleted after it was edited is gone","base":{"n":{"a":{"w":1,"h":1}}},"mine":{"n":{"a":{"w":2,"h":1}}},"theirs":{"n":{}},"times":{"mine":{"n\na\nw":5},"theirs":{"n\na":9}},"value":{"n":{}},"lost":{"mine":true,"theirs":false}},
+  {"name":"replies of both sides stay, in order","base":{"c":[{"id":"t","m":[{"id":"1"}]}]},"mine":{"c":[{"id":"t","m":[{"id":"1"},{"id":"2"}]}]},"theirs":{"c":[{"id":"t","m":[{"id":"1"},{"id":"3"}]},{"id":"u"}]},"times":{"mine":{},"theirs":{}},"value":{"c":[{"id":"t","m":[{"id":"1"},{"id":"2"},{"id":"3"}]},{"id":"u"}]},"lost":{"mine":false,"theirs":false}},
+  {"name":"one list, moved here and grown there","base":{"r":["a","b","c"]},"mine":{"r":["c","a","b"]},"theirs":{"r":["a","b","c","d"]},"times":{"mine":{},"theirs":{}},"value":{"r":["c","a","b","d"]},"lost":{"mine":false,"theirs":false}},
+  {"name":"a list item edited here and removed there earlier comes back","base":{"l":[{"id":"a","v":1},{"id":"b","v":1}]},"mine":{"l":[{"id":"a","v":1},{"id":"b","v":2}]},"theirs":{"l":[{"id":"a","v":1}]},"times":{"mine":{"l\nb\nv":9},"theirs":{"l\nb":5}},"value":{"l":[{"id":"a","v":1},{"id":"b","v":2}]},"lost":{"mine":false,"theirs":true}},
+  {"name":"the same thing added twice is there once","base":{"r":[]},"mine":{"r":["x"]},"theirs":{"r":["x"]},"times":{"mine":{},"theirs":{}},"value":{"r":["x"]},"lost":{"mine":false,"theirs":false}}
+],
+"trees": [
+  {"name":"a frame cannot go inside what it holds","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1},"b":{"id":"b","kind":"element","parentId":"a","order":1}},"ops":[["s",["document","nodes","a","parentId"],"b"]],"left":{"a":null,"b":"a"}},
+  {"name":"two frames put in each other","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1},"b":{"id":"b","kind":"element","parentId":null,"order":1},"c":{"id":"c","kind":"element","parentId":"b","order":1}},"ops":[["s",["document","nodes","a","parentId"],"c"],["s",["document","nodes","b","parentId"],"a"]],"left":{"a":null,"b":"a","c":"b"}},
+  {"name":"what is in a deleted frame goes with it","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1},"b":{"id":"b","kind":"element","parentId":"a","order":1},"c":{"id":"c","kind":"element","parentId":"b","order":1},"d":{"id":"d","kind":"element","parentId":null,"order":1}},"ops":[["d",["document","nodes","a"]]],"left":{"d":null}},
+  {"name":"a layer added to a frame that is gone","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1}},"ops":[["s",["document","nodes","x"],{"id":"x","kind":"element","parentId":"gone","order":1}]],"left":{"a":null}},
+  {"name":"a layer moved into a frame that is gone stays where it was","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1},"b":{"id":"b","kind":"element","parentId":"a","order":1},"c":{"id":"c","kind":"element","parentId":"b","order":1}},"ops":[["s",["document","nodes","b","parentId"],"gone"]],"left":{"a":null,"b":"a","c":"b"}},
+  {"name":"a layer moved out of a frame that went too goes","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1},"b":{"id":"b","kind":"element","parentId":"a","order":1}},"ops":[["s",["document","nodes","b","parentId"],"gone"],["d",["document","nodes","a"]]],"left":{}},
+  {"name":"a text holds nothing","nodes":{"a":{"id":"a","kind":"element","parentId":null,"order":1},"t":{"id":"t","kind":"text","parentId":null,"order":1}},"ops":[["s",["document","nodes","a","parentId"],"t"]],"left":{"a":null,"t":null}}
+]
+}
