@@ -2,6 +2,8 @@ import { invoke, LOCAL, type ServerId } from "@/lib/transport";
 import type { Opened } from "@/components/canvases/CanvasEditor";
 import type { WorkspaceItem } from "@/types/events";
 
+const RETRY_MS = 30_000;
+
 /// One at a time per canvas, so an open board and edits kept from before never send over each other.
 const turns = new Map<string, Promise<unknown>>();
 function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -21,6 +23,8 @@ export function sharedCanvas(server: ServerId, id: string) {
   let held: { body: string; revision: number } | null = null;
   // Edits made while offline are in the copy already, so the first look sends them.
   let edited = true;
+  // A whole canvas is sent each time, so one that was refused waits for the next edit or this long.
+  let refused: { error: unknown; until: number } | null = null;
 
   /** Whether the service has moved on since the last read. */
   const read = async () => {
@@ -55,11 +59,21 @@ export function sharedCanvas(server: ServerId, id: string) {
       await read();
       return invoke<Opened>("shared_canvas_open", { id, body: held!.body }, LOCAL);
     }),
-    touch: () => { edited = true; },
+    touch: () => { edited = true; refused = null; },
     send: () => inTurn(id, settle),
     /// Opening reads first, and joins what it reads.
-    look: () => inTurn(id, async () => { if (held) await settle(); }),
+    look: () => inTurn(id, async () => {
+      if (!held) return;
+      if (refused && Date.now() < refused.until) throw refused.error;
+      refused = null;
+      await settle().catch((error) => { refused = { error, until: Date.now() + RETRY_MS }; throw error; });
+    }),
   };
+}
+
+/// Sends the last edits of a canvas that is about to move, or says why it can't.
+export async function settleCanvas(server: ServerId, id: string) {
+  if ((await invoke<string[]>("shared_canvas_unsent", {}, LOCAL)).includes(id)) await sharedCanvas(server, id).send();
 }
 
 /// Sends canvas edits that were still here when their board closed, such as those made offline.

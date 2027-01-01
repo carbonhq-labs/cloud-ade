@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { translate } from "@/lib/i18n";
 import { listen, type ServerId } from "@/lib/transport";
 import { mergeDeck, mergeMarkdown, pick } from "@/lib/mergeDocument";
 import { workspaceOf } from "@/lib/spaceSession";
@@ -183,7 +184,7 @@ export async function settlePageDraft(target: PageTarget) {
   for (let i = 0; i < 20 && pageDraft(target)?.pending; i++) await new Promise((resolve) => setTimeout(resolve, 100));
   await savePageDraft(target);
   const state = pageDraft(target);
-  if (state?.dirty) throw new Error(`Open “${state.title}” and save or resolve it before moving it.`);
+  if (state?.dirty) throw new Error(translate("Open “{{0}}” and save or resolve it before moving it.", state.title));
 }
 
 /// Forgets what was open of a workspace. Edits it has not taken stay on disk for when this person is back.

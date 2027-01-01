@@ -134,6 +134,9 @@ test("a page moved out and back never passes for the one it replaced", async t =
   // The create sent again after a lost reply answers with the same item.
   assert.equal((await f.owner.ask("create", back)).item.revision, item.revision);
   await f.owner.ask("create", { ...back, body: "Other" }, 409);
+  // In the trash it is not where the person moving it would look.
+  await f.owner.ask("trash", { id: made.id, trashed: true });
+  await f.owner.ask("create", back, 409);
 });
 
 test("outsiders, removed members and lapsed plans see nothing", async t => {

@@ -24,6 +24,7 @@ export function useWorkspaceUpkeep() {
     before.current = open;
     if (!left || left === open) return;
     editSpaceTabs((tabs) => closeServerTabs(tabs, left));
-    closeWorkspaceDocuments(left);
+    // Editors hand over their last words as they close, which has to find the document still here.
+    setTimeout(() => { if (before.current !== left) closeWorkspaceDocuments(left); }, 500);
   }, [open]);
 }

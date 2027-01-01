@@ -193,8 +193,12 @@ async fn a_move_cut_short_loses_nothing_and_sends_nothing_twice() {
 
     // Personal uses the id for something else by now, so what comes back takes a new one.
     store.bring_back(&member.item(&copy).await.map_err(String::from).unwrap(), &copy, "Mine".into(), &[]).await.unwrap();
+    let pages = store.list(None, None, false).await.unwrap().len();
+    fail(&[("remove", Fault::NeverSent), ("remove", Fault::NeverSent), ("remove", Fault::NeverSent)]);
+    assert!(ask(&member, "move_out", json!({ "id": copy })).await.is_err());
     let back = text(&ask(&member, "move_out", json!({ "id": copy })).await.unwrap()["id"]);
     assert_ne!(back, copy);
+    assert_eq!(store.list(None, None, false).await.unwrap().len(), pages + 1);
     assert_eq!(store.read(&copy).await.unwrap().markdown, "Mine");
 
     // An image sent twice after a lost answer is there once, and the same going back.

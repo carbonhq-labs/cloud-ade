@@ -198,7 +198,7 @@ export function spaces(store, blobs, verify = store.paid) {
       const prior = await one("SELECT * FROM space_items WHERE workspace=? AND id=?", c.workspace, id);
       if (prior) {
         // The same create sent again after a lost reply.
-        requireThat(prior.creator === c.uid && prior.kind === kind && prior.title === title && prior.body === body,
+        requireThat(prior.creator === c.uid && !prior.trashed && prior.kind === kind && prior.title === title && prior.body === body,
           "This item is already in the workspace.", 409);
         return id;
       }

@@ -317,13 +317,12 @@ impl Library {
         data["expectedMember"] = json!(self.member);
         data["command"] = json!(command);
         let answer = self.link.send("/spaces", |client, url| client.post(url).timeout(Duration::from_secs(60)).json(&data)).await;
-        let answer = self.answer(answer)?.json();
-        if !answer.is_object() {
-            // Something between here and the service answered for it.
+        // A page that is no answer of the service's came from something between, so the service was not reached.
+        if answer.as_ref().is_ok_and(|answer| answer.status.is_success() && !answer.json().is_object()) {
             self.reached(false);
             return Err(Failure::Offline);
         }
-        Ok(answer)
+        self.answer(answer).map(|answer| answer.json())
     }
 
     fn answer(&self, answer: reqwest::Result<crate::cloud_link::Answer>) -> Answer<crate::cloud_link::Answer> {
@@ -1066,20 +1065,36 @@ async fn move_out(library: &Arc<Library>, id: &str, keep: bool, args: &Value, si
     }
     let body = item.body.clone().unwrap_or_default();
     // What an unfinished move of this item already put here.
-    let source = format!("out:{id}:{keep}:{}", args["projectPath"]);
+    let source = format!("out:{id}:{}:{keep}:{}", item.revision, args["projectPath"]);
     match item.kind.as_str() {
         "page" | "slides" => {
             let store = PagesStore::open().await?;
             let here = store.read(id).await.ok();
-            let left = if !keep && here.as_ref().is_some_and(|page| !page.trashed && page.title == item.title && page.markdown == body)
-                && store.holds(id, &files).await {
+            let same = here.as_ref().is_some_and(|page| !page.trashed && page.title == item.title && page.markdown == body);
+            let earlier = if keep {
+                None
+            } else if same && store.holds(id, &files).await {
+                Some(id.to_owned())
+            } else if let Some(own) = library.noted(&source).await {
+                store.read(&own).await.ok().filter(|page| !page.trashed).map(|page| page.id)
+            } else {
+                None
+            };
+            let left = if let Some(own) = earlier {
                 // An earlier try got this far, so only the workspace's is left to take away.
-                (id.to_owned(), library.leave(&item, async || {}).await)
+                let left = library.leave(&item, async || {}).await;
+                if left.is_ok() {
+                    library.note(&source, None).await;
+                }
+                (own, left)
             } else {
                 // A copy is a Page of its own, and so is one whose id Personal still uses for something else.
                 let own = if keep || here.is_some() { uuid::Uuid::now_v7().to_string() } else { id.to_owned() };
                 store.bring_back(&item, &own, body, &files).await?;
                 let left = if keep { Ok(()) } else { library.leave(&item, async || { let _ = store.drop_page(&own).await; }).await };
+                if matches!(left, Err(Failure::Refused(0, _))) && own != id {
+                    library.note(&source, Some(&own)).await;
+                }
                 (own, left)
             };
             let _ = sink.emit(super::PAGES_CHANGED, json!({ "id": left.0 }));

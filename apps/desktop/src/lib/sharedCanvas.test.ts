@@ -40,3 +40,24 @@ it("sends an open board and its kept edits one after the other", async () => {
   await board.look();
   expect(service.body).toBe("two");
 });
+
+it("does not send a refused canvas again on every look", async () => {
+  const { draw } = world("one");
+  const board = sharedCanvas("workspace-w", "c");
+  await board.open();
+  await board.look();
+  const answer = invoke.getMockImplementation()!;
+  let tries = 0;
+  invoke.mockImplementation(async (command: string, args: unknown) => {
+    if (command === "update_item") { tries++; throw new Error("The workspace’s storage is full."); }
+    return answer(command, args);
+  });
+  draw("two");
+  board.touch();
+  await expect(board.look()).rejects.toThrow("full");
+  await expect(board.look()).rejects.toThrow("full");
+  expect(tries).toBe(1);
+  board.touch();
+  await expect(board.look()).rejects.toThrow("full");
+  expect(tries).toBe(2);
+});
