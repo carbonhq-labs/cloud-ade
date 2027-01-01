@@ -183,14 +183,19 @@ impl MergeMethod {
 /// **Open and settled are two aliased connections**, the bargain [`QUERY_MARKS`]
 /// makes for the sidebar: a single `first:5` newest-first would drop an older
 /// open PR behind five settled ones on a reused branch, and the open-first
-/// sort in `read_prs` runs after the cut. Five open covers a stack; two
-/// settled is what the panel has to say about a branch whose work landed.
+/// sort in `read_prs` runs after the cut. Five open covers a stack. Two
+/// settled is what most branches ever have, and `totalCount` says where there
+/// are more: [`older_prs`] reads those, so only their branches pay for them.
 const QUERY: &str = r#"
 query($owner:String!,$repo:String!,$branch:String!){
  repository(owner:$owner,name:$repo){
   open: pullRequests(headRefName:$branch,states:OPEN,first:5,orderBy:{field:CREATED_AT,direction:DESC}){nodes{...pr}}
-  settled: pullRequests(headRefName:$branch,states:[MERGED,CLOSED],first:2,orderBy:{field:CREATED_AT,direction:DESC}){nodes{...pr}}
+  settled: pullRequests(headRefName:$branch,states:[MERGED,CLOSED],first:2,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{endCursor} nodes{...pr}}
  }}
+"#;
+
+/// What is asked of each pull request the panel draws.
+const PR_FIELDS: &str = r#"
 fragment pr on PullRequest{
  number title url state isDraft baseRefName headRefName headRef{name} isCrossRepository mergeable mergeStateStatus reviewDecision updatedAt
  additions deletions changedFiles
@@ -306,6 +311,27 @@ struct ResponseData<R> {
 struct PrsRepository {
     open: Option<Nodes<RawPr>>,
     settled: Option<Nodes<RawPr>>,
+}
+
+/// How many settled pull requests a branch has, and where [`QUERY`] stopped.
+#[derive(Deserialize)]
+struct SettledRepository {
+    settled: Option<SettledPage>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettledPage {
+    #[serde(default)]
+    total_count: usize,
+    page_info: Option<PageInfo>,
+    nodes: Option<Vec<IgnoredAny>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    end_cursor: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -943,7 +969,159 @@ pub(crate) fn unavailable(message: String) -> PrUnavailable {
 }
 
 async fn prs_for_branch_inner(cwd: &str, branch: &str) -> Result<Vec<PullRequest>, String> {
-    read_prs(&graphql(cwd, QUERY, Some(branch)).await?)
+    let out = graphql(cwd, &format!("{QUERY}{PR_FIELDS}"), Some(branch)).await?;
+    let prs = read_prs(&out)?;
+    Ok(match rest(&out, None)? {
+        Some(older) => {
+            let older = older_prs(cwd, branch, &prs, older).await;
+            with_older(prs, older)
+        }
+        None => prs,
+    })
+}
+
+/// The settled pull requests not read yet: how many, and the cursor they start
+/// after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Older {
+    count: usize,
+    after: String,
+}
+
+/// What is left past the page in `out`, of the `left` that were due before it
+/// or else of all the branch has. An empty page ends the walk whatever is due.
+fn rest(out: &str, left: Option<usize>) -> Result<Option<Older>, String> {
+    let page = Response::<SettledRepository>::repository(out)?.and_then(|r| r.settled);
+    Ok(page.and_then(|page| {
+        let read = page.nodes.map_or(0, |n| n.len());
+        let count = left.unwrap_or(page.total_count).saturating_sub(read);
+        let after = page.page_info?.end_cursor?;
+        (read > 0 && count > 0).then_some(Older { count, after })
+    }))
+}
+
+/// How long [`older_prs`] may answer from memory. They hardly change, while an
+/// open pull request above them is polled every 15 seconds.
+const OLDER_FRESH: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// How long a kept answer may still stand in for a read that failed.
+const OLDER_KEPT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// GitHub's own limit on one page.
+const PAGE_CAP: usize = 100;
+
+/// One branch's older pull requests, and the first page they were read behind.
+struct KeptOlder {
+    at: std::time::Instant,
+    /// The numbers on that page. One reopened while another closes leaves the
+    /// count and the cursor as they were, and only these tell.
+    newest: Vec<u64>,
+    asked: Older,
+    prs: Vec<PullRequest>,
+}
+
+/// What [`older_prs`] has read, by `cwd` and branch.
+#[derive(Default)]
+struct OlderStore {
+    /// Writes made through Carbon, so a read that started before one is not
+    /// kept after it.
+    writes: u64,
+    kept: HashMap<(String, String), KeptOlder>,
+}
+
+impl OlderStore {
+    fn fresh(&self, key: &(String, String), newest: &[u64], asked: &Older) -> Option<Vec<PullRequest>> {
+        let kept = self.kept.get(key)?;
+        (kept.at.elapsed() < OLDER_FRESH && kept.newest == newest && kept.asked == *asked)
+            .then(|| kept.prs.clone())
+    }
+
+    fn keep(&mut self, writes: u64, key: (String, String), answer: KeptOlder) {
+        if self.writes == writes {
+            self.kept.retain(|_, kept| kept.at.elapsed() < OLDER_KEPT);
+            self.kept.insert(key, answer);
+        }
+    }
+
+    fn forget(&mut self) {
+        self.writes += 1;
+        self.kept.clear();
+    }
+}
+
+static OLDER: LazyLock<Mutex<OlderStore>> = LazyLock::new(Default::default);
+
+/// The settled pull requests past [`QUERY`]'s cut.
+///
+/// A failure answers with what was kept, or nothing: the first page holds the
+/// open pull request and its checks, and must not be lost to its history. The
+/// lock is never held through a request, or one slow repository would hold up
+/// every other.
+async fn older_prs(cwd: &str, branch: &str, newest: &[PullRequest], asked: Older) -> Vec<PullRequest> {
+    let key = (cwd.to_string(), branch.to_string());
+    let newest: Vec<u64> = newest.iter().map(|pr| pr.number).collect();
+    let writes = {
+        let store = OLDER.lock().await;
+        if let Some(prs) = store.fresh(&key, &newest, &asked) {
+            return prs;
+        }
+        store.writes
+    };
+
+    match read_all_older(cwd, branch, asked.clone()).await {
+        Ok(prs) => {
+            let answer =
+                KeptOlder { at: std::time::Instant::now(), newest, asked, prs: prs.clone() };
+            OLDER.lock().await.keep(writes, key, answer);
+            prs
+        }
+        Err(e) => {
+            eprintln!("could not read the older pull requests of {branch}: {e}");
+            OLDER.lock().await.kept.get(&key).map(|kept| kept.prs.clone()).unwrap_or_default()
+        }
+    }
+}
+
+/// Reads page after page until nothing is due.
+async fn read_all_older(cwd: &str, branch: &str, older: Older) -> Result<Vec<PullRequest>, String> {
+    let mut prs = Vec::new();
+    let mut next = Some(older);
+    while let Some(page) = next {
+        let out = graphql(cwd, &older_query(&page), Some(branch)).await?;
+        prs.extend(read_prs(&out)?);
+        next = rest(&out, Some(page.count))?;
+    }
+    Ok(prs)
+}
+
+/// Asks for no more than there are, since the page size is the cost.
+fn older_query(older: &Older) -> String {
+    let count = older.count.min(PAGE_CAP);
+    let after = serde_json::Value::from(older.after.as_str());
+    format!(
+        "query($owner:String!,$repo:String!,$branch:String!){{repository(owner:$owner,name:$repo){{\n\
+         settled: pullRequests(headRefName:$branch,states:[MERGED,CLOSED],first:{count},after:{after},\
+         orderBy:{{field:CREATED_AT,direction:DESC}}){{pageInfo{{endCursor}} nodes{{...pr}}}}\n}}}}{PR_FIELDS}"
+    )
+}
+
+/// Adds the older ones, where the newer read wins: one reopened since the older
+/// ones were read is in both, and a number drawn twice opens the wrong row.
+fn with_older(mut prs: Vec<PullRequest>, older: Vec<PullRequest>) -> Vec<PullRequest> {
+    for pr in older {
+        if !prs.iter().any(|known| known.number == pr.number) {
+            prs.push(pr);
+        }
+    }
+    sort_prs(&mut prs);
+    prs
+}
+
+/// Runs a `gh` write on a pull request, then forgets what [`older_prs`] kept.
+async fn gh_write(cwd: &str, args: &[&str]) -> Result<(), String> {
+    let answer = gh(cwd, args).await;
+    OLDER.lock().await.forget();
+    answer.map(|_| ())
 }
 
 /// Splits parsing off the spawn so the fixture can exercise it.
@@ -955,15 +1133,18 @@ fn read_prs(out: &str) -> Result<Vec<PullRequest>, String> {
         .map(RawPr::map)
         .collect();
 
-    // An open PR is the one being worked on whatever its age, so it outranks a
-    // newer merged one — otherwise reopening an old branch shows the reader the
-    // PR they already landed.
+    sort_prs(&mut prs);
+    Ok(prs)
+}
+
+/// An open PR is the one being worked on whatever its age, so it outranks a
+/// newer merged one — otherwise reopening an old branch shows the reader the
+/// PR they already landed.
+fn sort_prs(prs: &mut [PullRequest]) {
     prs.sort_by(|a, b| {
         let rank = |pr: &PullRequest| u8::from(pr.state != "OPEN");
         rank(a).cmp(&rank(b)).then(b.number.cmp(&a.number))
     });
-
-    Ok(prs)
 }
 
 /// Which of the two connections a mark came from.
@@ -1180,7 +1361,8 @@ pub(crate) async fn branch_has_open_pr(cwd: &str, branch: &str, fresh: std::time
     if open().count() < MARKS_CAP {
         return Ok(false);
     }
-    Ok(prs_for_branch_inner(cwd, branch).await?.iter().any(|pr| pr.state == "OPEN"))
+    let out = graphql(cwd, &format!("{QUERY}{PR_FIELDS}"), Some(branch)).await?;
+    Ok(read_prs(&out)?.iter().any(|pr| pr.state == "OPEN"))
 }
 
 /// Splits parsing off the spawn, like [`read_prs`].
@@ -1411,7 +1593,7 @@ pub async fn delete_branch(cwd: String, number: u64) -> Result<(), String> {
     // needs no escaping — `fix/thing` addresses the ref it names.
     let path = format!("repos/{owner}/{repo}/git/refs/heads/{branch}");
 
-    gh(&cwd, &["api", "-X", "DELETE", &path]).await.map(|_| ())
+    gh_write(&cwd, &["api", "-X", "DELETE", &path]).await
 }
 
 /// The branch `delete_branch` may delete, or why it may not.
@@ -1439,7 +1621,7 @@ fn head_ref_to_delete(json: &str) -> Result<String, String> {
 /// a discussion attached to it, which happens on GitHub.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn reopen_pr(cwd: String, number: u64) -> Result<(), String> {
-    gh(&cwd, &["pr", "reopen", &number.to_string()]).await.map(|_| ())
+    gh_write(&cwd, &["pr", "reopen", &number.to_string()]).await
 }
 
 /// Takes a draft out of draft. The other direction (`--undo`) isn't offered:
@@ -1547,7 +1729,7 @@ pub async fn edit_pr(cwd: String, number: u64, url: String, edit: PrChange) -> R
     if current.trim() != url {
         return Err("The repository changed. Refresh this pull request.".into());
     }
-    gh(&cwd, &args.iter().map(String::as_str).collect::<Vec<_>>()).await.map(|_| ())
+    gh_write(&cwd, &args.iter().map(String::as_str).collect::<Vec<_>>()).await
 }
 
 #[test]
@@ -2156,6 +2338,98 @@ mod tests {
           "settled":{"nodes":[{"number":7,"headRefName":"fix/thing","state":"MERGED"}]}}}}"#;
         let numbers: Vec<u64> = read_prs(out).unwrap().iter().map(|pr| pr.number).collect();
         assert_eq!(numbers, vec![9, 7]);
+    }
+
+    fn settled_page(total: usize, numbers: std::ops::Range<u64>) -> String {
+        let nodes: Vec<String> =
+            numbers.rev().map(|n| format!(r#"{{"number":{n},"state":"MERGED"}}"#)).collect();
+        format!(
+            r#"{{"data":{{"repository":{{"settled":{{"totalCount":{total},
+              "pageInfo":{{"endCursor":"Y3Vyc29y"}},"nodes":[{}]}}}}}}}}"#,
+            nodes.join(",")
+        )
+    }
+
+    fn older(count: usize) -> Older {
+        Older { count, after: "Y3Vyc29y".into() }
+    }
+
+    /// A branch with a third settled PR has to ask again, for that one alone,
+    /// and a branch with two must not.
+    #[test]
+    fn settled_prs_past_the_first_page_are_asked_for() {
+        assert_eq!(rest(&settled_page(2, 1..3), None).unwrap(), None);
+        assert_eq!(rest(&settled_page(5, 4..6), None).unwrap(), Some(older(3)));
+        assert!(older_query(&older(3)).contains(r#"first:3,after:"Y3Vyc29y","#));
+    }
+
+    /// 103 is two on the first page, a full page of 100, and one more.
+    #[test]
+    fn settled_prs_are_read_page_after_page() {
+        let second = rest(&settled_page(103, 102..104), None).unwrap().expect("101 more");
+        assert_eq!(second, older(101));
+        assert!(older_query(&second).contains("first:100,"));
+
+        let third = rest(&settled_page(0, 2..102), Some(second.count)).unwrap().expect("one more");
+        assert_eq!(third, older(1));
+        assert_eq!(rest(&settled_page(0, 1..2), Some(third.count)).unwrap(), None);
+        // Fewer came back than were due: stop, rather than ask forever.
+        assert_eq!(rest(&settled_page(0, 1..1), Some(5)).unwrap(), None);
+    }
+
+    fn kept(newest: &[u64], asked: Older) -> KeptOlder {
+        let prs = read_prs(&settled_page(0, 7..8)).unwrap();
+        KeptOlder { at: std::time::Instant::now(), newest: newest.to_vec(), asked, prs }
+    }
+
+    /// #7 reopened while #6 closes moves neither the count nor the cursor.
+    #[test]
+    fn a_reopened_pr_drops_the_kept_older_ones() {
+        let key = ("/repo".to_string(), "fix/thing".to_string());
+        let mut store = OlderStore::default();
+        store.keep(0, key.clone(), kept(&[6, 9, 8], older(1)));
+
+        assert!(store.fresh(&key, &[6, 9, 8], &older(1)).is_some());
+        assert!(store.fresh(&key, &[7, 9, 8], &older(1)).is_none());
+        assert!(store.fresh(&key, &[6, 9, 8], &older(2)).is_none());
+    }
+
+    #[test]
+    fn a_read_from_before_a_write_is_not_kept() {
+        let key = ("/repo".to_string(), "fix/thing".to_string());
+        let mut store = OlderStore::default();
+        store.keep(0, key.clone(), kept(&[9, 8], older(1)));
+        let writes = store.writes;
+        store.forget();
+        assert!(store.fresh(&key, &[9, 8], &older(1)).is_none());
+
+        store.keep(writes, key.clone(), kept(&[9, 8], older(1)));
+        assert!(store.fresh(&key, &[9, 8], &older(1)).is_none());
+    }
+
+    #[test]
+    fn a_pr_in_both_reads_is_listed_once_as_the_newer_read_has_it() {
+        let newest = read_prs(
+            r#"{"data":{"repository":{"open":{"nodes":[{"number":7,"state":"OPEN"}]},
+              "settled":{"nodes":[{"number":9,"state":"MERGED"}]}}}}"#,
+        )
+        .unwrap();
+        let all = with_older(newest, read_prs(&settled_page(0, 6..9)).unwrap());
+        let rows: Vec<(u64, &str)> = all.iter().map(|pr| (pr.number, pr.state.as_str())).collect();
+        assert_eq!(rows, vec![(7, "OPEN"), (9, "MERGED"), (8, "MERGED"), (6, "MERGED")]);
+    }
+
+    /// Asks GitHub itself: `CARBON_PR_BRANCH=<branch> cargo test every_pr_of_a_branch -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn every_pr_of_a_branch() {
+        let branch = std::env::var("CARBON_PR_BRANCH").expect("CARBON_PR_BRANCH");
+        for _ in 0..2 {
+            let started = std::time::Instant::now();
+            let prs = prs_for_branch_inner(env!("CARGO_MANIFEST_DIR"), &branch).await.unwrap();
+            let numbers: Vec<u64> = prs.iter().map(|pr| pr.number).collect();
+            println!("{} in {:?}: {numbers:?}", numbers.len(), started.elapsed());
+        }
     }
 
     #[test]
