@@ -3643,8 +3643,9 @@ function App() {
       context={contextUsage}
       open={summary.open}
       docked={summary.docks}
-      onOpen={(tab) => {
+      onOpen={(tab, pull) => {
         summary.closePopover();
+        if (pull && pullOwner) setRequestedPull({ id: pullOwner, number: pull });
         if (tab === "changes") {
           const changes = shownChanges.changes;
           const earlier = changes && (changes.base !== latestRange.baseline ||

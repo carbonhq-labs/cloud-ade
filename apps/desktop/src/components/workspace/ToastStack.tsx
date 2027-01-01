@@ -63,9 +63,13 @@ function Card({ card, design }: { card: Toast; design: Design }) {
         {detail && !done && <span>{detail}</span>}
       </div>
       {!done && action !== "Dismiss" &&
-        <WithShortcut ids={isNext ? [worktree ? "notice.delete" : "notice.take"] : []}>
-          <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{tr(action)}</button>
-        </WithShortcut>}
+        <div className="toast-actions">
+          <WithShortcut ids={isNext ? [worktree ? "notice.delete" : "notice.take"] : []}>
+            <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{tr(action)}</button>
+          </WithShortcut>
+          {design === "Stack" &&
+            <button type="button" className="toast-dismiss" onClick={() => setLeaving(true)} disabled={leaving}>{tr("Close")}</button>}
+        </div>}
       <WithShortcut ids={isNext && (worktree || action === "Dismiss") ? ["notice.take"] : []}>
         <button type="button" className="toast-close" aria-label={worktree && !done ? tr("Skip") : (tr("Dismiss") + " ") + title}
           onClick={() => setLeaving(true)}><X size={16} /></button>
