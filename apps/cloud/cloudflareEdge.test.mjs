@@ -131,6 +131,22 @@ test("the hosted desktop and task API use exact methods, the original URL and pe
   }
 });
 
+test("a shared file's pieces pass as bytes in both directions, and nothing else does", async () => {
+  const { send, calls } = fixture(() => new Response("png", { headers: { "content-type": "application/octet-stream" } }));
+  const path = `/spaces/files/${id}/${id}/0`, bytes = { "content-type": "application/octet-stream" };
+  assert.equal(await (await send(path, { headers: { authorization: "Bearer native" } })).text(), "png");
+  assert.equal((await send(path, { method: "POST", headers: bytes, body: new Uint8Array([0, 255]) })).status, 200);
+  assert.deepEqual([...new Uint8Array(await calls.at(-1).request.arrayBuffer())], [0, 255]);
+  assert.equal((await send("/spaces", { method: "POST", headers: json, body: "{}" })).status, 200);
+  assert.equal(calls.length, 3);
+  assert.equal((await send(path, { method: "POST", headers: json, body: "{}" })).status, 415);
+  assert.equal((await send("/spaces", { method: "POST", headers: bytes, body: "{}" })).status, 415);
+  for (const bad of [`/spaces/files/${id}/${id}/01`, `/spaces/files/${id}/${id}/1000`, `/spaces/files/${id}/0`, `/spaces/files/${id}/${id}/0/x`]) {
+    assert.equal((await send(bad)).status, 404);
+  }
+  assert.equal(calls.length, 3);
+});
+
 test("only API and setup receive native bearer and origin; the sign-in token is exposed without cookies", async () => {
   const { send, calls } = fixture(request => new Response(null, { status: request.method === "OPTIONS" ? 204 : 200,
     headers: { "set-auth-token": "signed", "set-cookie": "browser=secret", "access-control-allow-origin": desktop,

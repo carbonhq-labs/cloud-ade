@@ -1,5 +1,6 @@
 import { useTranslate } from "@/lib/i18n";
 import { useActivitySync } from "@/components/settings/activity/useActivity";
+import { useWorkspaceUpkeep } from "@/hooks/useWorkspaceUpkeep";
 import { useEffect, useState } from "react";
 import { Cloud, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,17 +10,17 @@ import {
   openCloudTask, openCloudSettings, cloudDialog, managedCloud, useCloudSync, useCloudAccount, request, type Launch,
 } from "@/lib/workspaceCloud";
 
-import { CopyDialog } from "./SharedItems";
 import Workspace from "./Workspace";
 import { useCloud } from "./useCloud";
 export type { Run } from "./useCloud";
 
 export default function WorkspaceDialog() {
   useCloudSync();
+  useWorkspaceUpkeep();
   useActivitySync();
   const { w, ready } = useCloudAccount();
   if (!managedCloud || !w?.plan) return null;
-  return <><CopyDialog /><WorkspaceActions key={String(ready)} /></>;
+  return <WorkspaceActions key={String(ready)} />;
 }
 
 function WorkspaceActions() {

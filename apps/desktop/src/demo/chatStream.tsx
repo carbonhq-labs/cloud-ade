@@ -106,7 +106,7 @@ function Demo() {
       </div>
       {page ? <div className="flex h-[75vh] rounded-xl border">
         <PageDocument page={page} active projects={[]} visibleProjects={null} onSaved={setPage}
-          onTrashed={() => setPage(undefined)} onFlushReady={() => {}} />
+          onMoved={() => {}} onTrashed={() => setPage(undefined)} onFlushReady={() => {}} />
       </div> : <ChatSessionContext.Provider value={{ cwd: null, sessionId }}>
         <AssistantMessage key={String(streaming)} text={response.slice(0, offset)} streaming={streaming} />
       </ChatSessionContext.Provider>}

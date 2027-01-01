@@ -108,3 +108,5 @@
   overflow: auto;
   padding: 0 var(--library-content-inset) 64px;
 }
+.spaces-trash { padding-left: var(--library-content-inset); }
+.spaces-trash-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px; border-bottom: 1px solid var(--hairline); font-size: 13px; }

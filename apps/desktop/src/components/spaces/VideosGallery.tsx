@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hooks/useHotkey";
 import { basename } from "@/lib/format";
 import { useServers } from "@/lib/servers";
-import { fileSrc, listen, LOCAL, qualify } from "@/lib/transport";
+import { fileSrc, listen, LOCAL, qualify, type ServerId } from "@/lib/transport";
+import ItemMenu, { type ItemAction } from "./ItemMenu";
+import { personalActions } from "./workspaceActions";
 import { formatDuration, listVideos, saveVideo, type LocatedVideo, type VideoTarget } from "@/lib/videos";
 
 // The file picker is the app's own; a plain browser has none that names a path.
@@ -15,9 +17,11 @@ const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 /// Spaces → Videos: every video saved from chat or imported from disk, on
 /// every server that is connected. A card opens the video straight into its
 /// editor.
-export default function VideosGallery({ active, query, onOpen }: {
+export default function VideosGallery({ active, query, workspace, onOpen }: {
   active: boolean;
   query: string;
+  /// Where a video can be moved, while a workspace is open.
+  workspace?: ServerId;
   onOpen: (target: VideoTarget, title: string) => void;
 }) {
   const tr = useTranslate();
@@ -98,14 +102,15 @@ export default function VideosGallery({ active, query, onOpen }: {
           <h3>{query ? tr("No matching videos") : tr("No videos yet")}</h3>
           <p>{query ? tr("Try a video name or session title.") : inApp ? tr("Choose Save to Spaces under a video in chat, or import an MP4 from disk.") : tr("Choose Save to Spaces under a video in chat.")}</p></div>
       : <div className="spaces-images-grid">
-        {listed.map((video) => <VideoCard key={`${video.server}:${video.id}`} video={video} onOpen={() => onOpen({ id: video.id, server: video.server }, video.title)} />)}
+        {listed.map((video) => <VideoCard key={`${video.server}:${video.id}`} video={video} onError={setImportError}
+          actions={video.server === LOCAL ? personalActions(workspace, { kind: "video", id: video.id }, !!video.edited, () => void refresh()) : []} onOpen={() => onOpen({ id: video.id, server: video.server }, video.title)} />)}
       </div>}
   </>;
 }
 
-function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void }) {
+function VideoCard({ video, actions, onOpen, onError }: { video: LocatedVideo; actions: ItemAction[]; onOpen: () => void; onError: (message: string) => void }) {
   const tr = useTranslate();
-  return <article className="min-w-0">
+  return <article className="relative min-w-0">
     <button type="button" className="group block w-full text-left" onClick={onOpen} aria-label={tr("Edit {{0}}", video.title)}>
       <span className="relative block aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted">
         {/* `#t` paints the first frame; `metadata` alone paints nothing. */}
@@ -120,5 +125,6 @@ function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void 
       <span className="truncate">{video.sourceTitle || (video.sourceSessionId ? tr("From a session") : tr("Imported"))}</span>
       {video.edited && <span className="shrink-0">{tr("· Edited")}</span>}
     </span>
+    <ItemMenu name={video.title} actions={actions} onError={onError} />
   </article>;
 }

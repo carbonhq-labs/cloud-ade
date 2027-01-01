@@ -15,7 +15,7 @@ const exact = (values, keys) => Object.keys(values).length === keys.length && ke
 });
 
 export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, BOAT_CREDENTIAL, CLAUDE_SUBSCRIPTIONS, AGENT_LOGINS,
-  INVITE_ONLY, DATABASE_TARGET, BETA_MODE, BETA_EMAILS, BOAT_WINDOW, REVIEW_GATEWAY_KEY }) {
+  INVITE_ONLY, DATABASE_TARGET, BETA_MODE, BETA_EMAILS, BOAT_WINDOW, REVIEW_GATEWAY_KEY, FILES, WORKSPACE_FILES }) {
   if (!Object.hasOwn(ports, ROLE) || !/^[a-f0-9]{64}$/.test(BUILD) || !SHARED ||
       !exact(SHARED, common) || SHARED.CARBON_SPLIT_PROFILE !== "boat" ||
       SHARED.CARBON_BOAT_DELIVERY !== "1" || !ROLE_ENV) return null;
@@ -45,6 +45,7 @@ export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, B
     if (INVITE_ONLY !== true || !/^[a-z_]+(,[a-z_]+)*$/.test(AGENT_LOGINS) || ROLE === "boat-billing") return null;
     values.CARBON_BOAT_AGENT_LOGINS = AGENT_LOGINS;
   }
+  if (ROLE === "boat-api" && FILES && WORKSPACE_FILES) values.CARBON_BOAT_FILES = "1";
   const env = { ROLE, BUILD, ROLE_ENV: JSON.stringify(values, Object.keys(values).sort()) };
   if (INVITE_ONLY !== undefined || DATABASE_TARGET !== undefined || BETA_MODE !== undefined || BETA_EMAILS !== undefined) {
     if (INVITE_ONLY !== true || !db.password || db.port || !/^\/[a-z][a-z0-9_]*$/.test(db.pathname) ||
@@ -108,6 +109,9 @@ export class RoleProcess {
       this.health.put("health", state);
       if (env.BOAT_WINDOW && this.bindings.PLAN_ALERT) {
         await container.interceptOutboundHttp("boat-alert.invalid", this.bindings.PLAN_ALERT);
+      }
+      if (this.bindings.ROLE === "boat-api" && this.bindings.FILES && this.bindings.WORKSPACE_FILES) {
+        await container.interceptOutboundHttp("carbon-files.invalid", this.bindings.WORKSPACE_FILES);
       }
       container.start({ env, enableInternet: true });
       await container.setInactivityTimeout(180_000);

@@ -109,7 +109,8 @@ use std::path::PathBuf;
 /// which run the design tools of the editor canvases now open in.
 /// v54 uses Design markup and property names. Older editors silently ignore them on write.
 /// v55 adds `carbon atom`, which an older app cannot parse.
-pub const PROTOCOL_VERSION: u32 = 55;
+/// v56 adds `--workspace` on `carbon pages`, which an older app cannot parse.
+pub const PROTOCOL_VERSION: u32 = 56;
 
 /// The version a request needs once the server must hold it under the calling
 /// session's permission ceiling. One name, so a renumber is one edit.
@@ -216,6 +217,7 @@ impl Request {
             Request::SetRemoteAccess(_) => 11,
             Request::WriteIssue(_) => 13,
             Request::Canvas(canvas) => canvas.command.version(),
+            Request::Pages(PageRequest::Workspace { .. }) => 56,
             Request::Pages(PageRequest::CreateDeck { .. }) => 22,
             Request::Pages(_) => 14,
             Request::Secret(_) => 15,
@@ -676,6 +678,8 @@ pub enum PageRequest {
     Update { id: String, revision: u64, title: Option<String>, markdown: Option<String>, project_paths: Option<Vec<String>>, favorite: Option<bool> },
     Patch { id: String, revision: u64, old_text: String, new_text: String },
     Trash { id: String, revision: u64, trashed: bool },
+    /// The same request on what the signed-in person's Cloud workspace shares.
+    Workspace { request: Box<PageRequest> },
 }
 
 /// Any other request, run on a machine the app connects to rather than here.
@@ -2152,6 +2156,7 @@ mod tests {
             .chain(&sessions)
             .chain([&remote, &elsewhere, &write, &pages, &secret])
             .chain([&Request::Pages(PageRequest::CreateDeck { title: "Deck".into(), markdown: "{}".into(), project_paths: vec![] })])
+            .chain([&Request::Pages(PageRequest::Workspace { request: Box::new(PageRequest::Read { id: "page".into() }) })])
             .chain(&keyed)
             .chain([&Request::Task(TaskRequest::Status { task_id: "task".into() })])
             .chain([&Request::Recovery(RecoveryRequest::List { session_id: None })])

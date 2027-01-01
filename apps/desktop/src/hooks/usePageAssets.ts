@@ -12,7 +12,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 /// Chunking keeps large attachments within the same framing limit the CLI uses.
-export async function uploadSpaceAsset(target: PageTarget | null, file: File, progress?: (value: number) => void): Promise<PageAsset> {
+export async function uploadSpaceAsset(target: PageTarget | null, file: File, progress?: (value: number) => void, server = target?.server ?? LOCAL): Promise<PageAsset> {
   if (file.size > MAX_FILE) throw new Error("Attach a file of 20 MiB or smaller.");
   const assetId = crypto.randomUUID();
   let offset = 0;
@@ -21,7 +21,7 @@ export async function uploadSpaceAsset(target: PageTarget | null, file: File, pr
     const complete = offset + bytes.length >= file.size;
     const args = { ...(target && { id: target.id }), name: file.name, assetId, offset, data: base64(bytes), complete };
     const write = () => invoke<{ written: number; asset: PageAsset | null }>(
-      target ? "write_page_asset" : "write_space_image", args, target?.server ?? LOCAL,
+      target ? "write_page_asset" : "write_space_image", args, server,
     );
     let response;
     try { response = await write(); }
@@ -50,7 +50,7 @@ export function usePageAssets(target: PageTarget, active: boolean) {
     if (!active) return;
     let stopped = false;
     const reload = () => { if (!stopped) void refresh(); };
-    const off = listen<{ id: string }>("page_assets_changed", ({ payload, server }) => { if (server === target.server && payload.id === target.id) reload(); });
+    const off = listen<{ id?: string }>("page_assets_changed", ({ payload, server }) => { if (server === target.server && (!payload.id || payload.id === target.id)) reload(); });
     const reconnect = listen("live_state", ({ server }) => { if (server === target.server) reload(); });
     reload();
     return () => { stopped = true; generation.current++; void off.then((fn) => fn()); void reconnect.then((fn) => fn()); };

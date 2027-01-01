@@ -12,7 +12,7 @@ use crate::store::rename_exclusive;
 
 const EXT: &str = ".canvas.json";
 /// A new canvas, in the form the editor saves.
-const BLANK: &str = include_str!("../../../canvas/crates/carbon-canvas/blank.canvas.json");
+pub(crate) const BLANK: &str = include_str!("../../../canvas/crates/carbon-canvas/blank.canvas.json");
 const ARCHIVE: &str = ".archive";
 static WRITES: Mutex<()> = Mutex::const_new(());
 
@@ -206,6 +206,12 @@ pub(crate) fn inventory(project: &Path) -> Result<Library> {
     }
     library.folders.sort();
     Ok(library)
+}
+
+/// The name itself where nothing has it, or the first one numbered after it that is free.
+pub(crate) fn free_name(wanted: &str, taken: impl Fn(&str) -> bool) -> String {
+    let numbered = (2..).map(|number| format!("{wanted} ({number})"));
+    std::iter::once(wanted.to_owned()).chain(numbered).find(|name| !taken(name)).expect("the numbers never end")
 }
 
 /// A conflicting file from a pull or another window must survive a move.
@@ -485,11 +491,12 @@ fn apply(project: &Path, action: Action) -> Result<String> {
             let dir = folder_path(&root, &folder, false)?;
             relocate_as(dir.clone(), dir, &name, to.trim().to_owned())
         }
-        Action::Archive { folder, name } => relocate(
-            folder_path(&root, &folder, false)?,
-            folder_path(&directory(&root, ARCHIVE, true)?, &folder, true)?,
-            name,
-        ),
+        // One archived before may have had the same name.
+        Action::Archive { folder, name } => {
+            let archive = folder_path(&directory(&root, ARCHIVE, true)?, &folder, true)?;
+            let new = free_name(&name, |name| archive.join(format!("{name}{EXT}")).symlink_metadata().is_ok());
+            relocate_as(folder_path(&root, &folder, false)?, archive, &name, new)
+        }
         Action::Restore { folder, name } => relocate(
             folder_path(&directory(&root, ARCHIVE, false)?, &folder, false)?,
             folder_path(&root, &folder, true)?,
@@ -802,6 +809,11 @@ mod tests {
             .canvases
             .iter()
             .any(|c| c.name == name && c.archived));
+        let live = project.join("canvases/Website").join(format!("{name}{EXT}"));
+        fs::write(&live, "a second one")?;
+        let second = apply(&project, Action::Archive { folder: "Website".into(), name: name.clone() })?;
+        assert_eq!(second, format!("{name} (2)"));
+        assert!(!live.exists());
         let restore = || Action::Restore {
             folder: "Website".into(),
             name: name.clone(),

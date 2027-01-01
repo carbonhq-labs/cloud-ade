@@ -2965,6 +2965,24 @@ defaultBranch: string | null,
  */
 aheadOfBase: number | null, };
 
+export type WorkspaceFile = { id: string, name: string, size: number, sha256: string, 
+/**
+ * Where this server keeps it once it has been opened. `/file` fetches it on the way.
+ */
+path: string, mimeType: string, };
+
+export type WorkspaceItem = { id: string, 
+/**
+ * `page`, `slides`, `image`, `video` or `canvas`.
+ */
+kind: string, title: string, excerpt: string, meta: Record<string, string | number>, revision: number, created: string, modified: string, trashed: boolean, favorite: boolean, creator: string, creatorName: string | null, editorName: string | null, 
+/**
+ * Whether this person may delete it or move it out.
+ */
+removable: boolean, files: Array<WorkspaceFile>, body?: string, };
+
+export type WorkspaceListing = { revision: number, used: number, limit: number, items: Array<WorkspaceItem>, };
+
 /**
  * What removing this worktree would cost, read once so the dialog and the
  * removal agree about what is in the way.

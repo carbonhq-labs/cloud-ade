@@ -1,6 +1,6 @@
 import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Download, Loader2, PanelRight, Play, Presentation } from "lucide-react";
+import { Download, Loader2, PanelRight, Play, Presentation, Trash2 } from "lucide-react";
 import { gallery } from "@openpresentation/gallery";
 import { createOpfEditor, type OpfEditor } from "@openpresentation/opf-editor/workspace";
 import { createThumbnailStrip, type ThumbnailStrip } from "@openpresentation/opf-editor/thumbnail-strip";
@@ -13,9 +13,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument, type PageDraft } from "@/hooks/usePageDocument";
 import { uploadSpaceAsset, usePageAssets } from "@/hooks/usePageAssets";
-import { readPage, type LocatedPage, type Page } from "@/lib/pages";
+import { isOffline, readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import { deckSlides, renderSlide, loadDeckImage, imagePreview } from "@/lib/deckPreview";
 
+import { trashItem } from "@/lib/workspaceItems";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
+import ItemMenu, { type ItemAction } from "./ItemMenu";
+import { documentActions } from "./workspaceActions";
 import DeckCover from "./DeckCover";
 
 function commitEditor(editor: OpfEditor | null) {
@@ -32,6 +36,8 @@ type Props = {
   onOpenCurrent: () => void;
   onTitle: (title: string) => void;
   onFlushReady: (flush: () => void) => void;
+  onMoved: (to: PageTarget) => void;
+  onTrashed: () => void;
 };
 
 export default function DeckDocument(props: Props) {
@@ -43,7 +49,7 @@ function LiveDeck(props: Props) {
   return <DeckView {...props} draft={draft} />;
 }
 
-function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlushReady }: Props & { draft?: PageDraft }) {
+function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlushReady, onMoved, onTrashed }: Props & { draft?: PageDraft }) {
   useLanguage();
   const source = draft?.markdown ?? page.markdown;
   const title = draft?.title ?? page.title;
@@ -54,6 +60,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
   const handle = useRef<OpfEditor | null>(null);
   const suspended = useRef<Pick<OpfEditor, "session" | "slideIndex" | "view"> & { source: string } | null>(null);
   const currentSource = useRef(source);
+  const taking = useRef(false);
   const initial = useRef(source);
   initial.current = source;
   const [ready, setReady] = useState(false);
@@ -131,7 +138,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
           return asset.url;
         },
         onChange: ({ document }) => {
-          if (stopped || readOnly) return;
+          if (stopped || readOnly || taking.current) return;
           const markdown = JSON.stringify(document);
           currentSource.current = markdown;
           const name = (document as { name?: unknown }).name;
@@ -187,10 +194,17 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
   }, [active, generation, readOnly, page.id, page.server]);
 
   useEffect(() => {
-    if (active && source !== currentSource.current && (snapshot || !draft?.dirty)) {
-      setGeneration((n) => n + 1);
-    }
-  }, [active, source, snapshot, draft?.dirty]);
+    if (!active || source === currentSource.current || (!snapshot && draft?.pending)) return;
+    const editor = handle.current;
+    try {
+      if (snapshot || !editor?.view) throw new Error("not mounted");
+      // Undo starts over from here, so it can never take back what somebody else wrote.
+      taking.current = true;
+      editor.session.restoreState({ presentation: JSON.parse(source) });
+      currentSource.current = source;
+    } catch { setGeneration((n) => n + 1); }
+    finally { taking.current = false; }
+  }, [active, source, snapshot, draft?.pending]);
   useEffect(() => { if (!snapshot) onTitle(title); }, [title, snapshot, onTitle]);
   useEffect(() => {
     if (snapshot) return;
@@ -236,9 +250,21 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
       setReviewError(pageDraft(page)?.error ?? "Could not resolve the conflict.");
     }
   };
-  const status = snapshot ? `Revision ${page.revision}` : draft?.conflict ? "Draft kept" : draft?.saving ? "Saving…" : draft?.dirty ? "Unsaved changes" : "Saved";
+  const workspace = useSpacesWorkspace();
+  const settle = async () => {
+    if (!commitEditor(handle.current)) throw new Error(tr("Finish editing this slide first."));
+    await savePageDraft(page);
+    const current = pageDraft(page);
+    if (!current || current.dirty || current.error) throw new Error(tr("Save or resolve this deck before moving it."));
+  };
+  const base = draft?.base ?? page;
+  const moves: ItemAction[] = snapshot ? [] : documentActions(base, workspace?.server, settle, onMoved);
+  if (base.shared?.removable && !base.trashed && !snapshot) moves.push({ label: tr("Move to trash"), icon: <Trash2 />, destructive: true,
+    run: async () => { await settle(); await trashItem(page.server, page.id, true); onTrashed(); } });
+  const offline = !snapshot && !draft?.conflict && isOffline(draft?.error);
+  const status = offline ? (draft?.dirty ? "Offline. Draft kept" : "Offline") : snapshot ? `Revision ${page.revision}` : draft?.conflict ? "Draft kept" : draft?.saving ? "Saving…" : draft?.dirty ? "Unsaved changes" : "Saved";
   // The shared draft queue words its conflict for Pages.
-  const message = error || assetError || (!snapshot && (draft?.conflict ? tr("This deck changed elsewhere. Your draft is kept.") : draft?.error));
+  const message = error || assetError || (!snapshot && (draft?.conflict ? tr("This deck changed elsewhere. Your draft is kept.") : !offline && draft?.error));
   return <section className="spaces-document spaces-deck" data-inspector-open={inspectorOpen}>
     {/* The editor's own bar mounts in `toolbar`, so title, history and views
         share Carbon's one row; renaming the deck takes the whole row. */}
@@ -257,6 +283,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
         <Tooltip><TooltipTrigger asChild>
           <Button size="sm" variant="ghost" disabled={!ready || exporting} onClick={() => void download()}>{exporting ? <Loader2 className="animate-spin" /> : <Download />}{exporting ? tr("Exporting…") : tr("Export")}</Button>
         </TooltipTrigger><TooltipContent>{tr("Download as an editable PowerPoint file")}</TooltipContent></Tooltip>
+        <ItemMenu name={title} actions={moves} onError={setError} className="" />
         <Button size="sm" className="ml-1" disabled={!ready} onClick={() => handle.current?.present()}><Play />{tr("Present")}</Button>
       </div>
     </div>

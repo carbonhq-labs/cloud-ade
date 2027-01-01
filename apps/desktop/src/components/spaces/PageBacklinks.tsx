@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 import { FileText, Link2 } from "lucide-react";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { useServers } from "@/lib/servers";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import { locatePage, openPage, pageKey, type LocatedPage, type PageSummary, type PageTarget } from "@/lib/pages";
 
 export default function PageBacklinks({ page, active, visibleProjects }: { page: PageTarget; active: boolean; visibleProjects: string[] | null }) {
   const tr = useTranslate();
   const servers = useServers();
-  const owners = [LOCAL, ...servers.filter((server) => server.status === "connected").map((server) => server.id)];
+  const workspace = useSpacesWorkspace();
+  const owners = [LOCAL, ...(workspace ? [workspace.server] : []), ...servers.filter((server) => server.status === "connected").map((server) => server.id)];
   const ownerKey = owners.join(",");
   const [links, setLinks] = useState<LocatedPage[]>([]);
   const [error, setError] = useState<string | null>(null);

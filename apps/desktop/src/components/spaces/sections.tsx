@@ -3,7 +3,7 @@ import { pathBasename } from "@/lib/paths";
 import { Clapperboard, Columns3, FileText, Folder, Image, Presentation, Trash2, type LucideIcon } from "lucide-react";
 import GoogleDriveIcon from "@/components/GoogleDriveIcon";
 import LinearIcon from "@/components/LinearIcon";
-import type { Section, SpaceTab } from "@/lib/spaceTabs";
+import type { Level, Section, SpaceTab } from "@/lib/spaceTabs";
 import type { Project } from "@/types/events";
 
 type Icon = LucideIcon | typeof LinearIcon;
@@ -18,6 +18,10 @@ export const SECTIONS: { id: Exclude<Section, "trash">; label: string; Icon: Ico
   { id: "drive", get label() { return translate("Google Drive"); }, Icon: GoogleDriveIcon },
   { id: "linear", label: "Linear", Icon: LinearIcon },
 ];
+
+/// What a workspace has no section for: both belong to one person's own accounts.
+const PERSONAL_ONLY: Section[] = ["drive", "linear"];
+export const sectionsOf = (level: Level) => level === "personal" ? SECTIONS : SECTIONS.filter((s) => !PERSONAL_ONLY.includes(s.id));
 
 export const COMING: Partial<Record<Section, { Icon: Icon; title: string; body: string }>> = {
   drive: { Icon: GoogleDriveIcon, title: "Google Drive is on the way", body: "Connect Drive to browse its documents and work on them with your agents." },

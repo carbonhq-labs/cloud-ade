@@ -15,6 +15,9 @@ pub(crate) mod assets;
 #[path = "spaces_images.rs"]
 pub mod images;
 
+#[path = "pages_workspace.rs"]
+pub(crate) mod workspace;
+
 #[cfg(test)]
 #[path = "pages_links_tests.rs"]
 mod links_tests;
@@ -801,6 +804,16 @@ pub async fn write_page_asset(
     Ok(progress)
 }
 
+fn patched(markdown: &str, old: &str, new: &str) -> Result<String, String> {
+    if old.is_empty() {
+        return Err("Patch text must not be empty.".into());
+    }
+    if markdown.matches(old).count() != 1 {
+        return Err("Patch text must match exactly once. Read the Page and use a longer selection.".into());
+    }
+    Ok(markdown.replacen(old, new, 1))
+}
+
 /// Agent operations use the same guarded writes and change events as the editor.
 pub async fn request(
     request: carbon_proto::PageRequest,
@@ -808,6 +821,7 @@ pub async fn request(
 ) -> Result<serde_json::Value, String> {
     use carbon_proto::PageRequest;
     let value = match request {
+        PageRequest::Workspace { request } => Ok(workspace::request(*request).await?),
         PageRequest::List {
             query,
             project_path,
@@ -915,17 +929,8 @@ pub async fn request(
             old_text,
             new_text,
         } => {
-            if old_text.is_empty() {
-                return Err("Patch text must not be empty.".into());
-            }
             let page = read_page(id.clone()).await?;
-            if page.markdown.matches(&old_text).count() != 1 {
-                return Err(
-                    "Patch text must match exactly once. Read the Page and use a longer selection."
-                        .into(),
-                );
-            }
-            let markdown = page.markdown.replacen(&old_text, &new_text, 1);
+            let markdown = patched(&page.markdown, &old_text, &new_text)?;
             serde_json::to_value(
                 update_page(sink.clone(), id, revision, None, Some(markdown), None, None).await?,
             )

@@ -28,6 +28,16 @@ carbon pages read <page-id> --markdown
 
 Use `carbon --machine <name> pages …` for Pages on a connected machine. Page ids do not find their owning machine automatically. See [Work on another machine](/cli/servers#work-on-another-machine).
 
+## Work on workspace Pages
+
+```bash
+carbon pages --workspace list
+carbon pages --workspace read <page-id>
+carbon pages --workspace create --title "Team notes" --file notes.md
+```
+
+`--workspace` works on what your Carbon Cloud workspace shares instead of your Personal Pages. You need to be signed in to Carbon and in a paid workspace. Reading, creating, editing, history and attachments work the same way, and changes carry your name. Trash, restoring from Trash, moving and Linear sync are not available with it; do those in Carbon. Without the flag, commands use Personal.
+
 ## Create a Page
 
 ```bash

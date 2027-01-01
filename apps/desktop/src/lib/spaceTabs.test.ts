@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   addSpaceTab,
+  closeServerTabs,
   closeSpaceTab,
   coerceSpaceTabs,
   FRESH_VIEW,
   initialSpaceTabs,
+  movePageTabs,
   navigateSpaceTab,
   openPageTab,
   openVideoTab,
@@ -103,5 +105,14 @@ describe("space tabs", () => {
     expect(s.tabs[0].view.section).toBe("videos");
     expect(s.tabs[0].video).toEqual({ id: "v1", server: "local", title: "Flow" });
     expect(s.tabs[1].video).toBeNull();
+  });
+
+  it("a moved Page keeps its tab, and leaving a workspace closes its tabs alone", () => {
+    const here = openPageTab(initialSpaceTabs(), { id: "p", server: "workspace-w", title: "Plan" }, "t2");
+    const moved = movePageTabs(here, { id: "p", server: "workspace-w" }, { id: "q", server: "local" });
+    expect(moved.tabs[1].page).toMatchObject({ id: "q", server: "local", title: "Plan" });
+    expect(closeServerTabs(moved, "workspace-w")).toBe(moved);
+    const both = openVideoTab(here, { id: "v", server: "workspace-w", title: "Clip" }, "t3");
+    expect(closeServerTabs(both, "workspace-w").tabs.map((t) => t.id)).toEqual(["tab:main"]);
   });
 });

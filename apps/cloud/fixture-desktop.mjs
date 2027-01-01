@@ -11,6 +11,7 @@ import { local } from "./local.mjs";
 import { now } from "./plans.mjs";
 import { privateWorker } from "./splitWorker.mjs";
 import { hostedApi } from "./splitApi.mjs";
+import { diskFiles } from "./spaceFiles.mjs";
 import { deployment } from "./splitDeployment.mjs";
 import { billingService } from "./splitProviders.mjs";
 import { secret } from "./store.mjs";
@@ -21,7 +22,7 @@ async function reserve(port) {
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-export async function desktopFixture({ desktopOrigin, mail, port = 0 }) {
+export async function desktopFixture({ desktopOrigin, mail, files, port = 0 }) {
   const socket = process.env.CARBON_TEST_PG_SOCKET;
   if (!socket?.startsWith("/")) throw new Error("Use a disposable local Postgres socket.");
   const name = "desktop" + randomUUID().replaceAll("-", "");
@@ -65,7 +66,7 @@ export async function desktopFixture({ desktopOrigin, mail, port = 0 }) {
       proofKeys: { publicKey, privateKey }, polar });
     services.push(payments);
     const apiConfig = { ...common, role: "api", databaseUrl: databaseUrl("api"), dispatchSecret,
-      identitySecret, mail, desktopOrigin };
+      identitySecret, mail, files, desktopOrigin };
     const host = await hostedApi(apiConfig);
     services.push(host);
     for (const [service, reserved] of [[host, api], [payments, billing]]) {
@@ -104,7 +105,7 @@ if (import.meta.main) {
     const port = Number(process.env.PORT ?? 4719);
     const mailbox = join(dir, "latest");
     const fixture = await desktopFixture({ desktopOrigin, port,
-      mail: ({ code }) => writeFile(mailbox, code, { mode: 0o600 }) });
+      files: diskFiles(join(dir, "files")), mail: ({ code }) => writeFile(mailbox, code, { mode: 0o600 }) });
     let worker, driver, timer, preparing;
     try {
       driver = await local();

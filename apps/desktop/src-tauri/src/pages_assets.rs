@@ -299,7 +299,7 @@ fn valid_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn valid_name(name: &str) -> Result<(), String> {
+pub(super) fn valid_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.len() > 200
         || matches!(name, "." | "..")

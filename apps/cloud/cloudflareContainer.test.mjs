@@ -164,6 +164,23 @@ test("the scheduler and concurrent requests share a cold start, never a customer
   assert.equal(calls.length, 2);
 });
 
+test("the workspace bucket reaches the API alone, through its own private entrypoint", async () => {
+  const config = configs["boat-api"];
+  assert.deepEqual(config.services, [{ binding: "WORKSPACE_FILES", service: config.name, entrypoint: "WorkspaceFiles" }]);
+  assert.equal(config.r2_buckets[0].jurisdiction, "eu");
+  for (const [role, { r2_buckets }] of Object.entries(configs)) assert.equal(!!r2_buckets, role === "boat-api");
+  const bucket = { FILES: {}, WORKSPACE_FILES: {} };
+  const values = async (role, extra) => JSON.parse((await environment({ ...service(role), ...extra })).ROLE_ENV);
+  assert.equal((await values("boat-api", bucket)).CARBON_BOAT_FILES, "1");
+  assert.equal((await values("boat-api")).CARBON_BOAT_FILES, undefined);
+  assert.equal((await values("boat-setup", bucket)).CARBON_BOAT_FILES, undefined);
+  const { process, container } = fixture({ ...service("boat-api"), ...bucket });
+  const hosts = [];
+  container.interceptOutboundHttp = async (host, target) => hosts.push([host, target === bucket.WORKSPACE_FILES]);
+  await process.ready();
+  assert.deepEqual(hosts, [["carbon-files.invalid", true]]);
+});
+
 test("the review gateway key reaches the worker alone and moves its instance", async () => {
   const plain = await environment(service("boat-worker"));
   const bindings = { ...service("boat-worker"), REVIEW_GATEWAY_KEY: "vck_" + randomUUID() };

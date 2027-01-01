@@ -3,9 +3,16 @@ import { invoke, LOCAL, qualify, splitPath, type ServerId } from "@/lib/transpor
 import type { Page, PageSummary } from "@/types/events";
 export type { Page, PageSummary, PageAsset } from "@/types/events";
 
-export type LocatedPage<T = PageSummary> = T & { server: ServerId };
+/// What a workspace adds to a document: who made it, who edited it last, and whether this person may delete it.
+export type SharedBy = { creatorName: string | null; editorName: string | null; removable: boolean };
+export type LocatedPage<T = PageSummary> = T & { server: ServerId; shared?: SharedBy };
 import type { PageTarget } from "@/lib/pageLinks";
 export { pageUrl, parsePageUrl, pagePromptContext, type PageTarget } from "@/lib/pageLinks";
+
+/// True for the workspace being out of reach, which keeps a draft rather than failing it.
+export function isOffline(error: string | null | undefined): boolean {
+  return !!error?.includes("can’t reach the workspace");
+}
 
 /// A server is part of document identity, just as it is part of project identity.
 export function pageKey(page: PageTarget): string {

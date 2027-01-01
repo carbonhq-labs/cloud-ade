@@ -1,3 +1,4 @@
+import { workspaceOf } from "@/lib/spaceSession";
 import type { ServerId } from "@/lib/transport";
 
 export type PageTarget = { id: string; server: ServerId; revision?: number; relative?: boolean };
@@ -29,6 +30,8 @@ export function pageMention(page: PageTarget & { title: string; revision: number
 export function pagePromptContext(page: PageTarget & { title: string; revision: number; markdown: string }, receivingServer: ServerId): string {
   const reference = pageMention(page);
   if (page.server === receivingServer) return `${reference}\nRead the cited revision with \`carbon pages read ${page.id} --version ${page.revision}\`.`;
+  // Only this Mac's server is signed in to the workspace.
+  if (workspaceOf(page.server) && receivingServer === "local") return `${reference}\nRead the cited revision of this workspace Page with \`carbon pages --workspace read ${page.id} --version ${page.revision}\`.`;
   const fences = page.markdown.match(/`+/g) ?? [];
   const fence = "`".repeat(Math.max(3, ...fences.map((part) => part.length + 1)));
   return `${reference}\n\nPage snapshot at revision ${page.revision}:\n${fence}markdown\n${page.markdown}\n${fence}`;

@@ -32,6 +32,11 @@ describe("Page ownership and agent context", () => {
     expect(context).toContain(`carbon pages read ${id} --version 7`);
     expect(context).not.toContain("Page snapshot");
   });
+  it("names the workspace to an agent here, and sends the content anywhere else", () => {
+    const page = { id, server: "workspace-w1", revision: 7, title: "Plan", markdown: "body" };
+    expect(pagePromptContext(page, "local")).toContain(`carbon pages --workspace read ${id} --version 7`);
+    expect(pagePromptContext(page, "remote")).toContain("Page snapshot at revision 7");
+  });
   it("includes exact foreign content with a fence that cannot close early", () => {
     const markdown = "# Remote\n```ts\ncode\n```\n````";
     const context = pagePromptContext({ id, server: "remote", revision: 7, title: "Plan", markdown }, "local");

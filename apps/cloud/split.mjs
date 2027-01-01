@@ -1,3 +1,4 @@
+import { bucketFiles } from "./spaceFiles.mjs";
 import { once } from "node:events";
 import { createPrivateKey } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -53,6 +54,10 @@ function hostedEnvironment() {
     config.claudeSubscriptions = env.CARBON_BOAT_CLAUDE_SUBSCRIPTIONS === config.deployment;
     allowed.add("CARBON_BOAT_AGENT_LOGINS");
     config.agentLogins = enabledLogins(env.CARBON_BOAT_AGENT_LOGINS);
+  }
+  if (!signIn && role === "boat-api") {
+    allowed.add("CARBON_BOAT_FILES");
+    if (env.CARBON_BOAT_FILES === "1") config.files = bucketFiles();
   }
   if (signIn) {
     if (!["migrate", "boat-api"].includes(role)) throw new Error("Sign-in staging has no provider services.");

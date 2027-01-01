@@ -1,3 +1,4 @@
+import { spaceTables } from "./spaces.mjs";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
@@ -1033,10 +1034,11 @@ for (const delivery of [false, true]) {
   });
 }
 
-test("an offline v7 migration adds workspace settings, audit subjects and domains with their grants", options, async t => {
+test("an offline v7 migration adds workspace settings, audit subjects, domains and the shared library with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
   await f.owner.store.exec("DROP TABLE workspace_instructions, git_defaults, workspace_profile, workspace_log_subjects, workspace_domains, domain_joins");
+  await f.owner.store.exec(`DROP TABLE ${[...spaceTables].reverse().join(", ")}`);
   await f.stop();
   const { workerSecret, dispatchSecret } = f.workerConfig;
   const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
@@ -1048,7 +1050,30 @@ test("an offline v7 migration adds workspace settings, audit subjects and domain
     await client.query("SELECT settings FROM git_defaults");
     await client.query("SELECT logo FROM workspace_profile");
     await client.query("SELECT domain FROM workspace_domains");
+    await assert.rejects(client.query("SELECT body FROM space_items"), { code: "42501" });
   } finally { await client.end(); }
+  const api = new pg.Client({ connectionString: f.db("api") });
+  await api.connect();
+  try {
+    for (const table of spaceTables) await api.query(`SELECT * FROM ${table}`);
+    await api.query("UPDATE space_items SET revision=revision+1 WHERE false");
+  } finally { await api.end(); }
+});
+
+test("an offline v7 migration that stopped before its grants finishes on the next run", options, async t => {
+  const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
+  t.after(f.close);
+  const { rows: [{ api }] } = await (async () => {
+    const client = new pg.Client({ connectionString: f.db("api") });
+    await client.connect();
+    try { return await client.query("SELECT current_user AS api"); } finally { await client.end(); }
+  })();
+  await f.owner.store.exec(`REVOKE ALL ON ${spaceTables.join(", ")} FROM "${api}"`);
+  await f.stop();
+  const { workerSecret, dispatchSecret } = f.workerConfig;
+  const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+  await assert.rejects(deployment(f.apiConfig), /privileges/);
+  for (const config of [migration, f.apiConfig]) await (await deployment(config)).close();
 });
 
 test("an offline v7 migration adds the default machine size and keeps the saved settings", options, async t => {

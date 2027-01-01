@@ -377,7 +377,15 @@ carbon pages attach <page-id> --file diagram.png
 carbon pages assets <page-id>
 carbon pages backlinks <page-id>
 carbon --machine vps pages list
+carbon pages --workspace list               # what the person's Cloud workspace shares
 ```
+
+Spaces has two levels. Personal Pages are on this machine, and every command uses them unless told
+otherwise. `--workspace` works on the Pages everyone in the person's Carbon Cloud workspace sees, as
+that person, with the same commands and revisions. Create Pages in Personal unless the user asks for
+the workspace. If a Page id is not found in one level, try the other. Another person may edit a workspace
+Page at any time: on a revision conflict, read it again and reconcile. Deleting, restoring and moving
+workspace Pages between levels is for a person to do in Carbon.
 
 To create slides, read the cited source Page, then write OpenPresentation JSON such as
 `{"name":"Pilot briefing","slides":[{"id":"opening","title":"Pilot results"},{"id":"next","title":"Next steps","items":["Run a second pilot"]}]}`.

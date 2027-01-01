@@ -79,6 +79,7 @@ mod reply_start;
 mod canvas_commands;
 mod canvas_convert;
 mod canvas_host;
+mod cloud_link;
 pub mod docs;
 pub mod pages;
 #[path = "videos/videos.rs"]

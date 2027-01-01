@@ -148,7 +148,8 @@ export function elapsedWords(ms: number): string {
 export function formatBytes(n: number): string {
   if (n < 1_000) return `${n} B`;
   if (n < 1_000_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")} KB`;
-  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")} MB`;
+  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")} MB`;
+  return `${(n / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} GB`;
 }
 
 /// Cuts `s` to `max` chars with an ellipsis, or returns it whole.

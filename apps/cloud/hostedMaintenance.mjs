@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { plans, requireThat } from "./plans.mjs";
+import { spaceTables } from "./spaces.mjs";
 
 const cascades = {
   "(event) REFERENCES workspace_log(id)": "workspace_log_subjects",
@@ -47,10 +48,11 @@ export async function lockHostedTables(store) {
 
 export async function verifyDeletionPaths(store) {
   // Older databases can lack any of these groups. Partial upgrades must still fail closed.
-  const { reviews, appearance, board, tokens } = await store.one(`SELECT
+  const { reviews, appearance, board, spaces, tokens } = await store.one(`SELECT
     count(*) FILTER (WHERE tablename IN ('review_people','review_statuses'))=2 AS reviews,
     count(*) FILTER (WHERE tablename IN ('appearance','wallpapers'))=2 AS appearance,
     count(*) FILTER (WHERE tablename IN ('boards','board_channels','board_posts','board_reads','board_reactions'))=5 AS board,
+    count(*) FILTER (WHERE tablename IN (${spaceTables.map(name => `'${name}'`).join(",")}))=${spaceTables.length} AS spaces,
     count(*) FILTER (WHERE tablename='agent_tokens')=1 AS tokens
     FROM pg_tables WHERE schemaname='public'`);
   const allowed = [...tables], expected = [...edges];
@@ -82,6 +84,16 @@ export async function verifyDeletionPaths(store) {
       { table: "board_posts", definition: "FOREIGN KEY (workspace, channel) REFERENCES board_channels(workspace, path) ON DELETE CASCADE" },
       { table: "board_reads", definition: 'FOREIGN KEY (workspace, member) REFERENCES members(workspace, "user") ON DELETE CASCADE' },
       { table: "board_reactions", definition: "FOREIGN KEY (workspace, post) REFERENCES board_posts(workspace, id) ON DELETE CASCADE" },
+    );
+  }
+  if (spaces) {
+    await store.run(`LOCK TABLE ${spaceTables.map(name => `public.${name}`).join(",")} IN ACCESS EXCLUSIVE MODE NOWAIT`);
+    allowed.push(...spaceTables);
+    expected.push(
+      { table: "space_state", definition: "FOREIGN KEY (workspace) REFERENCES workspaces(id) ON DELETE CASCADE" },
+      { table: "space_items", definition: "FOREIGN KEY (workspace) REFERENCES space_state(workspace) ON DELETE CASCADE" },
+      ...["space_versions", "space_favorites", "space_files"].map(table =>
+        ({ table, definition: "FOREIGN KEY (workspace, item) REFERENCES space_items(workspace, id) ON DELETE CASCADE" })),
     );
   }
   requireThat(!await store.one(`SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT (tablename=ANY(?::text[]))

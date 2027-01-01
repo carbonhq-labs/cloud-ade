@@ -1,4 +1,5 @@
 import { boardSession } from "@/lib/board/session";
+import { spaceSession, workspaceOf, workspaceServer } from "@/lib/spaceSession";
 // The one door to the Rust core. Inside the desktop app it is Tauri's own
 // `invoke` and `listen` for the local core, and `server_invoke`/`server_event`
 // for each remote `carbon-serve` Rust holds a connection to. Pointed at a
@@ -365,8 +366,13 @@ async function route<T>(cmd: string, given?: Rec, server?: ServerId): Promise<T>
   const unwrapped = cmd.startsWith("terminal_") || cmd === "save_html_artifact" ? { args: args ?? {}, server: null } : unwrapArgs(args ?? {});
   const sessionId = typeof unwrapped.args.sessionId === "string" ? unwrapped.args.sessionId : null;
   const target = server ?? unwrapped.server ?? (onThisMac(cmd) ? LOCAL : serverOfSession(sessionId));
-  if (cmd === "board_session" && (browser || target !== LOCAL)) {
-    throw new Error("Only the local app can connect Board.");
+  const workspace = workspaceOf(target);
+  if (workspace) {
+    await spaceSession().ready;
+    return route<T>("space_command", { workspace, command: cmd, args: unwrapped.args }, LOCAL);
+  }
+  if ((cmd === "board_session" || cmd === "space_session") && (browser || target !== LOCAL)) {
+    throw new Error("Only the local app can connect to Carbon Cloud.");
   }
   if (cmd === "save_html_artifact" && (browser || target !== LOCAL)) {
     throw new Error("HTML exports can only be saved on this device.");
@@ -396,8 +402,11 @@ async function route<T>(cmd: string, given?: Rec, server?: ServerId): Promise<T>
 /// header, for a remote one. A remote server serves attachments and browser
 /// recordings and saved videos. For server-owned files on this Mac, pass viaServer.
 export function fileSrc(path: string, viaServer = false): string {
-  const { server, path: raw } = splitPath(path);
-  if (server !== LOCAL || (viaServer && !browser)) {
+  const { server: owner, path: raw } = splitPath(path);
+  // This Mac's server fetches a workspace's file as it is read.
+  const shared = workspaceOf(owner) !== null;
+  const server = shared ? LOCAL : owner;
+  if (server !== LOCAL || ((viaServer || shared) && !browser)) {
     // WebView2 exposes Tauri custom protocols through an HTTP hostname.
     const base = IS_WINDOWS ? "http://carbonserver.localhost/" : "carbonserver://localhost/";
     return `${base}?${new URLSearchParams({ server, path: raw })}`;
@@ -416,6 +425,10 @@ let remoteEvents: Promise<UnlistenFn> | null = null;
 function deliver(event: string, payload: unknown, server: ServerId): void {
   const set = handlers.get(event);
   if (!set) return;
+  if (server === LOCAL && (event === "pages_changed" || event === "page_assets_changed")) {
+    const workspace = (payload as Rec | null)?.workspace;
+    if (typeof workspace === "string") server = workspaceServer(workspace);
+  }
   if (server !== LOCAL && payload && typeof payload === "object") {
     const sessionId = (payload as Rec).sessionId;
     if (typeof sessionId === "string") noteSession(sessionId, server);

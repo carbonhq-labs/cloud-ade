@@ -454,6 +454,11 @@ pub struct ImageListing {
 }
 
 impl ImageListing {
+    /// The image at this path, if Spaces shows it, so nothing else on this computer can be named.
+    pub(super) fn owned(&self, path: &str) -> Option<PathBuf> {
+        self.images.iter().map(|image| &image.path).find(|found| *found == Path::new(path)).cloned()
+    }
+
     fn available<T, E: std::fmt::Display>(&mut self, result: Result<T, E>) -> Option<T> {
         result
             .map_err(|error| {
