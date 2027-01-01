@@ -1,6 +1,6 @@
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
 const piece = new RegExp(`^/${uuid}/${uuid}/(0|[1-9]\\d{0,2})$`);
-const workspace = new RegExp(`^/${uuid}$`);
+const folder = new RegExp(`^/${uuid}(/${uuid})?$`);
 const reply = (status, body = null) => new Response(body, { status, headers: { "cache-control": "no-store" } });
 
 /** The private bucket, for the API container alone. `spaceFiles.mjs` is the other half. */
@@ -20,7 +20,7 @@ export async function workspaceFiles(request, { ROLE, FILES }) {
     } while (cursor);
     return Response.json(found, { headers: { "cache-control": "no-store" } });
   }
-  if (method === "DELETE" && workspace.test(path)) {
+  if (method === "DELETE" && folder.test(path)) {
     while (true) {
       const { objects } = await FILES.list({ prefix: key + "/" });
       if (!objects.length) return reply(204);
@@ -30,10 +30,6 @@ export async function workspaceFiles(request, { ROLE, FILES }) {
   if (!piece.test(path)) return reply(403);
   if (method === "PUT") {
     await FILES.put(key, await request.arrayBuffer());
-    return reply(204);
-  }
-  if (method === "DELETE") {
-    await FILES.delete(key);
     return reply(204);
   }
   if (method !== "GET") return reply(405);

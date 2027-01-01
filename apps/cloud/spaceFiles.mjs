@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { Refusal } from "./plans.mjs";
 
-/** Where the pieces of workspace files are kept, by key `<workspace>/<file>/<piece>`. */
+/** Where the pieces of workspace files are kept, by key `<workspace>/<file>/<piece>`. `clear` takes a file's folder or a workspace's. */
 
 export function memoryFiles() {
   const held = new Map();
@@ -11,9 +11,8 @@ export function memoryFiles() {
     held,
     async put(key, bytes) { held.set(key, Buffer.from(bytes)); },
     async get(key) { return held.get(key) ?? null; },
-    async delete(key) { held.delete(key); },
     async workspaces() { return [...new Set([...held.keys()].map(key => key.split("/")[0]))]; },
-    async clear(workspace) { for (const key of held.keys()) if (key.startsWith(workspace + "/")) held.delete(key); },
+    async clear(folder) { for (const key of held.keys()) if (key.startsWith(folder + "/")) held.delete(key); },
   };
 }
 
@@ -28,9 +27,8 @@ export function diskFiles(root) {
       await rename(staged, path);
     },
     get: key => readFile(join(root, key)).catch(missing(null)),
-    delete: key => rm(join(root, key), { force: true }),
     workspaces: () => readdir(root).catch(missing([])),
-    clear: workspace => rm(join(root, workspace), { recursive: true, force: true }),
+    clear: folder => rm(join(root, folder), { recursive: true, force: true }),
   };
 }
 
@@ -53,8 +51,7 @@ export function bucketFiles(origin = "http://carbon-files.invalid", send = fetch
       await done(response);
       return null;
     },
-    async delete(key) { await done(await ask("DELETE", key)); },
     async workspaces() { return (await ask("GET", "")).json(); },
-    async clear(workspace) { await done(await ask("DELETE", workspace)); },
+    async clear(folder) { await done(await ask("DELETE", folder)); },
   };
 }

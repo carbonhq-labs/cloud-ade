@@ -27,7 +27,7 @@ export const spacesSchema = `
     PRIMARY KEY(workspace,id), FOREIGN KEY(workspace,item) REFERENCES space_items ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS space_garbage(
-    workspace TEXT NOT NULL, file TEXT NOT NULL, chunks INTEGER NOT NULL, due INTEGER NOT NULL, PRIMARY KEY(workspace,file)
+    workspace TEXT NOT NULL, file TEXT NOT NULL, due INTEGER NOT NULL, PRIMARY KEY(workspace,file)
   );`;
 
 export const spaceTables = ["space_state", "space_items", "space_versions", "space_favorites", "space_files", "space_garbage"];
@@ -87,7 +87,7 @@ function filename(value) {
 }
 
 export function spaces(store, blobs, verify = store.paid) {
-  const { one, all, run, atomic } = store;
+  const { one, all, run, atomic, lock } = store;
   let swept = 0;
 
   const names = `(SELECT name FROM "user" u WHERE u.id=i.creator) AS "creatorName",
@@ -111,18 +111,22 @@ export function spaces(store, blobs, verify = store.paid) {
     return row;
   }
   async function usage(workspace) {
-    const { used } = await one("SELECT COALESCE(SUM(size),0) AS used FROM space_files WHERE workspace=?", workspace);
+    const { used } = await one(`SELECT (SELECT COALESCE(SUM(size),0) FROM space_files WHERE workspace=?) +
+      (SELECT COALESCE(SUM(octet_length(body)),0) FROM space_items WHERE workspace=? AND kind='canvas') AS used`, workspace, workspace);
     return Number(used);
   }
   const capacity = w => storage[w.plan] ?? storage.plus;
+  /** Files count, and so do canvases, which carry their images inside. */
+  const room = async (c, added) => requireThat(added <= 0 || await usage(c.workspace) + added <= capacity(c.w),
+    "The workspace’s storage is full. Remove files or choose a larger plan.", 409);
   const removable = (c, row) => requireThat(c.manager || row.creator === c.uid, "Only the creator, the owner or an admin can remove this.", 403);
   const current = (row, revision) => requireThat(row.revision === revision, "Revision conflict. This item changed in the workspace.", 409);
 
   async function discard(workspace, where, ...args) {
-    const rows = await all(`SELECT id,size FROM space_files WHERE workspace=? AND ${where}`, workspace, ...args);
+    const rows = await all(`SELECT id FROM space_files WHERE workspace=? AND ${where}`, workspace, ...args);
     // Waiting an hour catches a piece that was still on its way in when its file was removed.
-    for (const row of rows) await run("INSERT INTO space_garbage VALUES(?,?,?,?) ON CONFLICT(workspace,file) DO UPDATE SET due=excluded.due",
-      workspace, row.id, chunks(row.size), now() + 3600);
+    for (const row of rows) await run("INSERT INTO space_garbage VALUES(?,?,?) ON CONFLICT(workspace,file) DO UPDATE SET due=excluded.due",
+      workspace, row.id, now() + 3600);
     await run(`DELETE FROM space_files WHERE workspace=? AND ${where}`, workspace, ...args);
   }
 
@@ -137,6 +141,7 @@ export function spaces(store, blobs, verify = store.paid) {
     const title = next.title === undefined ? row.title : field(next.title, "title", 240);
     const body = next.body === undefined ? row.body : content(row.kind, next.body);
     if (title === row.title && body === row.body) return;
+    if (row.kind === "canvas") await room(c, Buffer.byteLength(body) - Buffer.byteLength(row.body));
     await run("UPDATE space_items SET title=?,body=?,excerpt=?,editor=?,modified=?,revision=revision+1 WHERE workspace=? AND id=?",
       title, body, summarize(row.kind, body), c.uid, new Date().toISOString(), c.workspace, row.id);
     if (versioned.has(row.kind)) await snapshot(c, row.id);
@@ -199,6 +204,7 @@ export function spaces(store, blobs, verify = store.paid) {
       }
       const { count } = await one("SELECT COUNT(*) AS count FROM space_items WHERE workspace=?", c.workspace);
       requireThat(Number(count) < 5000, "This workspace has 5,000 items. Remove some before adding more.", 409);
+      if (kind === "canvas") await room(c, Buffer.byteLength(body));
       const at = new Date().toISOString();
       const created = typeof data.created === "string" && Date.parse(data.created) <= Date.now() ? new Date(data.created).toISOString() : at;
       await run(`INSERT INTO space_items(workspace,id,creator,editor,kind,title,body,excerpt,meta,revision,created,modified,pending)
@@ -257,7 +263,7 @@ export function spaces(store, blobs, verify = store.paid) {
     }
     requireThat(!["image", "video"].includes(row.kind) || !await one("SELECT 1 FROM space_files WHERE workspace=? AND item=?", c.workspace, row.id),
       "This item already has its file.", 409);
-    requireThat(await usage(c.workspace) + size <= capacity(c.w), "The workspace’s storage is full. Remove files or choose a larger plan.", 409);
+    await room(c, size);
     // An item moved out and back within the hour keeps its file ids, so its old pieces are no longer due.
     await run("DELETE FROM space_garbage WHERE workspace=? AND file=?", c.workspace, id);
     await run("INSERT INTO space_files(workspace,id,item,name,size,sha256,created) VALUES(?,?,?,?,?,?,?)",
@@ -320,19 +326,28 @@ export function spaces(store, blobs, verify = store.paid) {
   /** Clears uploads nobody finished, files whose item is gone, and everything of a deleted workspace. */
   async function clean() {
     const at = now();
+    // Under the lock every write takes, so nothing finishing at this moment is taken for abandoned.
+    const settled = (workspace, action) => atomic(async () => {
+      if (await one("SELECT 1 FROM workspaces WHERE id=?" + lock, workspace)) await action();
+    });
     const stale = await all("SELECT DISTINCT workspace FROM space_files WHERE ready=0 AND created<?", at - day);
-    for (const { workspace } of stale) await atomic(() => discard(workspace, "ready=0 AND created<?", at - day));
+    for (const { workspace } of stale) await settled(workspace, () => discard(workspace, "ready=0 AND created<?", at - day));
     const old = new Date((at - day) * 1000).toISOString();
     for (const { workspace, id } of await all("SELECT workspace,id FROM space_items WHERE pending=1 AND modified<?", old)) {
-      await atomic(async () => {
+      await settled(workspace, async () => {
+        if (!await one("SELECT 1 FROM space_items WHERE workspace=? AND id=? AND pending=1 AND modified<?", workspace, id, old)) return;
         await discard(workspace, "item=?", id);
-        await run("DELETE FROM space_items WHERE workspace=? AND id=? AND pending=1", workspace, id);
+        await run("DELETE FROM space_items WHERE workspace=? AND id=?", workspace, id);
       });
     }
-    for (const row of await all(`SELECT * FROM space_garbage g WHERE due<=? AND NOT EXISTS
-      (SELECT 1 FROM space_files f WHERE f.workspace=g.workspace AND f.id=g.file) LIMIT 100`, at)) {
-      for (let i = 0; i < row.chunks; i++) await blobs.delete(chunkKey(row.workspace, row.file, i));
-      await run("DELETE FROM space_garbage WHERE workspace=? AND file=?", row.workspace, row.file);
+    while (true) {
+      const due = await all("SELECT workspace,file FROM space_garbage WHERE due<=? LIMIT 100", at);
+      if (!due.length) break;
+      for (const { workspace, file } of due) await atomic(async () => {
+        // Deleted first: holding the row makes the same file, moved back in now, wait until its old pieces are gone.
+        const { changes } = await run("DELETE FROM space_garbage WHERE workspace=? AND file=? AND due<=?", workspace, file, at);
+        if (changes) await blobs.clear(`${workspace}/${file}`);
+      });
     }
     for (const workspace of await blobs.workspaces()) {
       if (!await one("SELECT 1 FROM workspaces WHERE id=?", workspace)) await blobs.clear(workspace);

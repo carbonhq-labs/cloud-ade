@@ -1060,6 +1060,22 @@ test("an offline v7 migration adds workspace settings, audit subjects, domains a
   } finally { await api.end(); }
 });
 
+test("an offline v7 migration that stopped before its grants finishes on the next run", options, async t => {
+  const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
+  t.after(f.close);
+  const { rows: [{ api }] } = await (async () => {
+    const client = new pg.Client({ connectionString: f.db("api") });
+    await client.connect();
+    try { return await client.query("SELECT current_user AS api"); } finally { await client.end(); }
+  })();
+  await f.owner.store.exec(`REVOKE ALL ON ${spaceTables.join(", ")} FROM "${api}"`);
+  await f.stop();
+  const { workerSecret, dispatchSecret } = f.workerConfig;
+  const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
+  await assert.rejects(deployment(f.apiConfig), /privileges/);
+  for (const config of [migration, f.apiConfig]) await (await deployment(config)).close();
+});
+
 test("an offline v7 migration adds the default machine size and keeps the saved settings", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);

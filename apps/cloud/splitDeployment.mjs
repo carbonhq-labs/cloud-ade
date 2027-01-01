@@ -213,7 +213,8 @@ export async function deployment(config) {
       !(await store.one(`SELECT has_table_privilege(?, to_regclass('public.review_people'), 'SELECT') AS ready`,
         login(config.deployment, "worker"))).ready;
     const addApiSettings = store.initializeSchema && config.workflows && installed === version &&
-      !(await store.one(`SELECT has_table_privilege(?, to_regclass('public.workspace_profile'), 'INSERT') AS ready`,
+      !(await store.one(`SELECT has_table_privilege(api, to_regclass('public.workspace_profile'), 'INSERT') AND
+        has_table_privilege(api, to_regclass('public.space_items'), 'INSERT') AS ready FROM (SELECT ?::name AS api) role`,
         login(config.deployment, "api"))).ready;
     const addMachineSize = store.initializeSchema && store.postgres && installed === version &&
       !(await store.one(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'

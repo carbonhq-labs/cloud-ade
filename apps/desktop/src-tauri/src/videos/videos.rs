@@ -109,7 +109,12 @@ pub(crate) fn hash_file(path: &Path) -> std::io::Result<(String, u64)> {
         size += n as u64;
         hasher.update(&buf[..n]);
     }
-    Ok((hasher.finalize().iter().map(|b| format!("{b:02x}")).collect(), size))
+    Ok((hex(&hasher.finalize()), size))
+}
+
+/// A digest the way a SHA-256 is written down.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// "checkout-flow.mp4" → "Checkout flow": the name `record stop` was given.

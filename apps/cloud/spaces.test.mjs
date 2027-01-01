@@ -210,6 +210,61 @@ test("a file moved out and back in the same hour survives cleanup", async t => {
   assert.equal((await f.owner.piece(id, 0)).bytes.toString(), "png");
 });
 
+test("a file moved back in while its old pieces are being deleted survives", async t => {
+  const f = await setup(t);
+  const bytes = Buffer.from("png"), id = randomUUID();
+  const { item } = await f.owner.ask("create", { kind: "image", title: "Logo" });
+  const attach = { item: item.id, id, name: "logo.png", size: 3, sha256: sha(bytes) };
+  await f.owner.ask("attach", attach);
+  await f.owner.piece(id, 0, bytes);
+  await f.owner.ask("remove", { id: item.id, revision: 1 });
+  await f.store.run("UPDATE space_garbage SET due=1");
+  let started, finish;
+  const deleting = new Promise(resolve => { started = resolve; }), held = new Promise(resolve => { finish = resolve; });
+  const { spaces } = await import("./spaces.mjs");
+  const cleaned = spaces(f.store, { ...f.files, async clear(folder) { started(); await held; await f.files.clear(folder); } }).clean();
+  await deleting;
+  const back = (async () => {
+    await f.owner.ask("create", { id: item.id, kind: "image", title: "Logo" });
+    await f.owner.ask("attach", attach);
+    assert.equal((await f.owner.piece(id, 0, bytes)).status, 200);
+  })();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  finish();
+  await Promise.all([cleaned, back]);
+  assert.equal((await f.owner.piece(id, 0)).bytes.toString(), "png");
+});
+
+test("an old upload published during cleanup is kept, and cleanup takes every due file", async t => {
+  const f = await setup(t);
+  const { item } = await f.owner.ask("create", { kind: "image", title: "Slow", pending: true });
+  const id = await f.upload(f.owner, item.id, Buffer.from("png"));
+  await f.store.run("UPDATE space_items SET modified='2020-01-01T00:00:00.000Z'");
+  for (let i = 0; i < 250; i++) await f.store.run("INSERT INTO space_garbage VALUES(?,?,1)", f.workspace, randomUUID());
+  const { spaces } = await import("./spaces.mjs");
+  const store = { ...f.store, async all(sql, ...args) {
+    const rows = await f.store.all(sql, ...args);
+    if (sql.includes("pending=1 AND modified")) await f.owner.ask("publish", { id: item.id });
+    return rows;
+  } };
+  await spaces(store, f.files).clean();
+  assert.equal((await f.owner.piece(id, 0)).bytes.toString(), "png");
+  assert.equal((await f.store.all("SELECT 1 FROM space_garbage")).length, 0);
+});
+
+test("canvases count towards the storage", async t => {
+  const f = await setup(t);
+  const body = text => JSON.stringify({ version: 2, document: { pages: [], text } });
+  const { item } = await f.owner.ask("create", { kind: "canvas", title: "Board", body: body("é") });
+  assert.equal((await f.owner.ask("list")).used, Buffer.byteLength(body("é")));
+  const logo = (await f.owner.ask("create", { kind: "image", title: "Logo" })).item;
+  const file = await f.upload(f.owner, logo.id, Buffer.from("png"));
+  await f.store.run("UPDATE space_files SET size=? WHERE id=?", storage.plus - Buffer.byteLength(body("é")), file);
+  assert.match((await f.owner.ask("update", { id: item.id, revision: 1, body: body("more") }, 409)).message, /storage is full/);
+  await f.owner.ask("create", { kind: "canvas", title: "Two", body: body("") }, 409);
+  await f.owner.ask("update", { id: item.id, revision: 1, body: body("") });
+});
+
 test("search, favorites, repeated creates and invalid content", async t => {
   const f = await setup(t);
   const mia = await f.join("Mia");
@@ -252,7 +307,7 @@ test("the disk and the bucket keep pieces alike", async t => {
     const key = `${a}/${randomUUID()}/12`;
     await files.put(key, Buffer.from([0, 255]));
     assert.deepEqual([...await files.get(key)], [0, 255]);
-    await files.delete(key);
+    await files.clear(key.slice(0, -3));
     assert.equal(await files.get(key), null);
     assert.deepEqual((await files.workspaces()).sort(), [a, b].sort());
     await files.clear(a);

@@ -11,6 +11,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::{
     fs,
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
@@ -545,12 +546,21 @@ impl Library {
         let received = answer["file"]["received"].as_u64().unwrap_or(0);
         let file = self.place(read(answer["file"].take())?);
         let mut from = fs::File::open(source).await?;
-        for index in received..size.div_ceil(PIECE) {
+        let pieces = size.div_ceil(PIECE);
+        let mut sent_hash = Sha256::new();
+        for index in if received < pieces { 0..pieces } else { 0..0 } {
             let start = index * PIECE;
-            self.told(item, start, size);
             let mut piece = vec![0; PIECE.min(size - start) as usize];
-            from.seek(std::io::SeekFrom::Start(start)).await?;
             from.read_exact(&mut piece).await?;
+            sent_hash.update(&piece);
+            if index < received {
+                continue;
+            }
+            // Without its last piece the file never counts, so a move can't drop the original for a damaged copy.
+            if index + 1 == pieces && crate::videos::hex(&sent_hash.clone().finalize()) != sha256 {
+                return Err(Failure::Refused(0, "This file changed while it was uploading. Try again.".into()));
+            }
+            self.told(item, start, size);
             let path = format!("/spaces/files/{}/{id}/{index}", self.workspace);
             let mut tries = 0;
             loop {
