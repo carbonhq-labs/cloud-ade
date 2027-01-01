@@ -6,6 +6,8 @@ Items at the Workspace level of Spaces are edited together (#450). Pages come fi
 
 **An open item has a room in the service's own process** ([liveRooms.mjs](../../cloud/liveRooms.mjs)). The API runs as one process, so a room needs no address and no storage of its own. A second API process would need rooms that live outside it.
 
+**On Cloudflare the container has to be told that people are in it.** An open WebSocket only passes through the Durable Object, which does not count as use, so the container would stop after three minutes with people typing. The object wakes each minute and asks the container how many connections are open (`x-carbon-live`), and renews its time while there are any ([container.mjs](../../cloud/cloudflare/container.mjs)). Accepting the socket there would also keep it up, but would hold whatever a slow reader leaves unread in the memory everyone shares.
+
 - **The saved Markdown stays the document.** The room turns it into a Yjs document when the first person enters, passes edits on as they come, and writes Markdown back once typing pauses (1.5s, 8s at the latest). Nothing of Yjs is stored, so a room that ends, or a service that restarts, loses only what every open editor still holds.
 - **Each opening of a room has an `epoch`.** Two Yjs documents made from one text share no history, and joining them doubles the text. So an editor whose epoch is not the room's never sends its Yjs state. It sends its Markdown to `catchUp`.
 - **Anything else that writes an item goes to the database as before**: an agent, a restored version, a move. The room sees a revision it did not write, joins that text with its own from the last text both had, and passes the difference on.

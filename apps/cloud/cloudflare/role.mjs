@@ -18,7 +18,11 @@ export class WorkspaceFiles extends WorkerEntrypoint {
 export class RoleContainer extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.process = new RoleProcess(ctx.container, env, ctx.storage.kv);
+    this.process = new RoleProcess(ctx.container, env, ctx.storage.kv, () => ctx.storage.setAlarm(Date.now() + 60_000));
+  }
+
+  async alarm() {
+    await this.process.stay();
   }
 
   async fetch(request) {
