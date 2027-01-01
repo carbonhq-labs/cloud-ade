@@ -1,13 +1,14 @@
-import { useTranslate } from "@/lib/i18n";
+import { translate, useTranslate } from "@/lib/i18n";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import PageDocument from "./PageDocument";
 import PageSnapshot from "./PageSnapshot";
 import { openPageDraft } from "@/hooks/usePageDocument";
+import { useWorkspaceState } from "@/hooks/useWorkspaceItems";
 import { readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import type { TabPage } from "@/lib/spaceTabs";
 import { workspaceOf } from "@/lib/spaceSession";
-import { LOCAL, type ServerId } from "@/lib/transport";
+import { LOCAL } from "@/lib/transport";
 import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 
@@ -26,7 +27,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   onFlushReady: (flush: () => void) => void;
   onTrashed: () => void;
   /// The document went to the other side of Personal and Workspace. Left out, this body follows it.
-  onMoved?: (server: ServerId) => void;
+  onMoved?: (to: PageTarget) => void;
   /// The document belongs only to projects outside this view.
   onHidden: () => void;
   onOpenCurrent: (target: PageTarget, title: string) => void;
@@ -35,20 +36,26 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   const [document, setDocument] = useState<LocatedPage<Page> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [server, setServer] = useState(target.server);
+  const [{ id, server }, setPlace] = useState<PageTarget>(target);
   const workspace = useSpacesWorkspace();
-  const moved = onMoved ?? ((to: ServerId) => { setDocument(null); setServer(to); });
+  const moved = onMoved ?? ((to: PageTarget) => { setDocument(null); setPlace(to); });
+  // A workspace's document leaves the screen with the login, or once its person is no longer let in.
+  const home = document?.server ?? server;
+  const refused = useWorkspaceState(workspaceOf(home) ? workspace?.server : undefined, true)?.refused;
+  const open = !workspaceOf(home) || (workspace?.server === home && !refused);
   const callbacks = useRef({ onTitle, onHidden });
   callbacks.current = { onTitle, onHidden };
 
   useEffect(() => {
     let stopped = false;
     setError(null);
+    if (!open) setDocument(null);
     // A link names where a document was when it was written, so the other side is asked before giving up.
     const other = workspaceOf(server) ? LOCAL : server === LOCAL ? workspace?.server : undefined;
-    readPage({ id: target.id, server }, target.revision).catch((reason) => {
+    const first = open ? readPage({ id, server }, target.revision) : Promise.reject(new Error(translate("Sign in to Carbon Cloud to open this.")));
+    first.catch((reason) => {
       if (!other) throw reason;
-      return readPage({ id: target.id, server: other }, target.revision).catch(() => { throw reason; });
+      return readPage({ id, server: other }, target.revision).catch(() => { throw reason; });
     }).then((read) => {
       if (stopped) return;
       if (target.revision === undefined) openPageDraft(read);
@@ -58,7 +65,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
     return () => { stopped = true; };
   // The body is keyed by the Page, so only a retry reads again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt, server]);
+  }, [attempt, id, server, open]);
 
   useLayoutEffect(() => {
     if (!document || visibleProjects === null || document.projectPaths.length === 0) return;

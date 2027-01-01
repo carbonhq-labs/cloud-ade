@@ -1,7 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { CloudUpload, CornerUpLeft, Copy, Download, Trash2 } from "lucide-react";
 import { translate as tr } from "@/lib/i18n";
-import type { LocatedPage, Page } from "@/lib/pages";
+import type { LocatedPage, Page, PageTarget } from "@/lib/pages";
 import { workspaceOf } from "@/lib/spaceSession";
 import { LOCAL, type ServerId } from "@/lib/transport";
 import { downloadItem, moveToPersonal, moveToWorkspace, trashItem, type Movable } from "@/lib/workspaceItems";
@@ -29,9 +29,10 @@ export function sharedActions(workspace: ServerId, item: WorkspaceItem, done: ()
 }
 
 /// Where an open document may go: into the workspace, or back out of it. `settle` saves the last words first.
-export function documentActions(page: LocatedPage<Page>, workspace: ServerId | undefined, settle: () => Promise<void>, onMoved: (server: ServerId) => void): ItemAction[] {
+export function documentActions(page: LocatedPage<Page>, workspace: ServerId | undefined, settle: () => Promise<void>, onMoved: (to: PageTarget) => void): ItemAction[] {
   if (page.trashed) return [];
-  const go = (action: () => Promise<unknown>, server: ServerId) => async () => { await settle(); await action(); onMoved(server); };
+  // Personal may file it under another id, where this one is taken.
+  const go = (action: () => Promise<{ id?: string }>, server: ServerId) => async () => { await settle(); onMoved({ id: (await action()).id ?? page.id, server }); };
   if (workspaceOf(page.server)) {
     return [
       ...(page.shared?.removable ? [{ label: tr("Move to Personal"), icon: <CornerUpLeft />, run: go(() => moveToPersonal(page.server, page.id), LOCAL) }] : []),

@@ -33,7 +33,7 @@ export default function ListTabBody({ tab, shared, shown, active, projects, visi
   creating: boolean;
   onView: (patch: Partial<SpaceView>) => void;
   onOpen: (target: PageTarget, title: string) => void;
-  onMoved: (page: PageTarget, server: ServerId) => void;
+  onMoved: (page: PageTarget, to: PageTarget) => void;
   onCreate: (server?: ServerId, deck?: boolean) => void;
   onImport: () => void;
 }) {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => ({ update: vi.fn(), read: vi.fn() }));
 vi.mock("@/lib/pages", async (original) => ({ ...(await original<typeof import("@/lib/pages")>()), updatePage: calls.update, readPage: calls.read }));
 vi.mock("@/lib/transport", () => ({ listen: vi.fn(async () => () => {}), LOCAL: "local", qualify: (p: string) => p }));
-import { editPageDraft, markPageDraftPending, openPageDraft, pageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, sendKeptDrafts } from "./usePageDocument";
+import { closeWorkspaceDocuments, editPageDraft, markPageDraftPending, openPageDraft, pageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, sendKeptDrafts, settlePageDraft } from "./usePageDocument";
 import type { LocatedPage, Page } from "@/lib/pages";
 
 let id = 0;
@@ -149,5 +149,30 @@ describe("workspace Page drafts", () => {
     await sendKeptDrafts("workspace-w1");
     vi.unstubAllGlobals();
     expect(pageDraft(original)).toMatchObject({ dirty: false, error: null, base: { revision: 2 } });
+  });
+
+  it("saves a draft before its Page moves, and refuses where it cannot", async () => {
+    const original = page();
+    openPageDraft(original);
+    editPageDraft(original, { markdown: "last words" });
+    calls.update.mockResolvedValueOnce({ ...original, markdown: "last words", revision: 2 });
+    await settlePageDraft(original);
+    expect(pageDraft(original)).toMatchObject({ dirty: false, base: { revision: 2 } });
+    editPageDraft(original, { markdown: "more" });
+    calls.update.mockRejectedValueOnce(new Error("Revision conflict."));
+    await expect(settlePageDraft(original)).rejects.toThrow("Original");
+  });
+
+  it("forgets a workspace's documents and keeps what was not sent", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+    const [read, edited, other] = [{ ...page(), server: "workspace-w2" }, { ...page(), server: "workspace-w2" }, page()];
+    for (const one of [read, edited, other]) openPageDraft(one);
+    editPageDraft(edited, { markdown: "offline" });
+    closeWorkspaceDocuments("workspace-w2");
+    expect([read, edited, other].map((one) => !!pageDraft(one))).toEqual([false, false, true]);
+    expect([...kept.keys()]).toEqual([`ade.pageDraft.workspace-w2:${edited.id}`]);
+    expect(openPageDraft(edited).markdown).toBe("offline");
+    vi.unstubAllGlobals();
   });
 });

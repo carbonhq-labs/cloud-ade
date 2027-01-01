@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 import { channel } from "@/lib/channel";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
 import type { PageBodyFormat } from "@/types/events";
+import type { PageTarget } from "@/lib/pages";
 import type { ServerId } from "@/lib/transport";
 
 export const SECTION_IDS = ["all", "pages", "slides", "images", "videos", "drive", "linear", "trash"] as const;
@@ -127,10 +128,10 @@ export function setPageTabTitle(state: SpaceTabsState, page: Omit<TabPage, "titl
 }
 
 /// Points every tab on this Page at where it lives now, after a move between Personal and the workspace.
-export function movePageTabs(state: SpaceTabsState, page: Omit<TabPage, "title" | "revision">, server: ServerId): SpaceTabsState {
+export function movePageTabs(state: SpaceTabsState, page: PageTarget, to: PageTarget): SpaceTabsState {
   const here = (t: SpaceTab) => t.page?.id === page.id && t.page.server === page.server;
   if (!state.tabs.some(here)) return state;
-  return { ...state, tabs: state.tabs.map((t) => (here(t) ? { ...t, page: { ...t.page!, server } } : t)) };
+  return { ...state, tabs: state.tabs.map((t) => (here(t) ? { ...t, page: { ...t.page!, ...to } } : t)) };
 }
 
 /// Renames every tab editing this video, once its record has been read.
@@ -153,6 +154,11 @@ export function closeSpaceTab(state: SpaceTabsState, id: string): SpaceTabsState
   if (!tabs.length) return initialSpaceTabs();
   if (state.active !== id) return { ...state, tabs };
   return { tabs, active: (tabs[at] ?? tabs[at - 1]).id };
+}
+
+/// Closes every tab showing something of a workspace this person has left.
+export function closeServerTabs(state: SpaceTabsState, server: ServerId): SpaceTabsState {
+  return state.tabs.filter((t) => (t.page ?? t.video)?.server === server).reduce((left, t) => closeSpaceTab(left, t.id), state);
 }
 
 export function activateSpaceTab(state: SpaceTabsState, id: string): SpaceTabsState {

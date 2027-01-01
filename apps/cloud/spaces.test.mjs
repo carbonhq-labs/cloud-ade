@@ -110,14 +110,30 @@ test("only the creator, the owner and admins remove an item", async t => {
     const { item } = await mia.ask("create", { kind: "slides", title: "Deck", body: slides("One") });
     assert.equal(item.excerpt, "1 slide");
     await who.ask("trash", { id: item.id, trashed: true }, allowed ? 200 : 403);
-    await who.ask("remove", { id: item.id, revision: 1 }, allowed ? 200 : 403);
+    await who.ask("remove", { id: item.id, revision: item.revision }, allowed ? 200 : 403);
     await mia.ask("read", { id: item.id }, allowed ? 404 : 200);
   }
   const { item } = await mia.ask("create", { kind: "page", title: "Edited since", body: "" });
-  await sam.ask("update", { id: item.id, revision: 1, title: "Changed" });
-  await mia.ask("remove", { id: item.id, revision: 1 }, 409);
+  await sam.ask("update", { id: item.id, revision: item.revision, title: "Changed" });
+  await mia.ask("remove", { id: item.id, revision: item.revision }, 409);
   await mia.ask("trash", { id: item.id, trashed: true });
-  await sam.ask("update", { id: item.id, revision: 2, title: "In trash" }, 409);
+  await sam.ask("update", { id: item.id, revision: item.revision + 1, title: "In trash" }, 409);
+});
+
+test("a page moved out and back never passes for the one it replaced", async t => {
+  const f = await setup(t);
+  const mia = await f.join("Mia");
+  const made = (await f.owner.ask("create", { kind: "page", title: "Plan", body: "Old" })).item;
+  const old = (await mia.ask("update", { id: made.id, revision: made.revision, body: "Older" })).item;
+  await f.owner.ask("remove", { id: made.id, revision: old.revision });
+  const back = { id: made.id, kind: "page", title: "Plan", body: "New" };
+  const { item } = await f.owner.ask("create", back);
+  assert.ok(item.revision > old.revision);
+  assert.equal((await mia.ask("read", { id: made.id, known: old.revision })).item.body, "New");
+  for (const known of [made, old]) await mia.ask("update", { id: made.id, revision: known.revision, body: "Lost" }, 409);
+  // The create sent again after a lost reply answers with the same item.
+  assert.equal((await f.owner.ask("create", back)).item.revision, item.revision);
+  await f.owner.ask("create", { ...back, body: "Other" }, 409);
 });
 
 test("outsiders, removed members and lapsed plans see nothing", async t => {

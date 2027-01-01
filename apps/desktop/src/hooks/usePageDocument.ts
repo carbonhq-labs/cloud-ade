@@ -172,6 +172,30 @@ export async function sendKeptDrafts(server: ServerId) {
   }
 }
 
+/// Saves what was typed last, so a move never takes an older document. Throws where a person has to settle it.
+export async function settlePageDraft(target: PageTarget) {
+  const key = pageKey(target);
+  if (!documents.has(key)) {
+    if (localStorage.getItem(STORAGE + key) === null) return;
+    openPageDraft(await readPage(target));
+  }
+  // The rich editor hands over its text a moment after the keys.
+  for (let i = 0; i < 20 && pageDraft(target)?.pending; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  await savePageDraft(target);
+  const state = pageDraft(target);
+  if (state?.dirty) throw new Error(`Open “${state.title}” and save or resolve it before moving it.`);
+}
+
+/// Forgets what was open of a workspace. Edits it has not taken stay on disk for when this person is back.
+export function closeWorkspaceDocuments(server: ServerId) {
+  for (const [key, entry] of documents) {
+    if (!key.startsWith(`${server}:`)) continue;
+    clearTimeout(entry.timer);
+    persist(entry.state);
+    documents.delete(key);
+  }
+}
+
 /// Resolution is explicit; saving the draft still compares against the freshly read revision.
 export async function resolvePageDraft(target: PageTarget, choice: "saved" | "draft", reviewedRevision?: number) {
   const entry = documents.get(pageKey(target));

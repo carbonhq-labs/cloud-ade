@@ -5,7 +5,8 @@ import { Check, CloudUpload, CornerUpLeft, Download, FileText, Loader2, MessageS
 import { Button } from "@/components/ui/button";
 import DeckCover from "./DeckCover";
 import { pageKey, readPage, startChatWithPages, type LocatedPage, type PageTarget } from "@/lib/pages";
-import { invoke, LOCAL, type ServerId } from "@/lib/transport";
+import { invoke, LOCAL } from "@/lib/transport";
+import { settlePageDraft } from "@/hooks/usePageDocument";
 import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import { moveToPersonal, moveToWorkspace } from "@/lib/workspaceItems";
 import { serverName } from "@/lib/servers";
@@ -27,7 +28,7 @@ export default function PageTable({ pages, projects, grid, shared, trash, active
   active: boolean;
   onOpen: (target: PageTarget) => void;
   onChanged: () => void;
-  onMoved: (page: PageTarget, server: ServerId) => void;
+  onMoved: (page: PageTarget, to: PageTarget) => void;
   onError: (message: string) => void;
 }) {
   const tr = useTranslate();
@@ -90,9 +91,9 @@ export default function PageTable({ pages, projects, grid, shared, trash, active
   const move = () => run("move", async () => {
     try {
       for (const page of selected) {
-        if (shared) await moveToPersonal(page.server, page.id);
-        else await moveToWorkspace(workspace!.server, { kind: "page", id: page.id });
-        onMoved(page, shared ? LOCAL : workspace!.server);
+        await settlePageDraft(page);
+        const moved = shared ? await moveToPersonal(page.server, page.id) : await moveToWorkspace(workspace!.server, { kind: "page", id: page.id });
+        onMoved(page, { id: moved.id ?? page.id, server: shared ? LOCAL : workspace!.server });
       }
       clear();
     } finally { onChanged(); }

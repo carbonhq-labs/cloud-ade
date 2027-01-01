@@ -1,5 +1,6 @@
 import { useTranslate } from "@/lib/i18n";
 import { useActivitySync } from "@/components/settings/activity/useActivity";
+import { useWorkspaceUpkeep } from "@/hooks/useWorkspaceUpkeep";
 import { useEffect, useState } from "react";
 import { Cloud, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ export type { Run } from "./useCloud";
 
 export default function WorkspaceDialog() {
   useCloudSync();
+  useWorkspaceUpkeep();
   useActivitySync();
   const { w, ready } = useCloudAccount();
   if (!managedCloud || !w?.plan) return null;

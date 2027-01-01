@@ -213,13 +213,37 @@ pub(crate) async fn thumbnail(project_path: String, folder: String, name: String
     Ok(draw(&path, sink).await?)
 }
 
+fn drawn_name(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(path.as_os_str().as_encoded_bytes()).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Deletes the pictures drawn of the canvases in a folder that is about to go.
+pub(crate) async fn forget_drawn(folder: &Path) {
+    let Ok(home) = store::get_home_app_dir().await else { return };
+    let _turn = DRAWING.lock().await;
+    let mut gone = HashSet::new();
+    if let Ok(mut files) = tokio::fs::read_dir(folder).await {
+        while let Ok(Some(entry)) = files.next_entry().await {
+            gone.insert(drawn_name(&entry.path()));
+        }
+    }
+    if gone.is_empty() {
+        return;
+    }
+    let Ok(mut drawn) = tokio::fs::read_dir(home.join("canvas/thumbnails")).await else { return };
+    while let Ok(Some(entry)) = drawn.next_entry().await {
+        if entry.file_name().to_string_lossy().split(['-', '.']).next().is_some_and(|own| gone.contains(own)) {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+}
+
 /// The picture of the canvas in this file, the way `thumbnail` answers it.
 pub(crate) async fn draw(path: &Path, sink: &Sink) -> Result<Option<String>> {
     use base64::Engine;
-    use sha2::{Digest, Sha256};
     let home = store::get_home_app_dir().await?.join("canvas/thumbnails");
-    let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
-    let own: String = digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
+    let own = drawn_name(path);
     let picture = {
         let _turn = DRAWING.lock().await;
         // An edit still on its way to the file is one the reader has seen on the board.
@@ -324,6 +348,57 @@ pub(crate) mod shared {
     pub(crate) async fn sync(id: String, body: String, sink: &Sink) -> Result<String, crate::Fail> {
         let _turn = SYNCING.lock().await;
         Ok(take(&id, &body, sink).await?.1)
+    }
+
+    /// Every copy here, and whether it holds work the service has not taken.
+    async fn copies(sink: &Sink) -> Vec<(PathBuf, bool)> {
+        let Ok(home) = store::get_home_app_dir().await else { return vec![] };
+        let Ok(mut entries) = tokio::fs::read_dir(home.join("canvas/shared")).await else { return vec![] };
+        let mut found = Vec::new();
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let folder = entry.path();
+            if !folder.is_dir() {
+                continue;
+            }
+            let copy = folder.join("Canvas.canvas.json");
+            let _ = flush(&copy, sink).await;
+            let (ours, agreed) = (tokio::fs::read(&copy).await.ok(), tokio::fs::read(folder.join("agreed.json")).await.ok());
+            found.push((folder, ours.is_some() && ours != agreed));
+        }
+        found
+    }
+
+    /// The canvases with edits that never reached the service, such as those made offline.
+    pub(crate) async fn unsent(sink: &Sink) -> Result<Vec<String>, crate::Fail> {
+        let _turn = SYNCING.lock().await;
+        let waiting = copies(sink).await.into_iter().filter(|(_, unsent)| *unsent);
+        Ok(waiting.filter_map(|(folder, _)| Some(folder.file_name()?.to_str()?.to_owned())).collect())
+    }
+
+    /// Removes the copies the service has all of.
+    pub(crate) async fn forget_sent(sink: &Sink) {
+        let _turn = SYNCING.lock().await;
+        for (folder, unsent) in copies(sink).await {
+            if !unsent {
+                let _ = tokio::fs::remove_dir_all(folder).await;
+            }
+        }
+    }
+
+    /// Edits waiting to be sent belong to who made them, so nobody else signing in here finds them.
+    pub(crate) async fn belong_to(member: &str) -> Result<()> {
+        let _turn = SYNCING.lock().await;
+        let shared = store::get_home_app_dir().await?.join("canvas/shared");
+        let owner = shared.join("member");
+        let before = tokio::fs::read_to_string(&owner).await.ok();
+        if before.as_deref() != Some(member) {
+            if before.is_some() {
+                tokio::fs::remove_dir_all(&shared).await?;
+            }
+            tokio::fs::create_dir_all(&shared).await?;
+            store::write_atomic(&owner, member).await?;
+        }
+        Ok(())
     }
 
     /// Notes what the service has just taken, so the next join starts there.

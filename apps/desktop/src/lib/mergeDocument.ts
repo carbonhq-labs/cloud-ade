@@ -6,8 +6,10 @@ const MAX_CELLS = 4_000_000;
 const LINE_BLOCK = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||>)/;
 
 /// The rich editor respells Markdown as it saves, which is not an edit anyone made.
-const spelling = (text: string) => text.trim().replace(/^[*+](?=\s)/, "-").replace(/\\(?=[^\w\s])/g, "").replace(/_/g, "*")
-  .replace(/^\|[\s:|-]+\|$/, "|-|").replace(/\s+/g, " ");
+const spelling = (text: string) => (/^\s/.test(text) ? " " : "") + text.trim().replace(/^[*+](?=\s)/, "-").replace(/\\(?=[^\w\s])/g, "")
+  // An underscore inside a word is a letter, not emphasis.
+  .replace(/(?<![\p{L}\p{N}_])_+(?=\S)|(?<=\S)_+(?![\p{L}\p{N}_])/gu, (run) => "*".repeat(run.length))
+  .replace(/^\|[\s:|-]+\|$/, (row) => row.replace(/\s/g, "").replace(/-+/g, "-")).replace(/\s+/g, " ");
 
 function blocksOf(markdown: string): { blocks: Block[]; tail: string } {
   const blocks: Block[] = [];
@@ -67,7 +69,8 @@ function hunksOf(base: string[], next: string[]): Hunk[] | null {
   return hunks;
 }
 
-type Step = { side: "base" | "mine" | "theirs"; at: number };
+/// `also` is where theirs has the same change as mine.
+type Step = { side: "base" | "mine" | "theirs"; at: number; also?: number };
 
 /// Both sides' changes in one order, or null where they replaced the same thing differently.
 function mergeOrder(base: string[], mine: string[], theirs: string[]): Step[] | null {
@@ -83,7 +86,13 @@ function mergeOrder(base: string[], mine: string[], theirs: string[]): Step[] | 
     if (!y) { put("mine", a.shift()!); continue; }
     if (!x) { put("theirs", b.shift()!); continue; }
     const same = x.from === y.from && x.to === y.to && x.put.map((i) => mine[i]).join("\0") === y.put.map((i) => theirs[i]).join("\0");
-    if (same) { put("mine", a.shift()!); b.shift(); continue; }
+    if (same) {
+      put("mine", a.shift()!);
+      b.shift();
+      const from = steps.length - x.put.length;
+      y.put.forEach((index, i) => { steps[from + i].also = index; });
+      continue;
+    }
     if (x.from < y.to && y.from < x.to) return null;
     // At one spot an insertion comes before what replaces the text after it, and theirs before mine.
     const mineFirst = x.to <= y.from && !(x.from === y.from && x.to === y.to);
@@ -107,12 +116,18 @@ export function mergeMarkdown(base: string, mine: string, theirs: string): strin
   const keys = (side: keyof typeof sides) => sides[side].blocks.map((block) => block.key);
   const order = mergeOrder(keys("base"), keys("mine"), keys("theirs"));
   if (!order) return null;
-  // Where nobody changed a block, mine is the spelling on screen.
-  const spelled = unchanged(keys("base"), keys("mine"));
+  // Only how a block is spelled changed, so the side that respelled it has it. Two spellings may hide an edit.
+  const spelled = { mine: unchanged(keys("base"), keys("mine")), theirs: unchanged(keys("base"), keys("theirs")) };
   let text = "";
-  for (const { side, at } of order) {
-    const kept = side === "base" ? spelled.get(at) : undefined;
-    const block = kept === undefined ? sides[side].blocks[at] : sides.mine.blocks[kept];
+  for (const { side, at, also } of order) {
+    let block = sides[side].blocks[at];
+    if (also !== undefined && sides.theirs.blocks[also].text !== block.text) return null;
+    if (side === "base") {
+      const [mine, theirs] = (["mine", "theirs"] as const).map((who) => sides[who].blocks[spelled[who].get(at)!]);
+      const chosen = pick(block, mine, theirs, (a, b) => a.text === b.text);
+      if (!chosen) return null;
+      block = chosen.value;
+    }
     text += (text ? (block.gap.includes("\n") ? block.gap : "\n\n") : block.gap.trim()) + block.text;
   }
   return text + (pick(sides.base.tail, sides.mine.tail, sides.theirs.tail)?.value ?? sides.mine.tail);

@@ -998,6 +998,7 @@ impl SessionManager {
             && !crate::terminal::has_running()
             && !crate::worktree_setup::any_running()
             && !crate::simulator::any_working()
+            && !crate::pages::workspace::moving()
             && !self.any_turn_in_flight().await
         {
             return true;

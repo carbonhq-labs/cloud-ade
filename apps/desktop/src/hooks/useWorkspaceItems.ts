@@ -39,9 +39,9 @@ export function useWorkspaceItems(workspace: ServerId | undefined, active: boole
   return { items, error, loading, refresh };
 }
 
-export type WorkspaceState = { workspace: string; online: boolean; error: string | null; used: number | null; limit: number | null };
+export type WorkspaceState = { workspace: string; online: boolean; refused: boolean; error: string | null; used: number | null; limit: number | null };
 
-/// Whether the workspace answers, and how full it is.
+/// Whether the workspace answers and lets this person in, and how full it is.
 export function useWorkspaceState(workspace: ServerId | undefined, active: boolean) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   useEffect(() => {

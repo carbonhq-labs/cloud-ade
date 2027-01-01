@@ -21,27 +21,213 @@ fn a_title_becomes_a_safe_file_name() {
     assert!(file_name(&"é".repeat(300)).len() <= 100);
 }
 
+/// The Node 24 Cloud fixture: a workspace with an owner and a member.
+struct Cloud {
+    process: tokio::process::Child,
+    data: Value,
+}
+
+impl Cloud {
+    async fn start() -> Self {
+        let mut process = Command::new("node")
+            .current_dir("../../cloud")
+            .arg("fixture-board.mjs")
+            .kill_on_drop(true)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(process.stdout.take().unwrap()).lines();
+        let data = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        Self { process, data }
+    }
+
+    fn endpoint(&self) -> String {
+        text(&self.data["endpoint"])
+    }
+
+    fn person(&self, who: &str, home: PathBuf, endpoint: &str) -> Arc<Library> {
+        let (token, member) = (text(&self.data[who]["token"]), text(&self.data[who]["member"]));
+        Arc::new(Library::new(endpoint, token, text(&self.data["workspace"]), member, &home, Sink::new(|_, _| {})).unwrap())
+    }
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap().to_owned()
+}
+
+fn own_home() -> PathBuf {
+    let home = std::env::temp_dir().join(format!("spaces-{}", uuid::Uuid::now_v7()));
+    std::env::set_var("CARBON_HOME", &home);
+    home
+}
+
+/// What happens to the next request with this command on its way to the service.
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    NeverSent,
+    ReplyLost,
+    ProxyRefuses,
+}
+
+type Faults = Arc<Mutex<Vec<(&'static str, Fault)>>>;
+
+/// Passes requests on to the service, except for the ones that are to go wrong.
+async fn unreliable(endpoint: String) -> (String, Faults) {
+    let faults = Faults::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let plan = faults.clone();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (endpoint, plan) = (endpoint.clone(), plan.clone());
+            tokio::spawn(async move {
+                let mut stream = BufReader::new(stream);
+                let (mut first, mut headers, mut length) = (String::new(), Vec::new(), 0);
+                stream.read_line(&mut first).await.unwrap();
+                loop {
+                    let mut line = String::new();
+                    if stream.read_line(&mut line).await.unwrap() <= 2 {
+                        break;
+                    }
+                    let (name, value) = line.trim().split_once(": ").unwrap();
+                    match name.to_lowercase().as_str() {
+                        "content-length" => length = value.parse().unwrap(),
+                        "host" => {}
+                        _ => headers.push((name.to_owned(), value.to_owned())),
+                    }
+                }
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).await.unwrap();
+                let command = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["command"].as_str().map(str::to_owned));
+                let fault = {
+                    let mut plan = plan.lock().unwrap();
+                    plan.iter().position(|(name, _)| Some(*name) == command.as_deref()).map(|at| plan.remove(at).1)
+                };
+                let (status, answer) = match fault {
+                    Some(Fault::NeverSent) => return,
+                    Some(Fault::ProxyRefuses) => (403, b"<html>Blocked</html>".to_vec()),
+                    _ => {
+                        let mut words = first.split(' ');
+                        let method = words.next().unwrap().parse().unwrap();
+                        let mut request = crate::http().request(method, format!("{endpoint}{}", words.next().unwrap())).body(body);
+                        for (name, value) in headers {
+                            request = request.header(name, value);
+                        }
+                        let answer = request.send().await.unwrap();
+                        (answer.status().as_u16(), answer.bytes().await.unwrap().to_vec())
+                    }
+                };
+                if fault == Some(Fault::ReplyLost) {
+                    return;
+                }
+                let head = format!("HTTP/1.1 {status} OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.len());
+                stream.write_all(head.as_bytes()).await.unwrap();
+                stream.write_all(&answer).await.unwrap();
+                stream.shutdown().await.unwrap();
+            });
+        }
+    });
+    (address, faults)
+}
+
+#[tokio::test]
+#[ignore = "Runs the Node 24 Cloud fixture with a home of its own. Run this test alone."]
+async fn a_move_cut_short_loses_nothing_and_sends_nothing_twice() {
+    let home = own_home();
+    let cloud = Cloud::start().await;
+    let (address, faults) = unreliable(cloud.endpoint()).await;
+    let member = cloud.person("member", home.clone(), &address);
+    let fail = |plan: &[(&'static str, Fault)]| *faults.lock().unwrap() = plan.to_vec();
+    let store = PagesStore::open().await.unwrap();
+    let titles = async || {
+        let items = ask(&member, "items", json!({})).await.unwrap();
+        items["items"].as_array().unwrap().iter().map(|item| text(&item["title"])).collect::<Vec<_>>()
+    };
+    let page = store.create("Plan".into(), "One".into(), vec![]).await.unwrap();
+    let picture = uuid::Uuid::now_v7().to_string();
+    store.write_asset(&page.id, "shot.png".into(), &picture, 0, STANDARD.encode(PNG), true).await.unwrap();
+    let link = format!("![Shot](carbon-asset://{}/{picture})", page.id);
+    store.edit(&page.id, page.revision, super::super::Edit { markdown: Some(link.clone()), ..Default::default() }).await.unwrap();
+    let id = json!({ "id": page.id });
+    let move_page = json!({ "kind": "page", "id": page.id });
+
+    // The workspace took it, and only the answer was lost.
+    fail(&[("publish", Fault::ReplyLost)]);
+    assert!(ask(&member, "move_in", move_page.clone()).await.is_err());
+    assert!(store.read(&page.id).await.is_ok());
+    ask(&member, "move_in", move_page.clone()).await.unwrap();
+    assert!(store.read(&page.id).await.is_err());
+    assert_eq!(titles().await, ["Plan"]);
+
+    // Taken out, with the answer lost: asked again, the service says it is gone.
+    fail(&[("remove", Fault::ReplyLost)]);
+    ask(&member, "move_out", id.clone()).await.unwrap();
+    assert_eq!(store.read(&page.id).await.unwrap().markdown, link);
+    assert!(titles().await.is_empty());
+    ask(&member, "move_in", move_page.clone()).await.unwrap();
+
+    // Nobody can say whether it left, so the copy stays, and trying again finishes the same move.
+    fail(&[("remove", Fault::ReplyLost), ("remove", Fault::NeverSent), ("remove", Fault::NeverSent)]);
+    let unsure = ask(&member, "move_out", id.clone()).await.unwrap_err();
+    assert!(unsure.contains("couldn’t confirm"), "{unsure}");
+    assert_eq!(store.read(&page.id).await.unwrap().markdown, link);
+    ask(&member, "move_in", move_page.clone()).await.unwrap();
+    fail(&[("remove", Fault::NeverSent), ("remove", Fault::NeverSent), ("remove", Fault::NeverSent)]);
+    assert!(ask(&member, "move_out", id.clone()).await.is_err());
+    assert_eq!(titles().await, ["Plan"]);
+    assert_eq!(ask(&member, "move_out", id.clone()).await.unwrap(), id);
+    assert!(titles().await.is_empty());
+    assert_eq!(store.list(None, None, false).await.unwrap().len(), 1);
+
+    // A copy is its own Page with its own picture, so both can go in.
+    ask(&member, "move_in", move_page.clone()).await.unwrap();
+    let copy = text(&ask(&member, "move_out", json!({ "id": page.id, "keep": true })).await.unwrap()["id"]);
+    assert_ne!(copy, page.id);
+    let asset = store.list_assets(&copy).await.unwrap().remove(0);
+    assert_ne!(asset.id, picture);
+    assert_eq!(store.read(&copy).await.unwrap().markdown, format!("![Shot]({})", asset.url));
+    ask(&member, "move_in", json!({ "kind": "page", "id": copy })).await.unwrap();
+    assert_eq!(titles().await, ["Plan", "Plan"]);
+
+    // Personal uses the id for something else by now, so what comes back takes a new one.
+    store.bring_back(&member.item(&copy).await.map_err(String::from).unwrap(), &copy, "Mine".into(), &[]).await.unwrap();
+    let back = text(&ask(&member, "move_out", json!({ "id": copy })).await.unwrap()["id"]);
+    assert_ne!(back, copy);
+    assert_eq!(store.read(&copy).await.unwrap().markdown, "Mine");
+
+    // An image sent twice after a lost answer is there once, and the same going back.
+    let kept = home.join("logo.png");
+    std::fs::write(&kept, PNG).unwrap();
+    let path = store.adopt(images::UPLOADS, &uuid::Uuid::now_v7().to_string(), "logo.png", &kept).await.unwrap();
+    let image = json!({ "kind": "image", "path": path, "name": "logo.png" });
+    fail(&[("publish", Fault::ReplyLost)]);
+    assert!(ask(&member, "move_in", image.clone()).await.is_err());
+    let moved = ask(&member, "move_in", image).await.unwrap();
+    assert_eq!(titles().await.iter().filter(|title| *title == "logo.png").count(), 1);
+    fail(&[("remove", Fault::NeverSent), ("remove", Fault::NeverSent), ("remove", Fault::NeverSent)]);
+    for attempt in 0..2 {
+        let out = ask(&member, "move_out", json!({ "id": moved["id"] })).await;
+        assert_eq!(out.is_ok(), attempt == 1);
+        assert_eq!(store.asset_ids(images::UPLOADS).await.unwrap().len(), 1);
+    }
+
+    // A proxy's own refusal takes nothing from this computer. The service's does.
+    ask(&member, "read_page", id.clone()).await.unwrap();
+    let copies = member.cache.join("items");
+    fail(&[("head", Fault::ProxyRefuses)]);
+    member.look().await;
+    assert_eq!((copies.exists(), ask(&member, "state", json!({})).await.unwrap()["refused"].clone()), (true, json!(false)));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 #[tokio::test]
 #[ignore = "Runs the Node 24 Cloud fixture with a home of its own. Run this test alone."]
 async fn two_people_share_a_workspace() {
-    let home = std::env::temp_dir().join(format!("spaces-{}", uuid::Uuid::now_v7()));
-    std::env::set_var("CARBON_HOME", &home);
-    let mut fixture = Command::new("node")
-        .current_dir("../../cloud")
-        .arg("fixture-board.mjs")
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut lines = BufReader::new(fixture.stdout.take().unwrap()).lines();
-    let data: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-    let text = |value: &Value| value.as_str().unwrap().to_owned();
-    let person = |who: &str, home: PathBuf| {
-        let sink = Sink::new(|_, _| {});
-        let (token, member) = (text(&data[who]["token"]), text(&data[who]["member"]));
-        Arc::new(Library::new(&text(&data["endpoint"]), token, text(&data["workspace"]), member, &home, sink).unwrap())
-    };
+    let home = own_home();
+    let mut cloud = Cloud::start().await;
+    let person = |who: &str, home: PathBuf| cloud.person(who, home, &cloud.endpoint());
     // The member's home is this process's own, so moves go in and out of it.
     let (owner, member) = (person("owner", home.join("other")), person("member", home.clone()));
     let sink = member.sink.clone();
@@ -62,9 +248,10 @@ async fn two_people_share_a_workspace() {
     assert_eq!(std::fs::read(owner.fetch(&file).await.map_err(String::from).unwrap()).unwrap(), PNG);
 
     // Both edit: the later one is refused rather than written over, and sees what changed.
+    let first = pages[0]["revision"].as_u64().unwrap();
     let update = |revision: u64, body: &str| json!({ "id": local.id, "revision": revision, "markdown": body });
-    assert_eq!(ask(&owner, "update_page", update(1, "One!\n\nTwo")).await.unwrap()["revision"], 2);
-    let refused = ask(&member, "update_page", update(1, "One\n\nTwo!")).await.unwrap_err();
+    assert_eq!(ask(&owner, "update_page", update(first, "One!\n\nTwo")).await.unwrap()["revision"], first + 1);
+    let refused = ask(&member, "update_page", update(first, "One\n\nTwo!")).await.unwrap_err();
     assert!(refused.contains("Revision conflict"), "{refused}");
     assert_eq!(ask(&member, "read_page", json!({ "id": local.id })).await.unwrap()["markdown"], "One!\n\nTwo");
     assert_eq!(ask(&member, "page_history", json!({ "id": local.id })).await.unwrap().as_array().unwrap().len(), 2);
@@ -82,9 +269,8 @@ async fn two_people_share_a_workspace() {
     let id = text(&made["id"]);
     assert!(ask(&member, "move_out", json!({ "id": id })).await.is_err());
     assert!(ask(&member, "set_page_trashed", json!({ "id": id, "trashed": true })).await.is_err());
-    ask(&member, "move_out", json!({ "id": id, "keep": true })).await.unwrap();
-    assert_eq!(store.read(&id).await.unwrap().title, "Plan");
-    assert!(ask(&member, "move_in", json!({ "kind": "page", "id": id })).await.is_err());
+    let copy = ask(&member, "move_out", json!({ "id": id, "keep": true })).await.unwrap();
+    assert_eq!(store.read(&text(&copy["id"])).await.unwrap().title, "Plan");
 
     // A file larger than one piece, read from its middle first as a player does.
     let big = home.join("clip.bin");
@@ -105,17 +291,29 @@ async fn two_people_share_a_workspace() {
     let working = home.join("canvas/shared").join(text(&canvas["id"]));
     std::fs::create_dir_all(&working).unwrap();
     ask(&member, "items", json!({})).await.unwrap();
-    drop(fixture.stdin.take());
-    fixture.wait().await.unwrap();
     let again = person("member", home.clone());
+    drop(cloud.process.stdin.take());
+    cloud.process.wait().await.unwrap();
     assert_eq!(ask(&again, "read_page", json!({ "id": id })).await.unwrap()["markdown"], "Text");
     assert_eq!(ask(&again, "list_pages", json!({ "query": "plan" })).await.unwrap().as_array().unwrap().len(), 1);
     let lost = ask(&again, "update_page", json!({ "id": id, "revision": 1, "markdown": "Later" })).await.unwrap_err();
     assert!(lost.contains("can’t reach"), "{lost}");
     assert_eq!(ask(&again, "state", json!({})).await.unwrap()["online"], false);
 
-    // Losing access takes the copies with it.
+    // Losing access takes the copies with it, except for a canvas edit that was never sent.
+    let edited = home.join("canvas/shared/edited");
+    std::fs::create_dir_all(&edited).unwrap();
+    std::fs::write(edited.join("Canvas.canvas.json"), "mine").unwrap();
+    std::fs::write(edited.join("agreed.json"), "theirs").unwrap();
+    use crate::canvas_host::shared;
+    shared::belong_to("member").await.unwrap();
+    assert_eq!(shared::unsent(&sink).await.ok(), Some(vec!["edited".to_owned()]));
     again.clear().await;
+    assert!(edited.exists());
+    shared::belong_to("member").await.unwrap();
+    assert!(edited.exists());
+    shared::belong_to("somebody else").await.unwrap();
+    assert!(!edited.exists());
     assert!(ask(&again, "read_page", json!({ "id": id })).await.is_err());
     assert!(!working.exists());
     drop(sink);

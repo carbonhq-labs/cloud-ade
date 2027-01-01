@@ -198,7 +198,7 @@ export function spaces(store, blobs, verify = store.paid) {
       const prior = await one("SELECT * FROM space_items WHERE workspace=? AND id=?", c.workspace, id);
       if (prior) {
         // The same create sent again after a lost reply.
-        requireThat(prior.creator === c.uid && prior.revision === 1 && prior.kind === kind && prior.title === title && prior.body === body,
+        requireThat(prior.creator === c.uid && prior.kind === kind && prior.title === title && prior.body === body,
           "This item is already in the workspace.", 409);
         return id;
       }
@@ -207,8 +207,10 @@ export function spaces(store, blobs, verify = store.paid) {
       if (kind === "canvas") await room(c, Buffer.byteLength(body));
       const at = new Date().toISOString();
       const created = typeof data.created === "string" && Date.parse(data.created) <= Date.now() ? new Date(data.created).toISOString() : at;
+      // Past every revision this id has had, so a copy read before it was moved out never passes for this one.
+      const { revision } = await one("SELECT revision FROM space_state WHERE workspace=?", c.workspace);
       await run(`INSERT INTO space_items(workspace,id,creator,editor,kind,title,body,excerpt,meta,revision,created,modified,pending)
-        VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?)`, c.workspace, id, c.uid, c.uid, kind, title, body, summarize(kind, body), meta, created, at, pending);
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, c.workspace, id, c.uid, c.uid, kind, title, body, summarize(kind, body), meta, revision + 1, created, at, pending);
       if (versioned.has(kind)) await snapshot(c, id);
       return id;
     }

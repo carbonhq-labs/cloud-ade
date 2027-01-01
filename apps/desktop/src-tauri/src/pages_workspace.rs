@@ -129,6 +129,8 @@ type Answer<T> = Result<T, Failure>;
 struct State {
     online: Option<bool>,
     error: Option<String>,
+    /// The service said this person may not see the workspace.
+    refused: bool,
     /// The newest revision the service named. A listing at it is current.
     revision: Option<u64>,
     listing: Option<Arc<WorkspaceListing>>,
@@ -152,6 +154,11 @@ static ACTIVE: RwLock<Option<Arc<Library>>> = RwLock::new(None);
 /// One move at a time, since each reads, sends and then removes.
 static MOVING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 
+/// Whether an item is on its way between Personal and the workspace, which a restart would cut short.
+pub(crate) fn moving() -> bool {
+    MOVING.try_lock().is_err()
+}
+
 fn active() -> Option<Arc<Library>> {
     ACTIVE.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -159,6 +166,9 @@ fn active() -> Option<Arc<Library>> {
 /// Only the desktop host can name the workspace. The sign-in stays in memory in this server.
 pub(crate) async fn select(args: Value, sink: Sink) -> Result<(), String> {
     let home = crate::store::get_home_app_dir().await.map_err(|e| e.to_string())?;
+    if let Some(member) = args["member"].as_str() {
+        crate::canvas_host::shared::belong_to(member).await.map_err(|e| e.to_string())?;
+    }
     select_at(args, sink, endpoint(), &home)
 }
 
@@ -178,6 +188,7 @@ fn select_at(args: Value, sink: Sink, endpoint: &str, home: &Path) -> Result<(),
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
     if let Some(library) = next {
         tokio::spawn(async move {
+            library.make_room(Path::new("")).await;
             while library.current() {
                 library.look().await;
                 tokio::time::sleep(POLL).await;
@@ -187,14 +198,31 @@ fn select_at(args: Value, sink: Sink, endpoint: &str, home: &Path) -> Result<(),
     Ok(())
 }
 
-/// Removes everything workspaces left on this computer, when the person signs out.
-pub(crate) async fn forget() {
+/// Removes what workspaces left on this computer, when the person signs out. Canvas edits the service
+/// has not taken stay for when they are back, and go if somebody else signs in.
+pub(crate) async fn forget(sink: &Sink) {
     ACTIVE.write().unwrap_or_else(|e| e.into_inner()).take();
+    crate::canvas_host::shared::forget_sent(sink).await;
     if let Ok(home) = crate::store::get_home_app_dir().await {
-        let _ = fs::remove_dir_all(home.join("workspace-library")).await;
+        let library = home.join("workspace-library");
+        for workspace in folders(&library).await {
+            for member in folders(&workspace).await {
+                crate::canvas_host::forget_drawn(&member.join("pictures")).await;
+            }
+        }
+        let _ = fs::remove_dir_all(library).await;
         let _ = fs::remove_dir_all(home.join("attachments/workspace")).await;
-        let _ = fs::remove_dir_all(home.join("canvas/shared")).await;
     }
+}
+
+async fn folders(path: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    if let Ok(mut entries) = fs::read_dir(path).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            found.push(entry.path());
+        }
+    }
+    found
 }
 
 fn valid(id: &str) -> Result<(), String> {
@@ -231,10 +259,17 @@ impl Library {
         if member.is_empty() || !member.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err("Sign in again.".into());
         }
+        let files = home.join("attachments/workspace").join(&workspace);
+        // Which pieces a part file holds is known only to the run that fetched them.
+        for entry in std::fs::read_dir(&files).into_iter().flatten().flatten() {
+            if is_part(&entry.path()) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
         Ok(Self {
             link: Link::new(endpoint, &token).map_err(|e| e.to_string())?,
             cache: home.join("workspace-library").join(&workspace).join(&member),
-            files: home.join("attachments/workspace").join(&workspace),
+            files,
             workspace,
             member,
             sink,
@@ -260,7 +295,7 @@ impl Library {
     fn status(&self) -> Value {
         let state = self.held();
         json!({
-            "workspace": self.workspace, "online": state.online != Some(false), "error": state.error,
+            "workspace": self.workspace, "online": state.online != Some(false), "error": state.error, "refused": state.refused,
             "used": state.listing.as_ref().map(|l| l.used), "limit": state.listing.as_ref().map(|l| l.limit),
         })
     }
@@ -282,7 +317,13 @@ impl Library {
         data["expectedMember"] = json!(self.member);
         data["command"] = json!(command);
         let answer = self.link.send("/spaces", |client, url| client.post(url).timeout(Duration::from_secs(60)).json(&data)).await;
-        self.answer(answer).map(|answer| answer.json())
+        let answer = self.answer(answer)?.json();
+        if !answer.is_object() {
+            // Something between here and the service answered for it.
+            self.reached(false);
+            return Err(Failure::Offline);
+        }
+        Ok(answer)
     }
 
     fn answer(&self, answer: reqwest::Result<crate::cloud_link::Answer>) -> Answer<crate::cloud_link::Answer> {
@@ -294,10 +335,10 @@ impl Library {
         if answer.status.is_success() {
             return Ok(answer);
         }
-        let message = answer.json()["message"].as_str().unwrap_or("The workspace refused this.").to_owned();
-        // An address the edge turned away is no verdict on the account.
-        let status = if refused_route(&answer) { 0 } else { answer.status.as_u16() };
-        Err(Failure::Refused(status, message))
+        let message = answer.json()["message"].as_str().map(str::to_owned);
+        // An address the edge turned away, or a proxy's own page, is no verdict on the account or the item.
+        let status = if message.is_none() || refused_route(&answer) { 0 } else { answer.status.as_u16() };
+        Err(Failure::Refused(status, message.unwrap_or_else(|| "The workspace refused this.".into())))
     }
 
     /// A write answers with the library's new revision, and the item as it stands.
@@ -323,6 +364,7 @@ impl Library {
                 let revision = answer["revision"].as_u64();
                 let (moved, denied) = {
                     let mut state = self.held();
+                    state.refused = false;
                     (std::mem::replace(&mut state.revision, revision) != revision, state.error.take().is_some())
                 };
                 if moved || denied {
@@ -333,7 +375,11 @@ impl Library {
             }
             Err(Failure::Offline) => {}
             Err(Failure::Refused(status, message)) => {
-                let new = self.held().error.replace(message.clone()).is_none_or(|old| old != message);
+                let new = {
+                    let mut state = self.held();
+                    state.refused = status == 403;
+                    state.error.replace(message.clone()).is_none_or(|old| old != message)
+                };
                 if new {
                     if status == 403 {
                         self.clear().await;
@@ -351,13 +397,8 @@ impl Library {
             state.listing = None;
             state.revision = None;
         }
-        // A canvas is edited in a copy kept apart from the rest, which only the list on disk still names.
-        let listed: Option<WorkspaceListing> = self.recall("list.json").await;
-        if let Ok(home) = crate::store::get_home_app_dir().await {
-            for item in listed.iter().flat_map(|l| &l.items).filter(|item| item.kind == "canvas" && valid(&item.id).is_ok()) {
-                let _ = fs::remove_dir_all(home.join("canvas/shared").join(&item.id)).await;
-            }
-        }
+        crate::canvas_host::shared::forget_sent(&self.sink).await;
+        crate::canvas_host::forget_drawn(&self.cache.join("pictures")).await;
         let _ = fs::remove_dir_all(&self.cache).await;
         let _ = fs::remove_dir_all(&self.files).await;
     }
@@ -384,6 +425,30 @@ impl Library {
 
     async fn recall<T: serde::de::DeserializeOwned>(&self, path: &str) -> Option<T> {
         serde_json::from_slice(&fs::read(self.cache.join(path)).await.ok()?).ok()
+    }
+
+    /// What an unfinished move of this source left to go on from, such as the id it was sent under.
+    async fn noted(&self, source: &str) -> Option<String> {
+        self.recall::<HashMap<String, String>>("moves.json").await?.remove(source)
+    }
+
+    async fn note(&self, source: &str, value: Option<&str>) {
+        let mut moves: HashMap<String, String> = self.recall("moves.json").await.unwrap_or_default();
+        match value {
+            Some(value) => moves.insert(source.into(), value.into()),
+            None => moves.remove(source),
+        };
+        self.remember("moves.json", &moves).await;
+    }
+
+    /// The id to move this source under: a try whose answer was lost is finished rather than sent twice.
+    async fn attempt(&self, source: &str) -> String {
+        if let Some(id) = self.noted(source).await {
+            return id;
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        self.note(source, Some(&id)).await;
+        id
     }
 
     async fn keep(&self, item: &WorkspaceItem) {
@@ -472,6 +537,11 @@ impl Library {
         if let Some(item) = listing.items.iter().find(|item| item.id == id) {
             return Ok(item.files.clone());
         }
+        self.files_now(id).await
+    }
+
+    /// The item's files as the service has them, for a move that removes it afterwards.
+    async fn files_now(&self, id: &str) -> Answer<Vec<WorkspaceFile>> {
         let files: Vec<WorkspaceFile> = read(self.ask("files", json!({ "id": id })).await?["files"].take())?;
         Ok(files.into_iter().map(|file| self.place(file)).collect())
     }
@@ -646,12 +716,14 @@ impl Library {
         Ok(whole)
     }
 
+    /// Deletes the files opened longest ago past the limit. A move waits with files it has fetched, so not during one.
     async fn make_room(&self, newest: &Path) {
+        let Ok(_still) = MOVING.try_lock() else { return };
         let Ok(mut entries) = fs::read_dir(&self.files).await else { return };
         let mut found = Vec::new();
         while let Ok(Some(entry)) = entries.next_entry().await {
             if let Ok(meta) = entry.metadata().await {
-                found.push((meta.modified().ok(), meta.len(), entry.path()));
+                found.push((meta.modified().ok(), on_disk(&meta), entry.path()));
             }
         }
         let mut total: u64 = found.iter().map(|(_, size, _)| size).sum();
@@ -660,7 +732,7 @@ impl Library {
             if total <= KEPT {
                 break;
             }
-            if path != newest && path.extension().is_none_or(|e| e != "part") && fs::remove_file(&path).await.is_ok() {
+            if path != newest && !is_part(&path) && fs::remove_file(&path).await.is_ok() {
                 total -= size;
             }
         }
@@ -709,31 +781,40 @@ impl Library {
         Ok(PageAssetWrite { written: end, asset: Some(asset(item.unwrap_or(id), file)) })
     }
 
-    async fn add_video(&self, source: &Path, title: &str, source_title: &str) -> Answer<WorkspaceItem> {
+    async fn add_video(&self, id: &str, source: &Path, title: &str, source_title: &str) -> Answer<WorkspaceItem> {
         let probe = tokio::task::spawn_blocking({
             let source = source.to_path_buf();
             move || crate::videos::mp4::probe(&source)
         }).await.map_err(|e| e.to_string())?.ok_or_else(|| "That file is not a playable MP4.".to_owned())?;
         let meta = json!({ "durationMs": probe.duration_ms, "width": probe.width, "height": probe.height, "sourceTitle": source_title });
         let name = format!("{}.mp4", file_name(title));
-        self.add_file(&uuid::Uuid::now_v7().to_string(), "video", title, &name, source, meta).await
+        self.add_file(id, "video", title, &name, source, meta).await
     }
 
-    /// Takes the item out of the workspace once its copy is safe here. Anything short of a confirmed
-    /// removal leaves the workspace's item, so `undo` drops the copy again.
+    /// Takes the item out of the workspace once its copy is safe here. `undo` drops that copy again, and runs
+    /// only where the service said the item stays: with no answer, the copy may be the last one.
     async fn leave(&self, item: &WorkspaceItem, undo: impl AsyncFnOnce()) -> Answer<()> {
-        let removed = self.write("remove", json!({ "id": item.id, "revision": item.revision })).await;
-        let gone = match removed {
-            Ok(_) | Err(Failure::Refused(404, _)) => return Ok(()),
-            // The reply was lost, so only a look says whether it happened.
-            Err(Failure::Offline) => matches!(self.ask("read", json!({ "id": item.id })).await, Err(Failure::Refused(404, _))),
-            Err(_) => false,
-        };
-        if gone {
-            return Ok(());
+        let remove = json!({ "id": item.id, "revision": item.revision });
+        let mut unsure = false;
+        for wait in [0, 1, 3] {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            match self.write("remove", remove.clone()).await {
+                Ok(_) => return Ok(()),
+                // Asked again after a lost answer, gone means that the first one worked.
+                Err(Failure::Refused(404, _)) => {
+                    self.held().revision = None;
+                    self.changed();
+                    return Ok(());
+                }
+                // A revision conflict shows the item is there, whatever became of an earlier try.
+                Err(Failure::Refused(status, message)) if status == 409 || (status != 0 && !unsure) => {
+                    undo().await;
+                    return Err(Failure::Refused(status, message));
+                }
+                Err(_) => unsure = true,
+            }
         }
-        undo().await;
-        Err(removed.err().unwrap_or(Failure::Offline))
+        Err(Failure::Refused(0, "The copy is in Personal, but Carbon couldn’t confirm that the original left the workspace. Move it again once you’re back online.".into()))
     }
 
     fn movable(&self, item: &WorkspaceItem) -> Answer<()> {
@@ -741,6 +822,18 @@ impl Library {
             Err(Failure::Refused(403, "Only its creator, the workspace’s owner or an admin can move this.".into()))
         }
     }
+}
+
+fn is_part(path: &Path) -> bool {
+    path.extension().is_some_and(|ending| ending == "part")
+}
+
+/// A part file has its full length from the start, and takes up only what has arrived.
+fn on_disk(meta: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    return std::os::unix::fs::MetadataExt::blocks(meta) * 512;
+    #[cfg(not(unix))]
+    return meta.len();
 }
 
 async fn digest(path: &Path) -> Answer<String> {
@@ -853,7 +946,7 @@ async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink) -> 
         "save_space_video" => {
             let path = PathBuf::from(need("path")?);
             let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Video").to_owned();
-            json!(library.add_video(&path, &title, "").await?)
+            json!(library.add_video(&uuid::Uuid::now_v7().to_string(), &path, &title, "").await?)
         }
         "read_item" => json!(library.item(&need("id")?).await?),
         "create_canvas" => {
@@ -873,7 +966,13 @@ async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink) -> 
         }
         "move_in" => {
             let _turn = MOVING.lock().await;
-            move_in(library, &args, sink).await?
+            let source = args.to_string();
+            let moved = move_in(library, &args, &source, sink).await;
+            // A conflict means what was sent is no longer what this would finish.
+            if matches!(moved, Ok(_) | Err(Failure::Refused(409, _))) {
+                library.note(&source, None).await;
+            }
+            moved?
         }
         "move_out" => {
             let _turn = MOVING.lock().await;
@@ -885,7 +984,7 @@ async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink) -> 
 }
 
 /// Moves something Personal into the workspace: sent whole first, and removed here only once it is there.
-async fn move_in(library: &Arc<Library>, args: &Value, sink: Sink) -> Answer<Value> {
+async fn move_in(library: &Arc<Library>, args: &Value, source: &str, sink: Sink) -> Answer<Value> {
     let text = |name: &str| args[name].as_str().unwrap_or_default();
     let item = match text("kind") {
         "page" => {
@@ -916,7 +1015,7 @@ async fn move_in(library: &Arc<Library>, args: &Value, sink: Sink) -> Answer<Val
             let path = images::list_space_images().await?.owned(text("path")).ok_or_else(|| "That image is no longer here.".to_owned())?;
             let name = args["name"].as_str().unwrap_or("Image.png").to_owned();
             assets::valid_name(&name)?;
-            let item = library.add_file(&uuid::Uuid::now_v7().to_string(), "image", &name, &name, &path, json!({})).await?;
+            let item = library.add_file(&library.attempt(source).await, "image", &name, &name, &path, json!({})).await?;
             // One drawn from a page or a session still belongs there, so only an upload leaves.
             if PagesStore::open().await?.drop_upload(&path).await? {
                 let _ = sink.emit("space_images_changed", ());
@@ -929,8 +1028,8 @@ async fn move_in(library: &Arc<Library>, args: &Value, sink: Sink) -> Answer<Val
             if video.edited.as_ref().is_some_and(|edited| export.as_ref().and_then(|e| e.created.as_ref()).is_none_or(|made| made < edited)) {
                 return Err(Failure::Refused(0, "Export your latest edits first. The workspace gets the exported video.".into()));
             }
-            let source = export.and_then(|e| e.path).unwrap_or_else(|| video.original.clone());
-            let item = library.add_video(Path::new(&source), &video.title, &video.source_title).await?;
+            let file = export.and_then(|e| e.path).unwrap_or_else(|| video.original.clone());
+            let item = library.add_video(&library.attempt(source).await, Path::new(&file), &video.title, &video.source_title).await?;
             // The timeline can't move, so an edited video keeps its project here.
             if video.edited.is_none() {
                 crate::videos::delete_space_video(sink, video.id).await?;
@@ -941,7 +1040,7 @@ async fn move_in(library: &Arc<Library>, args: &Value, sink: Sink) -> Answer<Val
             let (project, folder, name) = (text("projectPath"), text("folder"), text("name"));
             let body = crate::canvas_host::text(project.into(), folder.into(), name.into(), &sink).await.map_err(|e| format!("{e:?}"))?;
             let body = crate::canvas_host::shared::current(&body).await.map_err(|e| e.to_string())?;
-            let item = library.create(json!({ "id": uuid::Uuid::now_v7().to_string(), "kind": "canvas", "title": name, "body": body })).await?;
+            let item = library.create(json!({ "id": library.attempt(source).await, "kind": "canvas", "title": name, "body": body })).await?;
             let archive = crate::canvas_library::Action::Archive { folder: folder.into(), name: name.into() };
             if let Err(error) = crate::canvas_commands::change_library(project.into(), archive, &sink).await {
                 library.write("remove", json!({ "id": item.id, "revision": item.revision })).await?;
@@ -962,28 +1061,39 @@ async fn move_out(library: &Arc<Library>, id: &str, keep: bool, args: &Value, si
         library.movable(&item)?;
     }
     let mut files = Vec::new();
-    for file in library.files_of(id).await? {
+    for file in library.files_now(id).await? {
         files.push((library.fetch(&file).await?, file));
     }
     let body = item.body.clone().unwrap_or_default();
+    // What an unfinished move of this item already put here.
+    let source = format!("out:{id}:{keep}:{}", args["projectPath"]);
     match item.kind.as_str() {
         "page" | "slides" => {
             let store = PagesStore::open().await?;
-            store.bring_back(&item, body, &files).await?;
-            if !keep {
-                library.leave(&item, async || { let _ = store.drop_page(id).await; }).await?;
-            }
-            let _ = sink.emit(super::PAGES_CHANGED, json!({ "id": id }));
-            Ok(json!({ "id": id }))
+            let here = store.read(id).await.ok();
+            let left = if !keep && here.as_ref().is_some_and(|page| !page.trashed && page.title == item.title && page.markdown == body)
+                && store.holds(id, &files).await {
+                // An earlier try got this far, so only the workspace's is left to take away.
+                (id.to_owned(), library.leave(&item, async || {}).await)
+            } else {
+                // A copy is a Page of its own, and so is one whose id Personal still uses for something else.
+                let own = if keep || here.is_some() { uuid::Uuid::now_v7().to_string() } else { id.to_owned() };
+                store.bring_back(&item, &own, body, &files).await?;
+                let left = if keep { Ok(()) } else { library.leave(&item, async || { let _ = store.drop_page(&own).await; }).await };
+                (own, left)
+            };
+            let _ = sink.emit(super::PAGES_CHANGED, json!({ "id": left.0 }));
+            left.1?;
+            Ok(json!({ "id": left.0 }))
         }
         "image" => {
             let (path, file) = files.pop().ok_or(Failure::Offline)?;
             let store = PagesStore::open().await?;
-            let kept = store.adopt(images::UPLOADS, &uuid::Uuid::now_v7().to_string(), &file.name, &path).await?;
-            if !keep {
-                library.leave(&item, async || { let _ = store.drop_upload(Path::new(&kept)).await; }).await?;
-            }
+            let kept = store.adopt(images::UPLOADS, &library.attempt(&source).await, &file.name, &path).await?;
+            let left = if keep { Ok(()) } else { library.leave(&item, async || { let _ = store.drop_upload(Path::new(&kept)).await; }).await };
             let _ = sink.emit("space_images_changed", ());
+            left?;
+            library.note(&source, None).await;
             Ok(json!({ "path": kept }))
         }
         "video" => {
@@ -995,29 +1105,45 @@ async fn move_out(library: &Arc<Library>, id: &str, keep: bool, args: &Value, si
             let saved = crate::videos::save_file(&crate::videos::videos_dir().await?, &named, None, String::new()).await;
             let _ = fs::remove_dir_all(&staging).await;
             let saved = saved?;
-            if !keep {
+            let left = if keep { Ok(()) } else {
                 library.leave(&item, async || {
                     if saved.created {
                         let _ = crate::videos::delete_space_video(sink.clone(), saved.video.id.clone()).await;
                     }
-                }).await?;
-            }
+                }).await
+            };
             let _ = sink.emit(crate::videos::VIDEOS_CHANGED, ());
+            left?;
             Ok(json!({ "id": saved.video.id }))
         }
         "canvas" => {
             let project = args["projectPath"].as_str().ok_or_else(|| "Choose a project for this canvas.".to_owned())?;
-            let here = crate::canvas_library::list(project.into()).await.map_err(|e| format!("{e:?}"))?;
-            let taken: std::collections::HashSet<String> = here.live().filter(|(folder, _)| folder.is_empty()).map(|(_, name)| name.to_lowercase()).collect();
-            let wanted = crate::canvas_library::free_name(&file_name(&item.title), |name| taken.contains(&name.to_lowercase()));
-            let create = crate::canvas_library::Action::Create { folder: String::new(), name: Some(wanted) };
-            let name = crate::canvas_library::change(project.into(), create).await.map_err(|e| format!("{e:?}"))?;
             let root = crate::canvas_library::document_root(project.into()).await.map_err(|e| e.to_string())?;
-            let path = crate::canvas_library::document_path(&root, "", &name, false).map_err(|e| e.to_string())?;
-            crate::store::write_atomic(&path, &body).await.map_err(|e| e.to_string())?;
+            let at = |name: &str| crate::canvas_library::document_path(&root, "", name, false).map_err(|e| e.to_string());
+            let mut earlier = library.noted(&source).await;
+            if let Some(name) = &earlier {
+                if fs::read_to_string(at(name)?).await.ok().as_ref() != Some(&body) {
+                    earlier = None;
+                }
+            }
+            let name = match earlier {
+                Some(name) => name,
+                None => {
+                    let here = crate::canvas_library::list(project.into()).await.map_err(|e| format!("{e:?}"))?;
+                    let taken: std::collections::HashSet<String> = here.live().filter(|(folder, _)| folder.is_empty()).map(|(_, name)| name.to_lowercase()).collect();
+                    let wanted = crate::canvas_library::free_name(&file_name(&item.title), |name| taken.contains(&name.to_lowercase()));
+                    let create = crate::canvas_library::Action::Create { folder: String::new(), name: Some(wanted) };
+                    let name = crate::canvas_library::change(project.into(), create).await.map_err(|e| format!("{e:?}"))?;
+                    crate::store::write_atomic(&at(&name)?, &body).await.map_err(|e| e.to_string())?;
+                    library.note(&source, Some(&name)).await;
+                    name
+                }
+            };
             if !keep {
+                let path = at(&name)?;
                 library.leave(&item, async || { let _ = fs::remove_file(&path).await; }).await?;
             }
+            library.note(&source, None).await;
             Ok(json!({ "folder": "", "name": name }))
         }
         _ => Err(Failure::Refused(0, "Update Carbon to move this.".into())),
@@ -1058,8 +1184,22 @@ impl PagesStore {
         self.read_at(&self.version_path(id, newest), id, Some(newest)).await.ok()
     }
 
-    async fn bring_back(&self, item: &WorkspaceItem, markdown: String, files: &[(PathBuf, WorkspaceFile)]) -> Result<(), String> {
-        let path = self.path(&item.id)?;
+    /// Whether every one of these files is attached to the Page here.
+    async fn holds(&self, id: &str, files: &[(PathBuf, WorkspaceFile)]) -> bool {
+        let Ok(here) = self.list_assets(id).await else { return false };
+        files.iter().all(|(_, file)| here.iter().any(|asset| asset.id == file.id && asset.size == file.size))
+    }
+
+    /// Files the item as the Page `id`. Under an id of its own it gets its own attachments too, or the
+    /// two could never both be in the workspace.
+    async fn bring_back(&self, item: &WorkspaceItem, id: &str, mut markdown: String, files: &[(PathBuf, WorkspaceFile)]) -> Result<(), String> {
+        let path = self.path(id)?;
+        let mut own = Vec::new();
+        for (path, file) in files {
+            let asset = if id == item.id { file.id.clone() } else { uuid::Uuid::now_v7().to_string() };
+            markdown = markdown.replace(&format!("carbon-asset://{}/{}", item.id, file.id), &format!("carbon-asset://{id}/{asset}"));
+            own.push((path, &file.name, asset));
+        }
         {
             let _guard = super::WRITE_LOCK.lock().await;
             let _process = self.lock().await?;
@@ -1069,10 +1209,10 @@ impl PagesStore {
             let before = self.last_version(&item.id).await;
             self.save(&Page {
                 format: (item.kind == "slides").then_some(PageBodyFormat::Opf),
-                id: item.id.clone(),
+                id: id.to_owned(),
                 title: item.title.clone(),
                 markdown,
-                revision: before.as_ref().map_or(1, |page| page.revision + 1),
+                revision: before.as_ref().filter(|page| page.id == id).map_or(1, |page| page.revision + 1),
                 project_paths: before.map(|page| page.project_paths).unwrap_or_default(),
                 created: item.created.clone(),
                 modified: item.modified.clone(),
@@ -1080,9 +1220,9 @@ impl PagesStore {
                 favorite: item.favorite,
             }).await?;
         }
-        for (path, file) in files {
-            if let Err(error) = self.adopt(&item.id, &file.id, &file.name, path).await {
-                let _ = self.drop_page(&item.id).await;
+        for (path, name, asset) in own {
+            if let Err(error) = self.adopt(id, &asset, name, path).await {
+                let _ = self.drop_page(id).await;
                 return Err(error);
             }
         }
@@ -1095,6 +1235,11 @@ impl PagesStore {
         let size = from.metadata().await.map_err(|e| e.to_string())?.len();
         if size > ATTACHMENT {
             return Err("This file is larger than the 20 MiB Personal allows. Download it instead.".into());
+        }
+        if let Ok(asset) = self.read_asset(owner, id).await {
+            if asset.name == name && asset.size == size {
+                return Ok(asset.path);
+            }
         }
         let mut offset = 0;
         loop {

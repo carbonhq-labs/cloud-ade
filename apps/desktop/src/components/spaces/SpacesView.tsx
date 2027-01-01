@@ -42,7 +42,6 @@ import LevelSwitch from "./LevelSwitch";
 import WorkspaceMedia from "./WorkspaceMedia";
 import WorkspaceTrash from "./WorkspaceTrash";
 import WorkspaceVideo from "./WorkspaceVideo";
-import { sendKeptDrafts } from "@/hooks/usePageDocument";
 import { useWorkspaceState } from "@/hooks/useWorkspaceItems";
 import { formatBytes } from "@/lib/format";
 import { workspaceOf } from "@/lib/spaceSession";
@@ -93,8 +92,6 @@ export default function SpacesView({ active, projects, visibleProjects, request,
   const level = levelOf(current);
   const shared = level === "workspace" ? workspace?.server : undefined;
   const library = useWorkspaceState(workspace?.server, true);
-  const reachable = library?.online ? workspace?.server : undefined;
-  useEffect(() => { if (reachable) void sendKeptDrafts(reachable); }, [reachable]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -285,7 +282,7 @@ export default function SpacesView({ active, projects, visibleProjects, request,
                   onTitle={(title, format) => editSpaceTabs((s) => setPageTabTitle(s, page, title, format))}
                   onFlushReady={(fn) => { flushers.current.set(tab.id, fn); }}
                   onTrashed={() => closeTab(tab.id)}
-                  onMoved={(server) => editSpaceTabs((s) => movePageTabs(s, page, server))}
+                  onMoved={(to) => editSpaceTabs((s) => movePageTabs(s, page, to))}
                   onHidden={() => navigate(tab.id, {})}
                   onOpenCurrent={openTab} />
               : home && (tab.view.section === "videos" || tab.view.section === "images")
@@ -296,7 +293,7 @@ export default function SpacesView({ active, projects, visibleProjects, request,
                   onPage={openTab} onSession={onSession} />
               : <ListTabBody key={home ?? LOCAL} tab={tab} shared={home} shown={shown} active={active} projects={projects} visibleProjects={visibleProjects} creating={creating}
                   onView={(patch) => editSpaceTabs((s) => updateSpaceView(s, tab.id, patch))}
-                  onMoved={(page, server) => editSpaceTabs((s) => movePageTabs(s, page, server))}
+                  onMoved={(page, to) => editSpaceTabs((s) => movePageTabs(s, page, to))}
                   onOpen={openTab} onCreate={(server, deck) => void create(server, deck)} onImport={() => setImportOpen(true)} />}
           </div>;
         })}

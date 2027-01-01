@@ -13,10 +13,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument, type PageDraft } from "@/hooks/usePageDocument";
 import { uploadSpaceAsset, usePageAssets } from "@/hooks/usePageAssets";
-import { isOffline, readPage, type LocatedPage, type Page } from "@/lib/pages";
+import { isOffline, readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import { deckSlides, renderSlide, loadDeckImage, imagePreview } from "@/lib/deckPreview";
 
-import type { ServerId } from "@/lib/transport";
 import { trashItem } from "@/lib/workspaceItems";
 import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import ItemMenu, { type ItemAction } from "./ItemMenu";
@@ -37,7 +36,7 @@ type Props = {
   onOpenCurrent: () => void;
   onTitle: (title: string) => void;
   onFlushReady: (flush: () => void) => void;
-  onMoved: (server: ServerId) => void;
+  onMoved: (to: PageTarget) => void;
   onTrashed: () => void;
 };
 

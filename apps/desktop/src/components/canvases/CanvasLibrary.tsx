@@ -203,8 +203,9 @@ export function CanvasLibrary({
   const [level, setLevel] = useLocalStorage<Level>("carbon.canvasLibrary.level", "personal");
   const shared = workspace && level === "workspace" ? workspace.server : undefined;
   const [trash, setTrash] = useState(false);
-  const [opened, setOpened] = useState<Pick<WorkspaceItem, "id" | "title"> | null>(null);
-  const sharedOpen = shared && !library.active ? opened : null;
+  const [opened, setOpened] = useState<{ id: string; title: string; server: string } | null>(null);
+  const sharedOpen = shared && !library.active && opened?.server === shared ? opened : null;
+  const openShared = ({ id, title }: Pick<WorkspaceItem, "id" | "title">) => { if (shared) setOpened({ id, title, server: shared }); };
   const kept = useKeptTabs(library);
   const [visited, setVisited] = useState(visit);
   if (visited !== visit) {
@@ -268,7 +269,7 @@ export function CanvasLibrary({
     if (shared) {
       setError("");
       library.select(null);
-      void invoke<WorkspaceItem>("create_canvas", { title: tr("Untitled") }, shared).then(setOpened, (reason) => setError(String(reason)));
+      void invoke<WorkspaceItem>("create_canvas", { title: tr("Untitled") }, shared).then(openShared, (reason) => setError(String(reason)));
       return;
     }
     if (kind === "create" && scope.project) {
@@ -450,7 +451,7 @@ export function CanvasLibrary({
             {shared && workspace && (
               <WorkspaceCanvases workspace={workspace} active={visible && !library.active && !sharedOpen} query={needle} trash={trash}
                 layout={layout} collection={collection} projects={projects.filter((project) => serverOfPath(project.path) === LOCAL)}
-                failure={error} onFailure={setError} onOpen={setOpened} onMoved={library.refresh} onAttach={() => onAttach()} />
+                failure={error} onFailure={setError} onOpen={openShared} onMoved={library.refresh} onAttach={() => onAttach()} />
             )}
             {!shared && <>
             {library.errors.length > 0 && (

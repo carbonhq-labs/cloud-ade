@@ -9,10 +9,10 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useHotkey } from "@/hooks/useHotkey";
 import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument } from "@/hooks/usePageDocument";
-import { isOffline, openPage, pageUrl, referencePageInTask, startChatWithPages, readPage, type LocatedPage, type Page } from "@/lib/pages";
+import { isOffline, openPage, pageUrl, referencePageInTask, startChatWithPages, readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import { movedCaret } from "@/lib/mergeDocument";
 import { artifactPageSource, richMarkdownReason } from "@/lib/pageMarkdown";
-import { invoke, serverOfPath, type ServerId } from "@/lib/transport";
+import { invoke, serverOfPath } from "@/lib/transport";
 import { workspaceOf } from "@/lib/spaceSession";
 import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import { serverName } from "@/lib/servers";
@@ -37,7 +37,7 @@ type Mode = "rich" | "source" | "preview";
 export default function PageDocument({ page, active, projects, visibleProjects, onSaved, onTrashed, onMoved, onFlushReady }: {
   page: LocatedPage<Page>; active: boolean; projects: Project[]; visibleProjects: string[] | null;
   onSaved: (page: LocatedPage<Page>) => void;
-  onTrashed: () => void; onMoved: (server: ServerId) => void; onFlushReady: (flush: () => void) => void;
+  onTrashed: () => void; onMoved: (to: PageTarget) => void; onFlushReady: (flush: () => void) => void;
 }) {
   const tr = useTranslate();
   const draft = usePageDocument(page, active);

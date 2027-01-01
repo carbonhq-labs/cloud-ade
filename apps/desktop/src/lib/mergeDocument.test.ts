@@ -39,6 +39,18 @@ describe("mergeMarkdown", () => {
     const saved = "- one\n- two\n\nsome *word* here\n\nMine.\n";
     expect(mergeMarkdown(written, saved, written.replace("two", "TWO"))).toBe("- one\n* TWO\n\nsome *word* here\n\nMine.\n");
   });
+  it("keeps an edit that reads like another spelling", () => {
+    for (const [from, to] of [["- b", "  - b"], ["a_b", "a*b"], ["\\*", "*"], ["| --- |", "| ---: |"]]) {
+      const before = `Top\n\n- a\n- b\n\nname a_b and \\*\n\n| x |\n| --- |\n| 1 |\n\nEnd\n`;
+      const theirs = before.replace(from, to);
+      expect(mergeMarkdown(before, before.replace("Top", "Mine"), theirs)).toBe(theirs.replace("Top", "Mine"));
+      expect(mergeMarkdown(before, theirs, before.replace("Top", "Theirs"))).toBe(theirs.replace("Top", "Theirs"));
+    }
+  });
+  it("asks where both respelled one block differently", () => {
+    expect(mergeMarkdown("a \\* b\n\nc\n", "a * b\n\nC\n", "a  \\* b\n\nc\n\nd\n")).toBeNull();
+    expect(mergeMarkdown("a\n", "a\n\n* x\n", "a\n\n- x\n")).toBeNull();
+  });
   it("starts from an empty Page", () => {
     expect(mergeMarkdown("", "Mine.", "Theirs.")).toBe("Theirs.\n\nMine.");
   });

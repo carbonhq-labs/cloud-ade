@@ -1421,7 +1421,7 @@ async fn connection(
         }
         if call.cmd == "space_session" && host().as_ref().is_some_and(|h| h.connection == connection) {
             let result = if call.args["forget"] == true {
-                crate::pages::workspace::forget().await;
+                crate::pages::workspace::forget(&sink).await;
                 Ok(())
             } else {
                 crate::pages::workspace::select(call.args, crate::sink::Sink::clone(&sink)).await
@@ -1897,6 +1897,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         canvas_text(project_path: String, folder: String, name: String) => crate::canvas_host::text(project_path, folder, name, &sink).await;
         shared_canvas_open(id: String, body: String) => crate::canvas_host::shared::open(id, body, &sink).await;
         shared_canvas_sync(id: String, body: String) => crate::canvas_host::shared::sync(id, body, &sink).await;
+        shared_canvas_unsent() => crate::canvas_host::shared::unsent(&sink).await;
         shared_canvas_agreed(id: String, body: String) => crate::canvas_host::shared::agreed(id, body).await;
         change_canvas_library(project_path: String, action: crate::canvas_library::Action) => crate::canvas_commands::change_library(project_path, action, &sink).await;
         remove_canvas_folder(project_path: String, folder: String) => crate::canvas_commands::remove_folder(project_path, folder, &sink).await;
