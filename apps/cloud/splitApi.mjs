@@ -1,5 +1,6 @@
 import { organizationBoard, person as boardPerson } from "./board.mjs";
 import { appearance, uploadLimit } from "./appearance.mjs";
+import { liveRooms } from "./liveRooms.mjs";
 import { handleSpaceFile, spaceFile, spaces, spacesLimit } from "./spaces.mjs";
 import { createServer } from "node:http";
 import { betterAuth } from "better-auth";
@@ -71,7 +72,15 @@ export async function hostedApi(config) {
   const members = hosted && config.organizationId && !loginOnly && config.mail && hostedMembers(app, config.mail, invites);
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
   const library = !loginOnly && config.files ? spaces(store, config.files, billing.verifiedAccess) : null;
-  const catalog = { spaces: !!library, activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
+  const identify = async ({ authorization = "" }) => {
+    const session = await auth.api.getSession({ headers: new Headers({ authorization }) });
+    requireThat(session?.user && (!invites || invites.includes(session.user.email?.toLowerCase())), "Sign in again.", 401);
+    await verified(session.user.id);
+    return session;
+  };
+  const live = library && liveRooms(library, identify);
+  library?.attachRooms(live);
+  const catalog = { spaces: !!library, live: !!live, activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
     ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true, agentLogins: config.agentLogins ?? [] } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
@@ -123,10 +132,8 @@ export async function hostedApi(config) {
       if (path.startsWith("/api/v1/")) return await api.handle(req, res, path, read, json);
       const piece = library && spaceFile(path);
       if (piece) {
-        const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
-        requireThat(session?.user && (!invites || invites.includes(session.user.email?.toLowerCase())), "Sign in again.", 401);
-        await verified(session.user.id);
-        return await handleSpaceFile(library, session.user, req, res, piece, read);
+        const { user } = await identify(req.headers);
+        return await handleSpaceFile(library, user, req, res, piece, read);
       }
       requireThat(req.method === "POST", "Unknown route.", 404);
       const event = catalog.automationEvents && /^\/automation-events\/([a-f0-9-]{36})$/.exec(path);
@@ -147,6 +154,7 @@ export async function hostedApi(config) {
           requireThat(result.changes === 1, "Could not confirm sign-out.", 503);
           await store.run("DELETE FROM split_checkout_tickets WHERE member=? AND digest IS NOT NULL", login.user.id);
         });
+        void live?.recheck();
         return json({ success: true });
       }
       const data = async (limit = 16384) => {
@@ -173,7 +181,11 @@ export async function hostedApi(config) {
         const upload = action === "wallpaper";
         return json(await appearance(store, id, await data(upload ? uploadLimit : 65536), upload));
       }
-      if (membership) return json(await members(membership[1], session.user, await data()));
+      if (membership) {
+        const result = await members(membership[1], session.user, await data());
+        void live?.recheck();
+        return json(result);
+      }
       if (action === "onboarding/workspace") return json(await enroll("workspace", await data(), id));
       if (action === "overview") {
         if (limitedBeta) {
@@ -266,7 +278,9 @@ export async function hostedApi(config) {
     }
   }
   const server = createServer(handle);
+  live?.attach(server);
   async function close() {
+    await live?.close();
     await api.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));
     await stopRefresh?.();

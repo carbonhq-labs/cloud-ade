@@ -63,6 +63,7 @@ function route(path, preview, method) {
   if (path === "/skills") return { service: "SETUP", method: "POST", max: (16 << 20) - 1 };
   if (path === "/provision") return { service: "SETUP", method: "POST", max: 128 * 1024 - 1 };
   if (path === "/board") return { service: "API", method: "POST", max: 100 * 1024 - 1 };
+  if (path === "/spaces/live") return { service: "API", method: "GET", live: true };
   if (path === "/spaces") return { service: "API", method: "POST", max: 20 * 1024 * 1024 - 1 };
   if (spaceFile.test(path)) return { service: "API", method: method === "GET" ? "GET" : "POST", max: 8 * 1024 * 1024, file: true };
   if (path === "/appearance") return { service: "API", method: "POST", max: 65535 };
@@ -173,7 +174,8 @@ export default {
       const options = desktop && method === "OPTIONS";
       const requested = options ? incoming.get("access-control-request-method") ?? target.method : method;
       if (target.method ? requested !== target.method : !previewMethods.has(method)) return deny(405);
-      if (incoming.has("upgrade") || incoming.has("content-encoding")) return deny(415);
+      if ((incoming.get("upgrade") ?? undefined) !== (target.live && !options ? "websocket" : undefined) ||
+          incoming.has("content-encoding")) return deny(415);
       const limiter = preview ? env.PREVIEW_LIMIT : auth.has(path) ? env.AUTH_LIMIT : env.API_LIMIT;
       const bucket = !env.INVITE_ONLY ? ip : path === signOut ? `logout:${method}:${ip}` : options ? `options:${ip}` : ip;
       const { success } = await limiter.limit({ key: bucket });
@@ -196,6 +198,7 @@ export default {
         if (polar && !webhook.every(name => incoming.get(name))) return deny(400);
         headers = select(incoming, polar ? ["content-type", ...webhook] : []);
       }
+      if (target.live) headers.set("upgrade", "websocket");
       headers.set("x-carbon-host", host);
       if (service === "API" && env.INVITE_ONLY) headers.set("x-carbon-stage", env.BETA_MODE);
       const max = options || ["GET", "HEAD"].includes(method) ? 0 : target.max;
@@ -204,6 +207,9 @@ export default {
       if (path === "/_carbon/redeem" && body?.length !== 43) return deny(400);
       const upstream = new Request(request.url, { method, headers, body, redirect: "manual", cache: "no-store", signal: request.signal });
       const response = await env[service].fetch(upstream);
+      if (target.live && response.status === 101 && response.webSocket) {
+        return new Response(null, { status: 101, webSocket: response.webSocket });
+      }
       return respond(response, url, service);
     } catch {
       return deny(503);

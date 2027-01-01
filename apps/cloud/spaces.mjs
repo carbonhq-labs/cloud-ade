@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mergeLatest, mergeMarkdown, noteWritten, pick } from "./documentMerge.mjs";
 import { field, now, Refusal, requireThat } from "./plans.mjs";
 
 /** What a workspace shares in Spaces: pages, slides, images, videos and canvases, with the files they hold. */
@@ -89,6 +90,8 @@ function filename(value) {
 export function spaces(store, blobs, verify = store.paid) {
   const { one, all, run, atomic, lock } = store;
   let swept = 0;
+  /** The rooms of items being edited together, once `liveRooms` has them. */
+  let live = null;
 
   const names = `(SELECT name FROM "user" u WHERE u.id=i.creator) AS "creatorName",
     (SELECT name FROM "user" u WHERE u.id=i.editor) AS "editorName"`;
@@ -137,14 +140,87 @@ export function spaces(store, blobs, verify = store.paid) {
       c.workspace, id, c.workspace, id);
   }
 
-  async function change(c, row, next) {
+  /** `sitting` is the version a room wrote earlier in the same sitting, which this one takes the place of. */
+  async function change(c, row, next, sitting) {
     const title = next.title === undefined ? row.title : field(next.title, "title", 240);
     const body = next.body === undefined ? row.body : content(row.kind, next.body);
     if (title === row.title && body === row.body) return;
     if (row.kind === "canvas") await room(c, Buffer.byteLength(body) - Buffer.byteLength(row.body));
     await run("UPDATE space_items SET title=?,body=?,excerpt=?,editor=?,modified=?,revision=revision+1 WHERE workspace=? AND id=?",
       title, body, summarize(row.kind, body), c.uid, new Date().toISOString(), c.workspace, row.id);
-    if (versioned.has(row.kind)) await snapshot(c, row.id);
+    if (!versioned.has(row.kind)) return;
+    if (sitting !== undefined) await run("DELETE FROM space_versions WHERE workspace=? AND item=? AND revision=?", c.workspace, row.id, sitting);
+    await snapshot(c, row.id);
+  }
+
+  /** An agent's edit of a Page that moved on meanwhile, joined with it. Null where both changed the same paragraph. */
+  async function joined(c, row, data) {
+    if (row.kind !== "page" || typeof data.body !== "string" || !Number.isSafeInteger(data.revision)) return null;
+    const base = live?.past(c.workspace, row.id, data.revision) ??
+      await one("SELECT title,body FROM space_versions WHERE workspace=? AND item=? AND revision=?", c.workspace, row.id, data.revision);
+    const title = base && pick(base.title, data.title ?? base.title, row.title);
+    const body = title && mergeMarkdown(base.body, content(row.kind, data.body), row.body);
+    return body === null || !title ? null : { title: title.value, body };
+  }
+
+  /** What was written offline, where the paragraph written last stays. The other is in the history first. */
+  async function catchUp(c, row, data) {
+    requireThat(row.kind === "page", "Only pages can catch up.");
+    const { base, written, titleAt } = data;
+    requireThat(base && typeof base.title === "string" && typeof base.body === "string" && base.body.length <= limits.page &&
+      Number.isSafeInteger(data.revision) && Number.isFinite(data.now) && Array.isArray(written) && written.length <= 20000 &&
+      written.every(entry => Array.isArray(entry) && typeof entry[0] === "string" && Number.isFinite(entry[1])), "Check the saved draft.");
+    const title = field(data.title, "title", 240);
+    const body = content(row.kind, data.body);
+    const ahead = Date.now() - data.now;
+    const at = time => Math.min(Date.now(), time + ahead);
+    const theirBody = row.body;
+    const whole = mergeMarkdown(base.body, body, theirBody);
+    const mine = new Map(written.map(([text, time]) => [text, at(time)]));
+    const theirs = new Map();
+    let before = base.body;
+    for (const version of await all(`SELECT body,created FROM space_versions WHERE workspace=? AND item=? AND revision>? ORDER BY revision`,
+      c.workspace, row.id, data.revision)) {
+      noteWritten(theirs, before, version.body, Date.parse(version.created));
+      before = version.body;
+    }
+    for (const [text, time] of live?.written(c.workspace, row.id) ?? []) if (theirs.has(text)) theirs.set(text, time);
+    const name = pick(base.title, title, row.title)?.value ?? (at(titleAt ?? 0) >= Date.parse(row.modified) ? title : row.title);
+    if (whole === null) {
+      await change(c, row, { title, body });
+      row = await item(c, row.id);
+    }
+    await change(c, row, { title: name, body: whole ?? mergeLatest(base.body, body, theirBody, { mine, theirs }) });
+  }
+
+  /**
+   * Saves what a room holds, joined with anything written past it, and answers with what the item is now.
+   * An agent's edit or a restored version is newer than the text it was written over, so it stays.
+   */
+  const settle = (workspace, id, { known, title, body, editor, written, sitting }) => atomic(async () => {
+    requireThat(await one("SELECT 1 FROM workspaces WHERE id=?" + lock, workspace), gone, 404);
+    const row = await one("SELECT * FROM space_items WHERE workspace=? AND id=? AND trashed=0", workspace, id);
+    requireThat(row, gone, 404);
+    const moved = row.revision !== known.revision;
+    const next = moved ? {
+      title: pick(known.title, title, row.title)?.value ?? row.title,
+      body: mergeLatest(known.body, body, row.body, { mine: written, theirs: noteWritten(new Map(), known.body, row.body, Date.now() + 1000) }),
+    } : { title, body };
+    if (next.title !== row.title || next.body !== row.body) {
+      await change({ workspace, uid: editor }, row, next, moved ? undefined : sitting);
+      await run("UPDATE space_state SET revision=revision+1 WHERE workspace=?", workspace);
+    }
+    const head = await one("SELECT revision FROM space_state WHERE workspace=?", workspace);
+    const saved = await one("SELECT revision,title,body FROM space_items WHERE workspace=? AND id=?", workspace, id);
+    return { ...saved, head: head.revision, wrote: saved.revision !== row.revision, moved };
+  });
+
+  /** The Page somebody opens live. Refuses whoever may not be there. */
+  async function open(workspace, user, id) {
+    const row = await item(await enter(workspace, user.id, false), id);
+    requireThat(row.kind === "page", "This can’t be edited live yet.");
+    requireThat(!row.trashed, "Restore this item before editing it.", 409);
+    return { revision: row.revision, title: row.title, body: row.body };
   }
 
   async function query(c, command, data) {
@@ -226,8 +302,12 @@ export function spaces(store, blobs, verify = store.paid) {
       if (data.favorite) await run("INSERT INTO space_favorites VALUES(?,?,?)", c.workspace, row.id, c.uid);
     } else if (command === "update") {
       requireThat(!row.trashed, "Restore this item before editing it.", 409);
-      current(row, data.revision);
-      await change(c, row, data);
+      const next = row.revision === data.revision ? data : await joined(c, row, data);
+      if (!next) current(row, data.revision);
+      await change(c, row, next);
+    } else if (command === "catchUp") {
+      requireThat(!row.trashed, "Restore this item before editing it.", 409);
+      await catchUp(c, row, data);
     } else if (command === "restore") {
       requireThat(!row.trashed, "Restore this item before editing it.", 409);
       current(row, data.revision);
@@ -278,8 +358,11 @@ export function spaces(store, blobs, verify = store.paid) {
     const command = field(data.command, "action");
     requireThat(data.expectedMember === undefined || data.expectedMember === user.id, "Account changed.", 403);
     sweep();
+    const by = data.agent === undefined ? null : { user: user.id, name: user.name, agent: field(data.agent, "agent", 40) };
+    // What is typed this moment is part of what an agent reads, and of what it writes over.
+    if (live && typeof data.id === "string" && command !== "create") await live.flush(workspace, data.id);
     if (queries.has(command)) return query(await enter(workspace, user.id, false), command, data);
-    return atomic(async () => {
+    const answer = await atomic(async () => {
       const c = await enter(workspace, user.id, true);
       await run("INSERT INTO space_state VALUES(?,0) ON CONFLICT(workspace) DO NOTHING", workspace);
       if (command === "attach") return attach(c, data);
@@ -288,6 +371,8 @@ export function spaces(store, blobs, verify = store.paid) {
       const { revision } = await one("SELECT revision FROM space_state WHERE workspace=?", workspace);
       return { revision, item: id && shape(await item(c, id), c) };
     });
+    if (answer.revision !== undefined) live?.changed(workspace, answer.revision, data.id, by);
+    return answer;
   }
 
   async function held(c, id) {
@@ -361,7 +446,8 @@ export function spaces(store, blobs, verify = store.paid) {
     clean().catch(() => console.warn("Workspace file cleanup failed."));
   }
 
-  return { dispatch, upload, download, clean };
+  return { dispatch, upload, download, clean, open, settle, admit: (workspace, user) => enter(workspace, user.id, false),
+    attachRooms(rooms) { live = rooms; } };
 }
 
 const filePath = /^\/spaces\/files\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(0|[1-9]\d{0,2})$/;

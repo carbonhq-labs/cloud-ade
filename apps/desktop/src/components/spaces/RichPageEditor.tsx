@@ -2,16 +2,9 @@ import { useTranslate, translate } from "@/lib/i18n";
 import { IS_MAC } from "@/lib/platform";
 import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import Paragraph from "@tiptap/extension-paragraph";
 import { flattenExtensions } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Markdown } from "@tiptap/markdown";
-import { TableKit, TableCell, TableHeader } from "@tiptap/extension-table";
-import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
-import { Mathematics } from "@tiptap/extension-mathematics";
 import { Bold, CheckSquare, Code, Columns3, Heading1, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListOrdered, Minus, Paperclip, SquareCode, Quote, Redo2, Rows3, Sigma, Strikethrough, Table2, Trash2, Type, Undo2, Workflow, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,7 +12,10 @@ import { SelectField } from "@/components/ui/select-field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parsePageUrl, type PageTarget } from "@/lib/pages";
 import { openLink } from "@/lib/openLink";
-import { PAGE_TABLE_CELL_CONTENT, pageTablePasteReason, parsePageParagraph, richMarkdownReason } from "@/lib/pageMarkdown";
+import type { LivePage } from "@/lib/livePage";
+import { pageTablePasteReason, richMarkdownReason } from "@/lib/pageMarkdown";
+import { pageExtensions } from "../../../../cloud/pageFormat.mjs";
+import { liveEditing } from "./liveEditor";
 import "katex/dist/katex.min.css";
 import "./rich-editor.css";
 
@@ -32,6 +28,8 @@ export type PageEditorHandle = {
 };
 
 type Props = {
+  /// The document others are typing in too. It then holds the text, and `markdown` and both callbacks are left alone.
+  live?: LivePage;
   markdown: string;
   onChange: (markdown: string) => void;
   onEdit: () => void;
@@ -166,16 +164,10 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
     setInput({ kind, value: value ?? (kind === "link" ? current.getAttributes("link").href ?? "" : ""), from: current.state.selection.from, to: current.state.selection.to, position });
   }, []);
 
-  const extensions = useMemo(() => [
-    StarterKit.configure({ paragraph: false, underline: false, link: { openOnClick: false, protocols: ["carbon-page", "carbon-asset"] } }),
-    Paragraph.extend({ parseMarkdown: parsePageParagraph }),
-    Markdown.configure({ markedOptions: { gfm: true } }),
-    TableKit.configure({ table: { resizable: false }, tableCell: false, tableHeader: false }),
-    TableCell.extend({ content: PAGE_TABLE_CELL_CONTENT }),
-    TableHeader.extend({ content: PAGE_TABLE_CELL_CONTENT }),
-    TaskList,
-    TaskItem.configure({ nested: true }),
-    Image.extend({
+  const { live } = props;
+  const extensions = useMemo(() => [...pageExtensions({
+    undoRedo: live ? false : undefined,
+    image: Image.extend({
       addNodeView() {
         return ({ node }) => {
           const dom = document.createElement("span");
@@ -225,19 +217,20 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
           };
         };
       },
-    }).configure({ allowBase64: false, inline: true }),
-    Mathematics.configure({
+    }),
+    math: {
       katexOptions: { throwOnError: false, trust: false },
       inlineOptions: { onClick: (node, position) => openInput("inlineMath", node.attrs.latex, position) },
       blockOptions: { onClick: (node, position) => openInput("blockMath", node.attrs.latex, position) },
-    }),
-  ], [openInput]);
+    },
+  }), ...(live ? [liveEditing(live)] : [])], [openInput, live]);
 
   const getMarkdown = useCallback(() => {
+    if (live) return live.text();
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     if (editorRef.current && serialized.current.version !== version.current) serialized.current = { version: version.current, markdown: editorRef.current.getMarkdown() };
     return serialized.current.markdown;
-  }, []);
+  }, [live]);
 
   const updateMenus = useCallback((current: Editor) => {
     const host = root.current;
@@ -279,8 +272,7 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
     extensions,
     // Lazy mounts can suspend before commit; editor callbacks must start after React mounts.
     immediatelyRender: false,
-    content: initial.current,
-    contentType: "markdown",
+    ...(live ? {} : { content: initial.current, contentType: "markdown" as const }),
     shouldRerenderOnTransaction: false,
     enableInputRules: flattenExtensions(extensions).filter((extension) => extension.name !== "blockMath"),
     editorProps: {
@@ -335,6 +327,7 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
       menuUpdater.current(current);
     },
     onUpdate: ({ editor: current }) => {
+      if (live) return menuUpdater.current(current);
       setPasteMessage(null);
       version.current += 1;
       callbacks.current.onEdit();

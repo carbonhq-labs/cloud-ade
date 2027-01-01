@@ -18,6 +18,9 @@ use tokio::{
 };
 use ts_rs::TS;
 
+#[path = "pages_workspace/live.rs"]
+mod live;
+
 use super::{assets, atomic, images, reconcile_deck, validate, Page, PageAsset, PageAssetWrite, PageBodyFormat, PagesStore};
 use crate::{
     cloud_link::{endpoint, refused_route, Link},
@@ -148,6 +151,7 @@ pub(crate) struct Library {
     sink: Sink,
     state: Mutex<State>,
     opening: Mutex<HashMap<String, Pieces>>,
+    live: live::Live,
 }
 
 static ACTIVE: RwLock<Option<Arc<Library>>> = RwLock::new(None);
@@ -250,6 +254,14 @@ fn page(item: &WorkspaceItem) -> Value {
     value
 }
 
+/// Shows an agent's edit as the agent's to whoever has the page open.
+fn by(mut data: Value, agent: Option<&str>) -> Value {
+    if let Some(agent) = agent {
+        data["agent"] = json!(agent);
+    }
+    data
+}
+
 fn document(item: &WorkspaceItem) -> bool {
     item.kind == "page" || item.kind == "slides"
 }
@@ -275,6 +287,7 @@ impl Library {
             sink,
             state: Mutex::default(),
             opening: Mutex::default(),
+            live: Default::default(),
         })
     }
 
@@ -591,13 +604,16 @@ impl Library {
         self.write_document("create", None, deck, Some(title), Some(body), data).await
     }
 
-    async fn update_document(&self, id: &str, revision: u64, title: Option<String>, body: Option<String>, favorite: Option<bool>) -> Answer<Value> {
+    async fn update_document(&self, id: &str, revision: u64, title: Option<String>, body: Option<String>, favorite: Option<bool>, agent: Option<&str>) -> Answer<Value> {
         let item = self.item(id).await?;
         if let Some(favorite) = favorite.filter(|favorite| *favorite != item.favorite) {
             self.write("favorite", json!({ "id": id, "favorite": favorite })).await?;
         }
+        if title.is_none() && body.is_none() {
+            return Ok(page(&WorkspaceItem { favorite: favorite.unwrap_or(item.favorite), ..item }));
+        }
         let deck = item.kind == "slides";
-        self.write_document("update", Some(&item), deck, title, body, json!({ "id": id, "revision": revision })).await
+        self.write_document("update", Some(&item), deck, title, body, by(json!({ "id": id, "revision": revision }), agent)).await
     }
 
     fn told(&self, item: &str, sent: u64, size: u64) {
@@ -892,10 +908,11 @@ pub(crate) async fn serve(path: &str, range: impl Fn(u64) -> Option<(u64, u64)>)
 /// The workspace half of Spaces. Page commands keep the names and answers they have for local pages.
 pub(crate) async fn command(workspace: String, command: String, args: Value, sink: Sink) -> Result<Value, String> {
     let library = active().filter(|l| l.workspace == workspace).ok_or("Sign in to Carbon Cloud to use this workspace.")?;
-    Ok(run(&library, &command, args, sink).await?)
+    Ok(run(&library, &command, args, sink, None).await?)
 }
 
-async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink) -> Answer<Value> {
+/// `agent` names the one asking, where it is no person in the app.
+async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink, agent: Option<&str>) -> Answer<Value> {
     let text = |name: &str| args[name].as_str().map(str::to_owned);
     let need = |name: &str| text(name).ok_or_else(|| Failure::Refused(0, format!("Missing {name}.")));
     let number = |name: &str| args[name].as_u64().ok_or_else(|| Failure::Refused(0, format!("Missing {name}.")));
@@ -920,12 +937,20 @@ async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink) -> 
             library.create_document(command == "create_slide_deck", need("title")?, need("markdown")?).await?
         }
         "update_page" => {
-            library.update_document(&need("id")?, number("revision")?, text("title"), text("markdown"), args["favorite"].as_bool()).await?
+            library.update_document(&need("id")?, number("revision")?, text("title"), text("markdown"), args["favorite"].as_bool(), agent).await?
+        }
+        "live" => json!({ "connection": library.say(number("version")?, args["messages"].as_array().map_or(&[], Vec::as_slice)) }),
+        // What was written out of reach of the room. The service settles it against what others wrote meanwhile.
+        "catch_up_page" => {
+            let mut data = args.clone();
+            data["body"] = data["markdown"].take();
+            page(&library.saved("catchUp", data).await?)
         }
         "set_page_trashed" => page(&library.saved("trash", json!({ "id": need("id")?, "trashed": args["trashed"] == true })).await?),
         "page_history" => library.ask("history", json!({ "id": need("id")? })).await?["versions"].take(),
         "restore_page_version" => {
-            page(&library.saved("restore", json!({ "id": need("id")?, "revision": number("revision")?, "version": number("version")? })).await?)
+            let data = json!({ "id": need("id")?, "revision": number("revision")?, "version": number("version")? });
+            page(&library.saved("restore", by(data, agent)).await?)
         }
         // Links carry the page's id, so the search finds them without reading every body here.
         "page_backlinks" => {
@@ -1285,7 +1310,7 @@ impl PagesStore {
 }
 
 /// `carbon pages --workspace`: an agent reads and writes as the person signed in, and never removes.
-pub(super) async fn request(request: carbon_proto::PageRequest) -> Result<Value, String> {
+pub(super) async fn request(request: carbon_proto::PageRequest, agent: Option<&str>) -> Result<Value, String> {
     use carbon_proto::PageRequest as Ask;
     let library = active().ok_or("No workspace is open. Sign in to Carbon Cloud in the app on this machine first.")?;
     let (name, args) = match request {
@@ -1318,7 +1343,7 @@ pub(super) async fn request(request: carbon_proto::PageRequest) -> Result<Value,
         Ask::Trash { .. } => return Err("Only a person can delete or restore workspace items, in Carbon.".into()),
         _ => return Err("This works on Personal Pages only.".into()),
     };
-    Ok(run(&library, name, args, library.sink.clone()).await?)
+    Ok(run(&library, name, args, library.sink.clone(), agent).await?)
 }
 
 #[cfg(test)]

@@ -363,6 +363,7 @@ Detail per subsystem lives in [apps/desktop/docs/](apps/desktop/docs/). **Read t
 - [repo-and-files-views.md](apps/desktop/docs/repo-and-files-views.md) — Diff view tab and Files view: tree, viewer, tabs, open-in.
 - [spaces.md](apps/desktop/docs/spaces.md) — Profiles (formerly Spaces): project tags, switching, notifications per profile.
 - [pages.md](apps/desktop/docs/pages.md) — Spaces and Markdown Pages: the Personal and Workspace levels, storage, editor, agent commands, history, attachments and Linear sync.
+- [live.md](apps/desktop/docs/live.md) — Editing together in a Cloud workspace: rooms, the shared document, who is here, offline.
 - [canvas.md](apps/desktop/docs/canvas.md) — Canvas: Design's editor, the engine process, file format, conversion, agent tools, shipping.
 - [videos.md](apps/desktop/docs/videos.md) — Spaces → Videos: saved recordings, the pinned OpenMotion Studio, `carbonstudio://`, export.
 - [issues.md](apps/desktop/docs/issues.md) — Linear + GitHub issues: credentials, tags and links, caching, uploads, issues page.

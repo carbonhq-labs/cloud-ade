@@ -7,6 +7,7 @@ export type { Page, PageSummary, PageAsset } from "@/types/events";
 export type SharedBy = { creatorName: string | null; editorName: string | null; removable: boolean };
 export type LocatedPage<T = PageSummary> = T & { server: ServerId; shared?: SharedBy };
 import type { PageTarget } from "@/lib/pageLinks";
+import type { Unsent } from "@/lib/livePage";
 export { pageUrl, parsePageUrl, pagePromptContext, type PageTarget } from "@/lib/pageLinks";
 
 /// True for the workspace being out of reach, which keeps a draft rather than failing it.
@@ -41,6 +42,17 @@ export async function updatePage(page: LocatedPage<Page>, changes: Partial<Pick<
   const args = { ...changes, id: page.id, revision: page.revision };
   if (args.projectPaths) args.projectPaths = ownerProjects(args.projectPaths, page.server);
   return locatePage(await invoke<Page>("update_page", args, page.server), page.server);
+}
+
+export async function setPageFavorite(page: PageTarget, favorite: boolean): Promise<void> {
+  await invoke("update_page", { id: page.id, revision: 0, favorite }, page.server);
+}
+
+/// Sends a shared Page's text written out of reach of its room. Answers what the service made of it.
+export async function catchUpPage(page: PageTarget, { base, title, markdown, written, titleAt }: Unsent): Promise<LocatedPage<Page>> {
+  return locatePage(await invoke<Page>("catch_up_page", {
+    id: page.id, revision: base.revision, base: { title: base.title, body: base.markdown }, title: title.trim() || "Untitled", markdown, written, titleAt, now: Date.now(),
+  }, page.server), page.server);
 }
 
 export async function createPage(server = LOCAL, projectPaths: string[] = []): Promise<LocatedPage<Page>> {

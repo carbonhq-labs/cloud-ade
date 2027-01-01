@@ -1064,6 +1064,12 @@ async fn receipt_directory(request: &Request, source: Option<&str>) -> Result<st
     Ok(store::get_home_app_dir().await?.join("orchestration-requests").join(scope))
 }
 
+/// What people see an agent called beside its edits. A command typed in a terminal is the person's own.
+async fn agent_name(ceiling: Option<&Ceiling>) -> Option<String> {
+    let session = store::get_session_index_item(&ceiling?.session_id).await.ok()??;
+    Some(if session.harness == Harness::ClaudeCode { "Claude".into() } else { session.harness.label().chars().take(40).collect() })
+}
+
 async fn dispatch(request: Request, app: &Sink, ceiling: Option<Ceiling>) -> Result<Response> {
     with_receipt(request, None, None, |request, receipt| async move {
         dispatch_inner(request, receipt.as_ref(), app, ceiling.as_ref()).await
@@ -1116,7 +1122,7 @@ async fn dispatch_inner(
         }),
         Request::Canvas(request) => Ok(Response::Canvas { data: crate::canvas_commands::request(request, app).await? }),
         Request::Pages(request) => Ok(Response::Pages {
-            data: crate::pages::request(request, app).await.map_err(anyhow::Error::msg)?,
+            data: crate::pages::request(request, agent_name(ceiling).await.as_deref(), app).await.map_err(anyhow::Error::msg)?,
         }),
         Request::Board(request) => Ok(Response::Board { data: crate::atoms::board::request(request).await? }),
         Request::Video(carbon_proto::VideoRequest::Save { path, session_id }) => {

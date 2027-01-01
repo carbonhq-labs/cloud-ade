@@ -25,6 +25,10 @@
 !apps/cloud/board.mjs
 !apps/cloud/spaces.mjs
 !apps/cloud/spaceFiles.mjs
+!apps/cloud/documentMerge.mjs
+!apps/cloud/liveRooms.mjs
+!apps/cloud/pageForm.mjs
+!apps/cloud/pageFormat.mjs
 !apps/cloud/boat.mjs
 !apps/cloud/boatInventory.mjs
 !apps/cloud/boatLink.mjs

@@ -50,6 +50,12 @@ export function edge(server, env, instance, build) {
   if (handlers.length !== 1) throw new Error("Expected a single role handler.");
   const [handle] = handlers;
   const origin = new URL(env.CARBON_SPLIT_URL).host;
+  const upgrades = server.listeners("upgrade");
+  server.removeAllListeners("upgrade");
+  server.on("upgrade", (req, socket, head) => {
+    if (!upgrades.length || req.headers["x-carbon-host"] !== origin) return socket.end("HTTP/1.1 421 Refused\r\nConnection: close\r\n\r\n");
+    for (const upgrade of upgrades) upgrade(req, socket, head);
+  });
   server.off("request", handle);
   server.on("request", (req, res) => {
     const host = req.headers["x-carbon-host"];

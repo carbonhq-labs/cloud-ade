@@ -10,7 +10,7 @@ use super::*;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot much of a picture";
 
 async fn ask(library: &Arc<Library>, command: &str, args: Value) -> Result<Value, String> {
-    Ok(run(library, command, args, library.sink.clone()).await?)
+    Ok(run(library, command, args, library.sink.clone(), None).await?)
 }
 
 #[test]
@@ -255,7 +255,7 @@ async fn two_people_share_a_workspace() {
     let first = pages[0]["revision"].as_u64().unwrap();
     let update = |revision: u64, body: &str| json!({ "id": local.id, "revision": revision, "markdown": body });
     assert_eq!(ask(&owner, "update_page", update(first, "One!\n\nTwo")).await.unwrap()["revision"], first + 1);
-    let refused = ask(&member, "update_page", update(first, "One\n\nTwo!")).await.unwrap_err();
+    let refused = ask(&member, "update_page", update(first, "One?\n\nTwo")).await.unwrap_err();
     assert!(refused.contains("Revision conflict"), "{refused}");
     assert_eq!(ask(&member, "read_page", json!({ "id": local.id })).await.unwrap()["markdown"], "One!\n\nTwo");
     assert_eq!(ask(&member, "page_history", json!({ "id": local.id })).await.unwrap().as_array().unwrap().len(), 2);
@@ -321,5 +321,58 @@ async fn two_people_share_a_workspace() {
     assert!(ask(&again, "read_page", json!({ "id": id })).await.is_err());
     assert!(!working.exists());
     drop(sink);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "Runs the Node 24 Cloud fixture with a home of its own. Run this test alone."]
+async fn an_open_page_hears_others_and_connects_again() {
+    let home = own_home();
+    let cloud = Cloud::start().await;
+    let endpoint = cloud.endpoint();
+    let owner = cloud.person("owner", home.join("other"), &endpoint);
+    let (heard, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let sink = Sink::new(move |event, payload| {
+        if event == "space_live" {
+            let _ = heard.send(payload);
+        }
+    });
+    let member = &cloud.data["member"];
+    let session = json!({ "workspace": cloud.data["workspace"], "member": member["member"], "token": member["token"] });
+    select_at(session, sink, &endpoint, &home).unwrap();
+    let library = active().unwrap();
+    let mut until = async |what: &str, holds: &dyn Fn(&Value) -> bool| loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await.unwrap_or_else(|_| panic!("never heard: {what}")).unwrap();
+        if holds(&event) {
+            return event;
+        }
+    };
+
+    let page = ask(&owner, "create_page", json!({ "title": "Plan", "markdown": "One\n\nTwo" })).await.unwrap();
+    let say = |messages: Value| json!({ "version": 1, "messages": messages });
+    assert_eq!(ask(&library, "live", say(json!([]))).await.unwrap()["connection"], Value::Null);
+    let first = until("the connection", &|e| e["up"] == true).await["connection"].clone();
+    let enter = json!({ "t": "enter", "item": page["id"], "seat": uuid::Uuid::new_v4().to_string() });
+    assert_eq!(ask(&library, "live", say(json!([enter]))).await.unwrap()["connection"], first);
+    let room = until("the room", &|e| e["message"]["t"] == "room").await;
+    assert_eq!((&room["connection"], &room["message"]["form"]), (&first, &json!("rich")));
+
+    // An agent of the owner's writes, and the page that is open hears it under the agent's name.
+    let write = json!({ "id": page["id"], "revision": 1, "markdown": "One\n\nTwo, by an agent" });
+    run(&owner, "update_page", write, owner.sink.clone(), Some("Claude")).await.map_err(String::from).unwrap();
+    let here = until("the agent", &|e| e["message"]["t"] == "here").await;
+    assert_eq!((&here["message"]["agent"], &here["message"]["name"]), (&json!("Claude"), &json!("owner")));
+    until("its edit", &|e| e["message"]["t"] == "edit").await;
+
+    // An app too old for this workspace is told so, and keeps trying no faster than it should.
+    ACTIVE.write().unwrap().take();
+    until("the end", &|e| e["up"] == false).await;
+    let (heard, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let sink = Sink::new(move |event, payload| { if event == "space_live" { let _ = heard.send(payload); } });
+    let session = json!({ "workspace": cloud.data["workspace"], "member": member["member"], "token": member["token"] });
+    select_at(session, sink, &endpoint, &home).unwrap();
+    active().unwrap().say(99, &[]);
+    assert!(text(&events.recv().await.unwrap()["error"]).contains("Update Carbon"));
+    ACTIVE.write().unwrap().take();
     std::fs::remove_dir_all(home).unwrap();
 }

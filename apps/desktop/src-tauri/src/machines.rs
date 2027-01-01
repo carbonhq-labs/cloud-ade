@@ -217,7 +217,7 @@ thread_local! {
 /// TLS for a `wss://` connect, its roots read at most once an hour.
 /// `connect_async` builds its own each time, and that reads the whole system
 /// trust store: a reconnecting app spent 1.27s of 46 there (Board #850).
-fn tls() -> Result<Connector, String> {
+pub(crate) fn tls() -> Result<Connector, String> {
     #[cfg(test)]
     TLS_CALLS.with(|calls| calls.set(calls.get() + 1));
     Ok(Connector::Rustls(tls_config()?))
