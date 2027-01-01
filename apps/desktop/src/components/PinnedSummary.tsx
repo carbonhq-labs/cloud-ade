@@ -110,7 +110,7 @@ type Props = {
   inline?: boolean;
   /// Limits which sections may show, as for a conversation with nothing sent yet.
   sections?: readonly SummarySectionId[];
-  onOpen: (tab: "changes" | "pr" | "more") => void;
+  onOpen: (tab: "changes" | "pr" | "more", pull?: number) => void;
   onManageSources?: () => void;
   /// Absent where nothing could bring the summary back, so the menu offers no Hide.
   onHide?: () => void;
@@ -242,7 +242,7 @@ export default function PinnedSummary({
       </button>}
     </SummarySection>,
     prs: (at) => <SummarySection label={tr("Pull requests")} title={tr("Pull requests")} {...at}>
-      {(allPrs ? prs : prs.slice(0, 1)).map((pr) => <button type="button" key={pr.number} className={row} onClick={() => onOpen("pr")}>
+      {(allPrs ? prs : prs.slice(0, 1)).map((pr) => <button type="button" key={pr.number} className={row} onClick={() => onOpen("pr", pr.number)}>
         <PrStateIcon pr={pr} className="size-4" />
         <span className="truncate" title={pr.title}>{pr.title}</span>
       </button>)}
