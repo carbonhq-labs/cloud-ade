@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { pathBasename } from "@/lib/paths";
 import { Clapperboard, Columns3, FileText, Folder, Image, Presentation, Trash2, type LucideIcon } from "lucide-react";
 import GoogleDriveIcon from "@/components/GoogleDriveIcon";
@@ -9,12 +10,12 @@ type Icon = LucideIcon | typeof LinearIcon;
 
 /// The document kinds and connected sources in the Spaces sidebar.
 export const SECTIONS: { id: Exclude<Section, "trash">; label: string; Icon: Icon }[] = [
-  { id: "all", label: "All", Icon: Columns3 },
-  { id: "pages", label: "Pages", Icon: FileText },
-  { id: "slides", label: "Slides", Icon: Presentation },
-  { id: "images", label: "Images", Icon: Image },
-  { id: "videos", label: "Videos", Icon: Clapperboard },
-  { id: "drive", label: "Google Drive", Icon: GoogleDriveIcon },
+  { id: "all", get label() { return translate("All"); }, Icon: Columns3 },
+  { id: "pages", get label() { return translate("Pages"); }, Icon: FileText },
+  { id: "slides", get label() { return translate("Slides"); }, Icon: Presentation },
+  { id: "images", get label() { return translate("Images"); }, Icon: Image },
+  { id: "videos", get label() { return translate("Videos"); }, Icon: Clapperboard },
+  { id: "drive", get label() { return translate("Google Drive"); }, Icon: GoogleDriveIcon },
   { id: "linear", label: "Linear", Icon: LinearIcon },
 ];
 

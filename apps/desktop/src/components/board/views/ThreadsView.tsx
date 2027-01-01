@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { CheckCheck, Undo2 } from "lucide-react";
 import { MagnifierOutline18 } from "@/components/icons/nucleo/MagnifierOutline18";
@@ -37,6 +38,7 @@ function ThreadPreview({ card: { root, latest, hidden }, channel, atomLooks, get
   card: BoardThreadCard;
   channel?: BoardChannel;
 } & Pick<ThreadsViewProps, "atomLooks" | "getMentions" | "onOpenThread" | "onReply" | "onOpenLink" | "renderReplyComposer">) {
+  const tr = useTranslate();
   const [settleError, setSettleError] = useState<string | null>(null);
   const newest = latest.reduce<BoardPost | undefined>((mostRecent, post) => (
     !mostRecent || Date.parse(post.createdAt) >= Date.parse(mostRecent.createdAt) ? post : mostRecent
@@ -61,7 +63,7 @@ function ThreadPreview({ card: { root, latest, hidden }, channel, atomLooks, get
         <span className="truncate text-xs text-muted-foreground" title={people}>· {people}</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {latest.some(post => post.unread) && <span className="board-thread-new board-view-positive">
-            <span className="board-view-dot" data-unread="true" aria-hidden="true" />New reply
+            <span className="board-view-dot" data-unread="true" aria-hidden="true" />{tr("New reply")}
           </span>}
           <ThreadSettleButton root={root} onError={setSettleError} />
         </div>
@@ -69,7 +71,7 @@ function ThreadPreview({ card: { root, latest, hidden }, channel, atomLooks, get
       <BoardPostRow post={root} mentions={mentions} onLink={onOpenLink} />
       {hiddenCount > 0 && (
         <button type="button" {...OPENS_TAB} className="board-thread-more" onClick={() => onOpenThread(root.id)}>
-          {hiddenCount} more {hiddenCount === 1 ? "reply" : "replies"}
+          {hiddenCount} {tr("more")} {hiddenCount === 1 ? tr("reply") : tr("replies")}
         </button>
       )}
       {newest && <BoardPostRow post={newest} mentions={mentions} onLink={onOpenLink} />}
@@ -84,6 +86,7 @@ function ThreadPreview({ card: { root, latest, hidden }, channel, atomLooks, get
 export function ThreadsView({
   cards, settled, onToggleSettled, status, channels, atomLooks, getMentions, onOpenThread, onReply, onOpenLink, renderReplyComposer,
 }: ThreadsViewProps) {
+  const tr = useTranslate();
   const heading = useId();
   const searchButton = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
@@ -103,8 +106,8 @@ export function ThreadsView({
     <section className="board-view" aria-labelledby={heading}>
       <div className="board-view-heading board-threads-heading">
         <Thread aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <h1 id={heading}>{settled ? "Settled threads" : "Threads"}</h1>
-        {!settled && <p className="truncate text-xs text-muted-foreground">Threads you started, replied to or were mentioned in</p>}
+        <h1 id={heading}>{settled ? tr("Settled threads") : tr("Threads")}</h1>
+        {!settled && <p className="truncate text-xs text-muted-foreground">{tr("Threads you started, replied to or were mentioned in")}</p>}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -112,7 +115,7 @@ export function ThreadsView({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label="Search threads"
+              aria-label={tr("Search threads")}
               aria-expanded={searchOpen}
               className="ml-auto text-muted-foreground"
               onClick={toggleSearch}
@@ -120,21 +123,21 @@ export function ThreadsView({
               <MagnifierOutline18 aria-hidden="true" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Search threads</TooltipContent>
+          <TooltipContent>{tr("Search threads")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" size="icon-sm" variant="ghost" className="shrink-0 text-muted-foreground"
-              aria-label={settled ? "Show active threads" : "Show settled threads"} onClick={onToggleSettled}>
+              aria-label={settled ? tr("Show active threads") : tr("Show settled threads")} onClick={onToggleSettled}>
               {settled ? <Undo2 aria-hidden="true" /> : <CheckCheck aria-hidden="true" />}
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{settled ? "Show active threads" : "Show settled threads"}</TooltipContent>
+          <TooltipContent>{settled ? tr("Show active threads") : tr("Show settled threads")}</TooltipContent>
         </Tooltip>
       </div>
       {searchOpen && (
         <div className="mx-4">
-          <BoardViewSearch value={query} onChange={setQuery} label="Search threads" autoFocus onEscape={() => {
+          <BoardViewSearch value={query} onChange={setQuery} label={tr("Search threads")} autoFocus onEscape={() => {
             setSearchOpen(false);
             searchButton.current?.focus();
           }} />
@@ -161,10 +164,10 @@ export function ThreadsView({
         ) : (
           <BoardViewEmpty
             Icon={Thread}
-            title={term ? "No matching threads" : settled ? "No settled threads" : "No threads yet"}
-            action={term && <Button type="button" size="sm" variant="outline" onClick={() => setQuery("")}>Clear search</Button>}
+            title={term ? tr("No matching threads") : settled ? tr("No settled threads") : tr("No threads yet")}
+            action={term && <Button type="button" size="sm" variant="outline" onClick={() => setQuery("")}>{tr("Clear search")}</Button>}
           >
-            {term ? "Try another search." : settled ? "Threads you settle will appear here." : "Threads you start, reply to, or get mentioned in will appear here."}
+            {term ? tr("Try another search.") : settled ? tr("Threads you settle will appear here.") : tr("Threads you start, reply to, or get mentioned in will appear here.")}
           </BoardViewEmpty>
         ))}
       </div>

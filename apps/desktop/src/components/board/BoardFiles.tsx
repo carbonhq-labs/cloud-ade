@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 import {
   Atom as AtomIcon, Boxes, CircleDot, File as FileIcon, FileText, LoaderCircle, MessageSquare, MessagesSquare, PenTool, Plug, X,
@@ -21,12 +22,13 @@ export function BoardFiles({ files, pending = [], onRemove, compact }: {
   onRemove?: (id: string) => void;
   compact?: boolean;
 }) {
+  const tr = useTranslate();
   if (!files.length && !pending.length) return null;
   return (
-    <div className={cn("board-files", compact && "board-files-compact")} aria-label="Attachments">
+    <div className={cn("board-files", compact && "board-files-compact")} aria-label={tr("Attachments")}>
       {files.map((file) => (
         <BoardFileTile key={file.id} file={file} compact={compact}
-          remove={onRemove && <button type="button" className="board-file-remove" aria-label={`Remove ${file.name}`}
+          remove={onRemove && <button type="button" className="board-file-remove" aria-label={tr("Remove {{0}}", file.name)}
             onClick={() => onRemove(file.id)}><X /></button>} />
       ))}
       {pending.map((file) => (
@@ -39,6 +41,7 @@ export function BoardFiles({ files, pending = [], onRemove, compact }: {
 }
 
 function BoardFileTile({ file, compact, remove }: { file: BoardFile; compact?: boolean; remove?: ReactNode }) {
+  const tr = useTranslate();
   const kind = previewKind(file);
   const caption = `${file.name}, ${formatSize(file.size)}`;
   if (kind === "image" && file.path) {
@@ -56,7 +59,7 @@ function BoardFileTile({ file, compact, remove }: { file: BoardFile; compact?: b
   }
   if (kind === "pdf" && file.preview) {
     return <figure className="board-file board-file-pdf" title={caption}>
-      <img src={fileSrc(file.preview)} alt={`First page of ${file.name}`} loading="lazy" draggable={false} />
+      <img src={fileSrc(file.preview)} alt={tr("First page of {{0}}", file.name)} loading="lazy" draggable={false} />
       <figcaption><FileText />{file.name}</figcaption>
       {remove}
     </figure>;

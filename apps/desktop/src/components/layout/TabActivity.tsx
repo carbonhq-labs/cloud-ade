@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { BorderBeam } from "border-beam";
 
 import Orb from "@/components/Orb";
@@ -50,11 +51,12 @@ export function TabActivityBeam({ active, top = false }: { active: boolean; top?
 }
 
 export function TabActivityOrb({ description }: { description: string }) {
+  const tr = useTranslate();
   return (
     <Tooltip delayDuration={700}>
       <TooltipTrigger asChild>
         <span className="-m-0.5 flex shrink-0" onPointerMove={(e) => e.stopPropagation()}>
-          <Orb state="searching" size={18} label="Agent is using this tab" />
+          <Orb state="searching" size={18} label={tr("Agent is using this tab")} />
         </span>
       </TooltipTrigger>
       <TooltipContent side="bottom">{description}</TooltipContent>

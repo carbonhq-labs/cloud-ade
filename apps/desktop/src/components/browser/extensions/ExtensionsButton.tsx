@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ChevronLeft, Puzzle, Settings2 } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +28,7 @@ type Size = { press: number; width: number; height: number };
 /// The puzzle in the browser's toolbar, the list of extensions under it, and
 /// the popup of the one pressed. A Mac's alone.
 export default function ExtensionsButton({ sessionId, className }: { sessionId: string; className?: string }) {
+  const tr = useTranslate();
   const installed = useExtensions();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -100,15 +102,15 @@ export default function ExtensionsButton({ sessionId, className }: { sessionId: 
       <Tooltip>
         <TooltipTrigger asChild>
           <Popover.Trigger asChild>
-            <Button ref={trigger} type="button" variant="ghost" size="icon" aria-label="Extensions"
+            <Button ref={trigger} type="button" variant="ghost" size="icon" aria-label={tr("Extensions")}
               // At the narrowest the address needs the room more.
               className={cn(className, !installed.length && "@max-[360px]:hidden")}><Puzzle className="size-4" /></Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent side="top">Extensions</TooltipContent>
+        <TooltipContent side="top">{tr("Extensions")}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={5} collisionPadding={8} aria-label={popup?.name ?? "Extensions"}
+        <Popover.Content align="end" sideOffset={5} collisionPadding={8} aria-label={popup?.name ?? tr("Extensions")}
           className="z-[60] flex max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-2xl border border-foreground/15 bg-popover text-popover-foreground shadow-(--shadow-surface) outline-none backdrop-blur-xl">
           {pressed && popup ? (
             <Popup key={pressed.press} press={pressed.press} name={popup.name} icon={popup.icon} size={size?.press === pressed.press ? size : null}
@@ -135,6 +137,7 @@ function List({ running, problem, onPress, onVisit, onManage }: {
   onVisit: (url: string) => void;
   onManage: () => void;
 }) {
+  const tr = useTranslate();
   // The names draw at once. What each says of the tab in front comes after.
   const [buttons, setButtons] = useState<ExtensionButton[]>([]);
   useEffect(() => void extensionButtons().then(setButtons).catch(() => undefined), []);
@@ -157,7 +160,7 @@ function List({ running, problem, onPress, onVisit, onManage }: {
                 )}
               </button>
               {row.options && (
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`${row.name} settings`} onClick={() => onVisit(row.options!)}
+                <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("{{0}} settings", row.name)} onClick={() => onVisit(row.options!)}
                   className="mr-1 text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground">
                   <Settings2 className="size-3.5" />
                 </Button>
@@ -167,12 +170,12 @@ function List({ running, problem, onPress, onVisit, onManage }: {
         </ul>
       ) : (
         <p className="px-3.5 pt-3 pb-2.5 text-muted-foreground">
-          No extensions are running. Open one in the Chrome Web Store and choose Add to Carbon.
+          {tr("No extensions are running. Open one in the Chrome Web Store and choose Add to Carbon.")}
         </p>
       )}
       <div className="flex shrink-0 justify-between gap-1 border-t border-foreground/10 p-1">
-        <FootButton onClick={() => onVisit(WEB_STORE)}>Chrome Web Store</FootButton>
-        <FootButton onClick={onManage}>Manage</FootButton>
+        <FootButton onClick={() => onVisit(WEB_STORE)}>{tr("Chrome Web Store")}</FootButton>
+        <FootButton onClick={onManage}>{tr("Manage")}</FootButton>
       </div>
     </div>
   );
@@ -185,6 +188,7 @@ function FootButton(props: React.ComponentProps<"button">) {
 /// The heading over an extension's popup, and the slot under it. The popup is
 /// a native view Chromium draws, which follows the slot.
 function Popup({ press, name, icon, size, onBack }: { press: number; name: string; icon: string | null; size: Size | null; onBack: () => void }) {
+  const tr = useTranslate();
   const slot = useRef<HTMLDivElement>(null);
   const ready = !!size;
   useEffect(() => {
@@ -217,7 +221,7 @@ function Popup({ press, name, icon, size, onBack }: { press: number; name: strin
   return (
     <>
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-foreground/10 px-1.5 text-ui">
-        <Button type="button" variant="ghost" size="icon-xs" className="rounded-full" aria-label="All extensions" onClick={onBack}><ChevronLeft className="size-3.5" /></Button>
+        <Button type="button" variant="ghost" size="icon-xs" className="rounded-full" aria-label={tr("All extensions")} onClick={onBack}><ChevronLeft className="size-3.5" /></Button>
         <ExtensionIcon src={icon} className="size-4" />
         <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
       </div>

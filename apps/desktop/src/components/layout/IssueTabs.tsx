@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import { CircleDot, Plus } from "lucide-react";
 
@@ -31,6 +32,7 @@ const MARK = "size-3.5 shrink-0 text-muted-foreground";
 /// reader arranges, + at the end for another list. Lines up with the sheet the
 /// way the session's view tabs do.
 export default function IssueTabs({ state, alignX = 0, visible = true }: { state: IssueTabsState; alignX?: number; visible?: boolean }) {
+  const tr = useTranslate();
   const { tabs, active } = state;
   const drag = useDragReorder(
     tabs,
@@ -82,14 +84,14 @@ export default function IssueTabs({ state, alignX = 0, visible = true }: { state
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label="New list"
+            aria-label={tr("New list")}
             onClick={newList}
             className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
           >
             <Plus className="size-3.5" />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">New list</TooltipContent>
+        <TooltipContent side="bottom">{tr("New list")}</TooltipContent>
       </Tooltip>
     </TabStrip>
   );

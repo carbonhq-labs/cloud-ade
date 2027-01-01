@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Users } from "lucide-react";
 import { Dialog as Primitive } from "radix-ui";
@@ -35,6 +36,7 @@ export function CloudCrew(props: Props) {
 }
 
 function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace; project: Project }) {
+  useLanguage();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>();
   const [pending, setPending] = useState("");
@@ -70,7 +72,7 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
       } catch (e) {
         if (!live) return;
         setView(undefined);
-        setError(e instanceof Error ? safe(e.message) : "Couldn’t load the crew.");
+        setError(e instanceof Error ? safe(e.message) : tr("Couldn’t load the crew."));
       }
     }
     void list();
@@ -92,7 +94,7 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
       if (action === "crewStart" || action === "crewPlan") setCreating(undefined);
       if (action === "crewPlan") setRevision(n => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? safe(e.message) : "Couldn’t confirm the change. Check the tasks before retrying.");
+      setError(e instanceof Error ? safe(e.message) : tr("Couldn’t confirm the change. Check the tasks before retrying."));
       setRefresh(n => n + 1);
     } finally {
       setPending("");
@@ -104,12 +106,12 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
     try {
       const fresh = await loadOverview();
       if (fresh.user.id !== overview.user.id || !fresh.workspaces.find(w => w.id === workspace)?.machines.some(m => m.id === machine)) {
-        throw new Error("This writer is no longer available.");
+        throw new Error(tr("This writer is no longer available."));
       }
       setOpen(false);
       openCloudTask.emit(machine);
     } catch (e) {
-      setError(e instanceof Error ? safe(e.message) : "Couldn’t open the writer.");
+      setError(e instanceof Error ? safe(e.message) : tr("Couldn’t open the writer."));
     } finally {
       setPending("");
     }
@@ -129,36 +131,36 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
     setCreating(undefined);
   }}>
     <Primitive.Trigger asChild>
-      <Button variant="outline" size={running ? "sm" : "xs"}><Users />Crew</Button>
+      <Button variant="outline" size={running ? "sm" : "xs"}><Users />{tr("Crew")}</Button>
     </Primitive.Trigger>
     <DialogContent showClose={!pending} dismissible={!pending}
       className="flex max-h-[90dvh] w-[94vw] max-w-xl flex-col gap-0 overflow-hidden p-0 text-ui wrap-anywhere select-text motion-reduce:animate-none">
       <div className="flex items-center gap-2 border-b py-4 pr-12 pl-5">
         <Users className="size-4 shrink-0" />
-        <DialogTitle className="text-sm">Crew</DialogTitle>
+        <DialogTitle className="text-sm">{tr("Crew")}</DialogTitle>
         <DialogDescription className="truncate">{m.name}</DialogDescription>
       </div>
       {error && <div role="alert" className="flex items-center justify-between gap-2 border-b px-5 py-2 text-destructive">
         {error}
         <Button variant="outline" className="text-foreground" size="xs"
-          onClick={() => { setError(""); setRefresh(n => n + 1); }}>Refresh</Button>
+          onClick={() => { setError(""); setRefresh(n => n + 1); }}>{tr("Refresh")}</Button>
       </div>}
-      {!view && !error && <p role="status" className="p-5 text-muted-foreground">Loading crew…</p>}
+      {!view && !error && <p role="status" className="p-5 text-muted-foreground">{tr("Loading crew…")}</p>}
       {view && <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
         <fieldset disabled={!!pending} className="grid min-w-0 gap-4">
-        {owner && !running && <p className="rounded-lg bg-muted/50 p-3">Resume the parent to plan, start a batch or send reports. {sleeping}</p>}
-        {plan && !ready && <p role="status">Plan · {plan.state}{plan.error && ` · ${safe(plan.error)}`}</p>}
+        {owner && !running && <p className="rounded-lg bg-muted/50 p-3">{tr("Resume the parent to plan, start a batch or send reports.")} {sleeping}</p>}
+        {plan && !ready && <p role="status">{tr("Plan ·")} {plan.state}{plan.error && ` · ${safe(plan.error)}`}</p>}
         {editing ? <>
           {!!tasks.length && <Button size="xs" variant="outline" className="justify-self-start"
-            onClick={() => setCreating(false)}>Back to results</Button>}
+            onClick={() => setCreating(false)}>{tr("Back to results")}</Button>}
           <CrewDrafts key={ready ? `plan:${revision}` : "manual"} w={w} project={project} m={m} overview={overview}
             initial={ready} working={working ?? !!(m.lease?.working || m.lease?.waiting)} provider={provider}
             execute={execute} enabled={!!consent} replacing={!!tasks.length} />
         </> : tasks.length ? <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium tabular-nums" role="status">{done} of {tasks.length} completed</h3>
+            <h3 className="font-medium tabular-nums" role="status">{done} {tr("of")} {tasks.length} {tr("completed")}</h3>
             {owner && !view.busy && <Button size="xs" variant="outline"
-              onClick={() => setCreating(true)}>{ready ? "Review plan" : "New batch"}</Button>}
+              onClick={() => setCreating(true)}>{ready ? tr("Review plan") : tr("New batch")}</Button>}
           </div>
           <ol className="divide-y rounded-xl ring-1 ring-border">
             {tasks.map(task => <Task key={`${task.id}:${task.decisionId ?? ""}`} task={task} owner={!!owner} enabled={!!consent}
@@ -166,20 +168,20 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
               execute={execute} weight={view.writerWeight} inspect={openWriter} />)}
           </ol>
           {owner && <p className="text-xs text-muted-foreground empty:hidden">
-            {view.readerModel && `Readers: ${safe(view.readerModel)}. `}
-            {view.writerSize && `Writers: ${view.writerSize} at ${view.writerWeight}× each. `}
+            {view.readerModel && tr("Readers: {{0}}. ", safe(view.readerModel))}
+            {view.writerSize && tr("Writers: {{0}} at {{1}}× each. ", view.writerSize, view.writerWeight)}
             {running && view.busy && sleeping}
           </p>}
-          {report && <p role="status">Reports · {report}</p>}
+          {report && <p role="status">{tr("Reports ·")} {report}</p>}
           {canReport && <ShareReports key={taskIds.join(":")} enabled={!!consent}
             send={() => execute("crewReport", { taskIds })} />}
-        </> : !owner && <p className="text-muted-foreground">No crew tasks yet.</p>}
+        </> : !owner && <p className="text-muted-foreground">{tr("No crew tasks yet.")}</p>}
         </fieldset>
       </div>}
       {owner && <div className="border-t px-5 py-3 text-xs text-muted-foreground">
-        {pending ? <p role="status">Updating crew…</p> : consent ?
-          <p>Uses your {provider}{github && " and GitHub"} {github ? "connections" : "connection"}. The parent uses {w.name} minutes at {consent.weight}×. You pay for model usage separately.</p>
-          : <p role="alert">{parent ? `Connect ${provider} in Settings to continue.` : "The parent machine size is unavailable."}</p>}
+        {pending ? <p role="status">{tr("Updating crew…")}</p> : consent ?
+          <p>{tr("Uses your")} {provider}{github && tr(" and GitHub")} {github ? tr("connections") : tr("connection")}{tr(". The parent uses")} {w.name} {tr("minutes at")} {consent.weight}{tr("×. You pay for model usage separately.")}</p>
+          : <p role="alert">{parent ? tr("Connect {{0}} in Settings to continue.", provider) : tr("The parent machine size is unavailable.")}</p>}
       </div>}
     </DialogContent>
   </Dialog>;
@@ -188,6 +190,7 @@ function CrewDialog({ w, project, m, overview, working }: Props & { w: Workspace
 type Destination = { workspace: string; machine: string };
 
 function SaveReport({ task, destination }: { task: Item; destination: Destination }) {
+  useLanguage();
   const [requestId] = useState(() => crypto.randomUUID());
   const [state, setState] = useState<"ready" | "saving" | "saved">("ready");
   const [error, setError] = useState("");
@@ -200,13 +203,13 @@ function SaveReport({ task, destination }: { task: Item; destination: Destinatio
         content: btoa(String.fromCharCode(...bytes)) });
       setState("saved");
     } catch (e) {
-      setError(e instanceof Error ? safe(e.message) : "Couldn’t save this report.");
+      setError(e instanceof Error ? safe(e.message) : tr("Couldn’t save this report."));
       setState("ready");
     }
   }
   return <div className="mt-2">
-    {state === "saved" ? <span role="status" className="text-muted-foreground">Saved privately in Artifacts</span> :
-      <Button size="xs" variant="outline" disabled={state === "saving"} onClick={save}>Save private artifact</Button>}
+    {state === "saved" ? <span role="status" className="text-muted-foreground">{tr("Saved privately in Artifacts")}</span> :
+      <Button size="xs" variant="outline" disabled={state === "saving"} onClick={save}>{tr("Save private artifact")}</Button>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </div>;
 }
@@ -215,6 +218,7 @@ function Task({ task, owner, enabled, execute, weight, inspect, destination }: {
   task: Item; owner: boolean; enabled: boolean; execute: Execute; weight?: number; inspect: (machine: string) => void;
   destination?: Destination;
 }) {
+  useLanguage();
   const [answer, setAnswer] = useState("");
   const writer = task.mode === "writer";
   const decision = task.state === "Decision";
@@ -223,8 +227,8 @@ function Task({ task, owner, enabled, execute, weight, inspect, destination }: {
     <div className="flex flex-wrap items-start gap-2">
       <div className="mr-auto min-w-0 flex-[1_1_12rem]">
         <h4 className="font-medium">{task.position}. {safe(task.title)}</h4>
-        <p className="text-xs text-muted-foreground">{writer ? "Writer" : "Reader"}
-          {!!task.dependsOn?.length && ` · Depends on ${task.dependsOn.join(", ")}`}</p>
+        <p className="text-xs text-muted-foreground">{writer ? tr("Writer") : tr("Reader")}
+          {!!task.dependsOn?.length && tr(" · Depends on {{0}}", task.dependsOn.join(", "))}</p>
       </div>
       <span className="flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs font-medium">
         {task.state === "Decision" && <span className="size-1.5 rounded-full bg-(--accent-thinking)" />}
@@ -235,40 +239,41 @@ function Task({ task, owner, enabled, execute, weight, inspect, destination }: {
     </div>
     {owner && <>
       {task.prompt && <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground">Instructions</summary>
+        <summary className="cursor-pointer text-xs text-muted-foreground">{tr("Instructions")}</summary>
         <p className="mt-1 whitespace-pre-wrap">{safe(task.prompt)}</p>
         {task.paths?.map((path, i) => <p key={i} className="font-mono text-xs">{safe(path)}</p>)}
       </details>}
       {task.error && <p className="text-destructive">{safe(task.error)}</p>}
       {task.report && <details>
-        <summary className="cursor-pointer font-medium">Report</summary>
+        <summary className="cursor-pointer font-medium">{tr("Report")}</summary>
         <p className="mt-1 whitespace-pre-wrap">{safe(task.report)}</p>
         {destination && !looksSecret(task.report) && !looksSecret(task.title) && <SaveReport task={task} destination={destination} />}
       </details>}
       {task.question && <p className="whitespace-pre-wrap">{safe(task.question)}</p>}
-      {task.answer && <p className="whitespace-pre-wrap text-muted-foreground">Your answer: {safe(task.answer)}</p>}
-      {decision && <textarea className={area} rows={2} aria-label={`Answer task ${task.position}`} maxLength={2000}
-        placeholder="Reply to continue this task" value={answer} onChange={e => setAnswer(e.target.value)} />}
-      {decision && looksSecret(answer) && <p role="alert">Remove any secrets from your answer.</p>}
+      {task.answer && <p className="whitespace-pre-wrap text-muted-foreground">{tr("Your answer:")} {safe(task.answer)}</p>}
+      {decision && <textarea className={area} rows={2} aria-label={tr("Answer task {{0}}", task.position)} maxLength={2000}
+        placeholder={tr("Reply to continue this task")} value={answer} onChange={e => setAnswer(e.target.value)} />}
+      {decision && looksSecret(answer) && <p role="alert">{tr("Remove any secrets from your answer.")}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {writer && task.machine && <Button size="xs" variant="outline" className="mr-auto"
-          onClick={() => inspect(task.machine!)}>Open writer<ArrowUpRight /></Button>}
+          onClick={() => inspect(task.machine!)}>{tr("Open writer")}<ArrowUpRight /></Button>}
         {["Waiting", "Queued", "Decision"].includes(task.state) && <Button size="xs" variant="ghost"
-          disabled={decision && !task.decisionId} onClick={() => execute("crewCancel", target)}>Cancel task</Button>}
+          disabled={decision && !task.decisionId} onClick={() => execute("crewCancel", target)}>{tr("Cancel task")}</Button>}
         {decision && <Button size="sm" disabled={!enabled || !task.decisionId || !answer.trim() || looksSecret(answer)}
-          onClick={() => execute("crewAnswer", { ...target, answer: answer.trim() }, writer ? weight : undefined)}>Send answer</Button>}
+          onClick={() => execute("crewAnswer", { ...target, answer: answer.trim() }, writer ? weight : undefined)}>{tr("Send answer")}</Button>}
       </div>
     </>}
   </li>;
 }
 
 function ShareReports({ enabled, send }: { enabled: boolean; send: () => void }) {
+  useLanguage();
   const [confirmed, setConfirmed] = useState(false);
   return <div className="grid gap-2">
     <label className="flex items-start gap-2">
       <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-      Share private reports with the parent agent. Everyone who can read the parent conversation now or in the future will see them.
+      {tr("Share private reports with the parent agent. Everyone who can read the parent conversation now or in the future will see them.")}
     </label>
-    <Button size="sm" className="justify-self-end" disabled={!enabled || !confirmed} onClick={send}>Send reports to parent</Button>
+    <Button size="sm" className="justify-self-end" disabled={!enabled || !confirmed} onClick={send}>{tr("Send reports to parent")}</Button>
   </div>;
 }

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { HoverCard } from "radix-ui";
 import { Archive, Ellipsis, Folder, Pin, PinOff, Settings, SquarePen, X } from "lucide-react";
@@ -73,6 +74,7 @@ export default function ProjectRow({
   actions?: ProjectActions;
   machines: Machine[];
 }) {
+  const tr = useTranslate();
   const [menuOpen, setMenuOpen] = useState(false);
   const card = useWarmHoverCard();
 
@@ -110,7 +112,7 @@ export default function ProjectRow({
       <span className={cn("min-w-0 flex-1 truncate", detailed ? "text-xs text-muted-foreground/75" : "text-ui")}>
         {label}
         {machines.length > 1
-          ? <span className="ml-1.5 text-xs text-muted-foreground">{machines.length} machines</span>
+          ? <span className="ml-1.5 text-xs text-muted-foreground">{machines.length} {tr("machines")}</span>
           : server !== null && <span className="text-muted-foreground/40">-{server}</span>}
       </span>
       {offline && <OfflineMark offline={offline} focusable />}
@@ -119,11 +121,11 @@ export default function ProjectRow({
       {!open && mark && (
         <span className="flex shrink-0 items-center pr-1 transition-opacity duration-150 row-reached:opacity-0">
           {mark === "working" ? (
-            <Orb state="working" label="Working" size={16} />
+            <Orb state="working" label={tr("Working")} size={16} />
           ) : (
             <span
               role="img"
-              aria-label={mark === "asking" ? "Waiting for you" : "Unread"}
+              aria-label={mark === "asking" ? tr("Waiting for you") : tr("Unread")}
               className={cn("size-1.5 rounded-full", mark === "asking" ? "bg-accent-command" : "bg-accent-add")}
             />
           )}
@@ -132,7 +134,7 @@ export default function ProjectRow({
 
       {dropPinned !== undefined && dropPinned !== project?.pinned && (
         <span className="shrink-0 pr-1 text-muted-foreground">
-          {dropPinned ? <Pin className="size-3.5" aria-label="Pin project" /> : <PinOff className="size-3.5" aria-label="Unpin project" />}
+          {dropPinned ? <Pin className="size-3.5" aria-label={tr("Pin project")} /> : <PinOff className="size-3.5" aria-label={tr("Unpin project")} />}
         </span>
       )}
       {actions && dropPinned === undefined && (
@@ -151,7 +153,7 @@ export default function ProjectRow({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label={`New chat in ${label}`}
+                aria-label={tr("New chat in {{0}}", label)}
                 className="text-muted-foreground"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -161,7 +163,7 @@ export default function ProjectRow({
                 <SquarePen />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">New chat</TooltipContent>
+            <TooltipContent side="top">{tr("New chat")}</TooltipContent>
           </Tooltip>
         </div>
       )}
@@ -212,6 +214,7 @@ function ProjectMenu({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const tr = useTranslate();
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     if (open) setConfirming(false);
@@ -232,7 +235,7 @@ function ProjectMenu({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Project actions"
+          aria-label={tr("Project actions")}
           className="text-muted-foreground"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
@@ -262,16 +265,16 @@ function ProjectMenu({
         {confirming ? (
           <>
             <p className="px-1.5 py-1 text-ui text-muted-foreground">
-              Remove {project.name}? Its chats stay.
+              {tr("Remove")} {project.name}{tr("? Its chats stay.")}
             </p>
             <div className="mt-1 flex gap-1">
-              <DropdownMenuItem className="flex-1 justify-center text-ui">Cancel</DropdownMenuItem>
+              <DropdownMenuItem className="flex-1 justify-center text-ui">{tr("Cancel")}</DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={actions.onRemove}
                 className="flex-1 justify-center bg-destructive/10 text-ui"
               >
-                Remove
+                {tr("Remove")}
               </DropdownMenuItem>
             </div>
           </>
@@ -279,12 +282,12 @@ function ProjectMenu({
           <>
             <DropdownMenuItem className="text-ui" onSelect={() => (pending.current = actions.onTogglePin)}>
               {project.pinned ? <PinOff /> : <Pin />}
-              {project.pinned ? "Unpin" : "Pin"}
+              {project.pinned ? tr("Unpin") : tr("Pin")}
               <Kbd className="ml-auto">P</Kbd>
             </DropdownMenuItem>
             <DropdownMenuItem className="text-ui" onSelect={() => (pending.current = actions.onEdit)}>
               <Settings />
-              Edit
+              {tr("Edit")}
               <Kbd className="ml-auto">E</Kbd>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -294,7 +297,7 @@ function ProjectMenu({
               onSelect={() => (pending.current = actions.onArchiveChats ?? null)}
             >
               <Archive />
-              Archive chats
+              {tr("Archive chats")}
               <Kbd className="ml-auto">A</Kbd>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -311,7 +314,7 @@ function ProjectMenu({
               }}
             >
               <X />
-              {machinesOf(project).length > 1 ? "Unlink machine…" : "Remove project"}
+              {machinesOf(project).length > 1 ? tr("Unlink machine…") : tr("Remove project")}
             </DropdownMenuItem>
           </>
         )}

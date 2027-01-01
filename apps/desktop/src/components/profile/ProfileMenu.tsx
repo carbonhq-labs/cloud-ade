@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -52,12 +53,13 @@ function CloudDiamond() {
 }
 
 const modes = [
-  { id: "system", label: "System", Icon: Monitor },
-  { id: "light", label: "Light", Icon: Sun },
-  { id: "dark", label: "Dark", Icon: Moon },
+  { id: "system", get label() { return translate("System"); }, Icon: Monitor },
+  { id: "light", get label() { return translate("Light"); }, Icon: Sun },
+  { id: "dark", get label() { return translate("Dark"); }, Icon: Moon },
 ] as const;
 
 function AppearanceOptions({ onCustomize }: { onCustomize: () => void }) {
+  const tr = useTranslate();
   const { theme, mode, setMode } = useTheme();
   return <>
     {hasLightMode(theme) ? (
@@ -68,20 +70,21 @@ function AppearanceOptions({ onCustomize }: { onCustomize: () => void }) {
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
-    ) : <p className="px-2 py-1 text-ui text-muted-foreground">This theme is dark only.</p>}
+    ) : <p className="px-2 py-1 text-ui text-muted-foreground">{tr("This theme is dark only.")}</p>}
     <DropdownMenuSeparator />
-    <DropdownMenuItem onSelect={onCustomize}><Paintbrush />Personalization</DropdownMenuItem>
+    <DropdownMenuItem onSelect={onCustomize}><Paintbrush />{tr("Personalization")}</DropdownMenuItem>
   </>;
 }
 
 function AddWorkspace({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const tr = useTranslate();
   const { busy, run, error, setError, enterWorkspace, overview } = useCloud(true);
   const [join, setJoin] = useState(false);
   const canJoin = overview && !overview.hosted && !overview.sandbox;
-  const label = join ? "Invite code" : "Workspace name";
+  const label = join ? tr("Invite code") : tr("Workspace name");
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
-      <DialogTitle>{join ? "Join a workspace" : "Create a workspace"}</DialogTitle>
+      <DialogTitle>{join ? tr("Join a workspace") : tr("Create a workspace")}</DialogTitle>
       <form className="grid gap-4" onSubmit={event => {
         event.preventDefault();
         const value = String(new FormData(event.currentTarget).get("value")).trim();
@@ -96,9 +99,9 @@ function AddWorkspace({ onClose, onCreated }: { onClose: () => void; onCreated: 
         {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
         <div className="flex items-center justify-between">
           {canJoin && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setError(""); setJoin(!join); }}>
-            {join ? "Create instead" : "Use an invite code"}
+            {join ? tr("Create instead") : tr("Use an invite code")}
           </Button>}
-          <Button className="ml-auto" type="submit" disabled={busy}>{join ? "Join" : "Create"}</Button>
+          <Button className="ml-auto" type="submit" disabled={busy}>{join ? tr("Join") : tr("Create")}</Button>
         </div>
       </form>
     </DialogContent>
@@ -112,6 +115,7 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
   onProfile: () => void;
   onSettings: (tab?: SettingsTab) => void;
 }) {
+  const tr = useTranslate();
   const { overview, w, plan, ready, hasSession } = useCloudAccount(true);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<"add" | null>(null);
@@ -126,63 +130,63 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Profile menu"
+            <Button variant="ghost" size="icon" aria-label={tr("Profile menu")}
               className={cn("size-9 transition-none hover:bg-sidebar-accent/50 dark:hover:bg-sidebar-accent/50 data-open:bg-sidebar-accent",
                 current && "bg-sidebar-accent")}>
               <UserAvatar profile={profile} className="size-6 text-[10px] [&_svg]:size-3.5" />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="right">Profile menu</TooltipContent>
+        <TooltipContent side="right">{tr("Profile menu")}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent side="right" align="end" sideOffset={8} collisionPadding={8}
-        className="workspace-menu w-56" aria-label="Profile menu">
+        className="workspace-menu w-56" aria-label={tr("Profile menu")}>
         {managedCloud && !hasSession && <DropdownMenuItem onSelect={() => onSettings("personalProfile")}>
-          <CloudDiamond />Log in
+          <CloudDiamond />{tr("Log in")}
         </DropdownMenuItem>}
         {needsSetup && <DropdownMenuItem onSelect={() => onSettings(plan ? "workspaceProjects" : "workspaceBilling")}>
-          {plan ? <><ListChecks />Finish setting up</> : <><CloudDiamond />Upgrade plan</>}
+          {plan ? <><ListChecks />{tr("Finish setting up")}</> : <><CloudDiamond />{tr("Upgrade plan")}</>}
         </DropdownMenuItem>}
         <DropdownMenuItem onSelect={onProfile} aria-current={current === "profile" ? "page" : undefined}>
-          <CircleUserRound />Profile
+          <CircleUserRound />{tr("Profile")}
           {current === "profile" && <Check className="ml-auto" />}
         </DropdownMenuItem>
         <DropdownMenuItem className="py-0.5" onSelect={() => onSettings()} aria-current={otherSettings ? "page" : undefined}>
-          <Settings />Settings
+          <Settings />{tr("Settings")}
           <ShortcutKeys ids={["settings"]} className="ml-auto" />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onSettings("workspaceUsage")}>
-          <Gauge />Usage
+          <Gauge />{tr("Usage")}
         </DropdownMenuItem>
         {!onboarding && plan && <DropdownMenuItem onSelect={() => ready ? cloudDialog.emit({}) : onSettings("models")}>
           <Cloud />Carbon Cloud
         </DropdownMenuItem>}
         {!onboarding && <DropdownMenuItem onSelect={() => onSettings("servers")} aria-current={current === "servers" ? "page" : undefined}>
-          <Server />Servers
+          <Server />{tr("Servers")}
         </DropdownMenuItem>}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger aria-current={current === "appearance" ? "page" : undefined}>
-            <Contrast />Appearance
+            <Contrast />{tr("Appearance")}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="workspace-menu w-56" alignOffset={-6} collisionPadding={8}>
             <AppearanceOptions onCustomize={() => onSettings("appearance")} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger><MessageCircleQuestion />Support</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger><MessageCircleQuestion />{tr("Support")}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="workspace-menu w-56" alignOffset={-6} collisionPadding={8}>
             <DropdownMenuItem onSelect={async () => {
               try { await external("https://carbonhq.sh/docs"); }
-              catch { setError("Couldn’t open the documentation."); }
-            }}><BookOpen />Documentation</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onSettings("shortcuts")}><Keyboard />Keyboard shortcuts</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onSettings("changelog")}><ScrollText />Changelog</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onSettings("about")}><Info />About Carbon</DropdownMenuItem>
+              catch { setError(tr("Couldn’t open the documentation.")); }
+            }}><BookOpen />{tr("Documentation")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onSettings("shortcuts")}><Keyboard />{tr("Keyboard shortcuts")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onSettings("changelog")}><ScrollText />{tr("Changelog")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onSettings("about")}><Info />{tr("About Carbon")}</DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {(w || hasSession) && <DropdownMenuSeparator />}
         {overview && w && <DropdownMenuSub>
-          <DropdownMenuSubTrigger><ArrowRightLeft />Switch organization</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger><ArrowRightLeft />{tr("Switch organization")}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="workspace-menu w-56" alignOffset={-6} collisionPadding={8}>
             <DropdownMenuRadioGroup value={w.id} onValueChange={selectWorkspace}>
               {overview.workspaces.map(item => {
@@ -205,18 +209,18 @@ export default function ProfileMenu({ profile, current, onOpen, onProfile, onSet
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             {!onboarding && <DropdownMenuItem onSelect={() => onSettings("workspace")}>
-              <Building2 />Workspace settings
+              <Building2 />{tr("Workspace settings")}
             </DropdownMenuItem>}
             <DropdownMenuItem disabled={!canAdd} onSelect={() => setDialog("add")}>
-              <Plus />Create or join workspace
+              <Plus />{tr("Create or join workspace")}
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>}
         {hasSession && <DropdownMenuItem onSelect={() => {
           if (current?.startsWith("workspace")) onSettings("models");
-          void signOut().catch(error => setError(error instanceof Error ? error.message : "Couldn’t finish logging out."));
+          void signOut().catch(error => setError(error instanceof Error ? error.message : tr("Couldn’t finish logging out.")));
         }}>
-          <LogOut />Log out
+          <LogOut />{tr("Log out")}
         </DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>

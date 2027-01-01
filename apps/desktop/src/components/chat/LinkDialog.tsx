@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Copy, CornerDownLeft, ExternalLink } from "lucide-react";
 import { useRef } from "react";
 
@@ -23,6 +24,7 @@ import { dismissLink, resolveLink, usePendingLink } from "@/lib/openLink";
 /// answer — and the whole URL is shown, wrapping rather than truncating: the
 /// host is the reason to show it and the tail is where a link lies.
 export default function LinkDialog() {
+  const tr = useTranslate();
   const url = usePendingLink();
   const action = useRef<HTMLButtonElement>(null);
 
@@ -47,9 +49,9 @@ export default function LinkDialog() {
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>Open this link?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Open this link?")}</AlertDialogTitle>
           <AlertDialogDescription>
-            In Carbon's browser, or in your default browser.
+            {tr("In Carbon's browser, or in your default browser.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="max-h-32 min-w-0 overflow-y-auto rounded-md bg-muted p-3 font-mono text-ui break-all">
@@ -61,22 +63,22 @@ export default function LinkDialog() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Copy link"
+                aria-label={tr("Copy link")}
                 className="sm:mr-auto"
                 onClick={() => void copy()}
               >
                 <Copy />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Copy link</TooltipContent>
+            <TooltipContent side="top">{tr("Copy link")}</TooltipContent>
           </Tooltip>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
           <Button variant="outline" onClick={() => resolveLink(true)}>
             <ExternalLink />
-            System browser
+            {tr("System browser")}
           </Button>
           <AlertDialogAction ref={action} onClick={() => resolveLink(false)}>
-            Open in Carbon
+            {tr("Open in Carbon")}
             <CornerDownLeft data-icon="inline-end" className="opacity-70" />
           </AlertDialogAction>
         </AlertDialogFooter>

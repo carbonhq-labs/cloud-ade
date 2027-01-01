@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
@@ -28,35 +29,36 @@ function fileText(encoded: string | null) {
     if (bytes.includes(0)) throw new Error();
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw new Error("Only UTF-8 text files can be copied.");
+    throw new Error(translate("Only UTF-8 text files can be copied."));
   }
 }
 
 function Review({ checkpoint: { title, history, head }, files }: Preview) {
+  const tr = useTranslate();
   return <div className="grid min-w-0 gap-2 text-xs">
-    <p className="font-medium">{title} · <code title={head}>{head.slice(0, 12)}</code> · {files.length} {files.length === 1 ? "file" : "files"}</p>
+    <p className="font-medium">{title} · <code title={head}>{head.slice(0, 12)}</code> · {files.length} {files.length === 1 ? tr("file") : tr("files")}</p>
     <div className="max-h-60 divide-y divide-border overflow-auto rounded-lg border border-border">
       <details className="p-2">
-        <summary className="cursor-pointer font-medium">Conversation · {history.length} {history.length === 1 ? "message" : "messages"}</summary>
+        <summary className="cursor-pointer font-medium">{tr("Conversation ·")} {history.length} {history.length === 1 ? tr("message") : tr("messages")}</summary>
         {history.map(({ payload }, i) => <div key={i} className="mt-2 whitespace-pre-wrap wrap-anywhere">
           {payload.type === "user_message" || payload.type === "assistant_text" ? <>
-            <p className="font-medium text-muted-foreground">{payload.type === "user_message" ? "You" : "Assistant"}</p>
+            <p className="font-medium text-muted-foreground">{payload.type === "user_message" ? tr("You") : tr("Assistant")}</p>
             {payload.text}
           </> : JSON.stringify(payload)}
         </div>)}
       </details>
-      {!files.length && <p className="p-2 text-muted-foreground">No file changes</p>}
+      {!files.length && <p className="p-2 text-muted-foreground">{tr("No file changes")}</p>}
       {files.map(({ path, original, content }) => <details key={path} className="p-2">
         <summary className="cursor-pointer wrap-anywhere">
-          <code>{path}</code> <span className="text-muted-foreground">{original === null ? "Added" : content === null ? "Deleted" : "Modified"}</span>
+          <code>{path}</code> <span className="text-muted-foreground">{original === null ? tr("Added") : content === null ? tr("Deleted") : tr("Modified")}</span>
         </summary>
-        {original !== null && <><p className="mt-2 text-muted-foreground">Before</p>
-          <pre className="whitespace-pre-wrap wrap-anywhere">{original || "(empty file)"}</pre></>}
-        {content !== null && <><p className="mt-2 text-muted-foreground">After</p>
-          <pre className="whitespace-pre-wrap wrap-anywhere">{content || "(empty file)"}</pre></>}
+        {original !== null && <><p className="mt-2 text-muted-foreground">{tr("Before")}</p>
+          <pre className="whitespace-pre-wrap wrap-anywhere">{original || tr("(empty file)")}</pre></>}
+        {content !== null && <><p className="mt-2 text-muted-foreground">{tr("After")}</p>
+          <pre className="whitespace-pre-wrap wrap-anywhere">{content || tr("(empty file)")}</pre></>}
       </details>)}
     </div>
-    <p>Carbon copies the conversation and all changed files, including originals. Ignored files, attachments and running processes stay behind. The source stays unchanged.</p>
+    <p>{tr("Carbon copies the conversation and all changed files, including originals. Ignored files, attachments and running processes stay behind. The source stays unchanged.")}</p>
   </div>;
 }
 
@@ -65,6 +67,7 @@ export function ManagedHandoff(props: Props) {
 }
 
 function Handoff({ workspace, id, repo, harness }: Props) {
+  const tr = useTranslate();
   const [direction, setDirection] = useState<"local" | "cloud">();
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<SessionIndexItem[]>([]);
@@ -95,7 +98,7 @@ function Handoff({ workspace, id, repo, harness }: Props) {
   function start(target: "local" | "cloud") {
     void run("Finding local checkouts…", async () => {
       const matches = await checkouts(repo);
-      if (!matches.length) throw new Error(`Add a local checkout of ${repo} to Carbon first.`);
+      if (!matches.length) throw new Error(tr("Add a local checkout of {{0}} to Carbon first.", repo));
       if (target === "cloud") {
         const items = await invoke<SessionIndexItem[]>("list_session_index_items", { archived: false }, LOCAL);
         setSessions(items.filter(eligible));
@@ -109,7 +112,7 @@ function Handoff({ workspace, id, repo, harness }: Props) {
 
   async function verifyCheckout() {
     const matches = await checkouts(repo);
-    if (!matches.some(p => p.path === cwd)) throw new Error(`The selected checkout no longer matches ${repo}.`);
+    if (!matches.some(p => p.path === cwd)) throw new Error(tr("The selected checkout no longer matches {{0}}.", repo));
   }
 
   async function capture() {
@@ -120,19 +123,19 @@ function Handoff({ workspace, id, repo, harness }: Props) {
       await verifyCheckout();
       const current = await invoke<SessionIndexItem | null>("session_index_item", { sessionId }, LOCAL);
       if (!current || !eligible(current) || current.projectPath !== cwd || current.cwd !== selected.cwd) {
-        throw new Error("The local session changed. Cancel and select an idle session.");
+        throw new Error(tr("The local session changed. Cancel and select an idle session."));
       }
       const slug = await invoke<string | null>("github_repo", { cwd: selected.cwd }, LOCAL);
-      if (slug?.toLowerCase() !== repo.toLowerCase()) throw new Error(`This session no longer matches ${repo}.`);
+      if (slug?.toLowerCase() !== repo.toLowerCase()) throw new Error(tr("This session no longer matches {{0}}.", repo));
       const chat = await request<Chat & { session: string }>("read", { workspace, id });
-      if (!chat.session) throw new Error("Couldn’t identify the Cloud session. Refresh the task and try again.");
-      if (chat.working || chat.asks?.length || chat.queued?.length) throw new Error("Wait for the Cloud task to finish before replacing its conversation.");
+      if (!chat.session) throw new Error(tr("Couldn’t identify the Cloud session. Refresh the task and try again."));
+      if (chat.working || chat.asks?.length || chat.queued?.length) throw new Error(tr("Wait for the Cloud task to finish before replacing its conversation."));
       expectedSession = chat.session;
       checkpoint = await invoke<Checkpoint>("managed_capture", { sessionId }, LOCAL);
     } else {
       checkpoint = await request<Checkpoint>("handoffCapture", { workspace, id });
     }
-    if (checkpoint.harness !== harness) throw new Error("Both sessions must use the same agent.");
+    if (checkpoint.harness !== harness) throw new Error(tr("Both sessions must use the same agent."));
     const files = checkpoint.changes.map(({ path, original, content }) =>
       ({ path, original: fileText(original), content: fileText(content) }));
     setPreview({ checkpoint, files, expectedSession, reviewed: false });
@@ -144,10 +147,10 @@ function Handoff({ workspace, id, repo, harness }: Props) {
     const { checkpoint, expectedSession } = preview;
     if (toCloud) {
       await request<{ session: string }>("handoffRestore", { workspace, id, checkpoint, expectedSession });
-      setSuccess("Copied to Cloud. Continue in this task’s new session.");
+      setSuccess(translate("Copied to Cloud. Continue in this task’s new session."));
     } else {
       const snapshot = await invoke<SessionSnapshot>("managed_restore", { cwd, checkpoint, inPlace: false }, LOCAL);
-      setSuccess(`Open “${snapshot.title}” in Tasks. Its new worktree is at ${snapshot.cwd}.`);
+      setSuccess(translate("Open “{{0}}” in Tasks. Its new worktree is at {{1}}.", snapshot.title, snapshot.cwd));
     }
     setPreview(undefined);
     setDirection(undefined);
@@ -156,44 +159,44 @@ function Handoff({ workspace, id, repo, harness }: Props) {
 
   return <fieldset disabled={!!busy} className="grid min-w-0 gap-2 border-t border-border pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-medium">{direction ? toCloud ? "Local to Cloud" : "Cloud to local" : "Session handoff"}</h3>
+      <h3 className="font-medium">{direction ? toCloud ? tr("Local to Cloud") : tr("Cloud to local") : tr("Session handoff")}</h3>
       {direction ? <span className="text-xs text-muted-foreground">{repo}</span> : <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => start("local")}>Cloud to local</Button>
-        <Button size="sm" variant="outline" onClick={() => start("cloud")}>Local to Cloud</Button>
+        <Button size="sm" variant="outline" onClick={() => start("local")}>{tr("Cloud to local")}</Button>
+        <Button size="sm" variant="outline" onClick={() => start("cloud")}>{tr("Local to Cloud")}</Button>
       </div>}
     </div>
     {direction && <>
       <p className="text-xs text-muted-foreground">{toCloud
-        ? "The Cloud checkout must be clean and on the exact same commit. A new session will replace this task’s conversation."
-        : "The local checkout must have the exact same commit. Carbon creates a new session in a separate worktree."}</p>
+        ? tr("The Cloud checkout must be clean and on the exact same commit. A new session will replace this task’s conversation.")
+        : tr("The local checkout must have the exact same commit. Carbon creates a new session in a separate worktree.")}</p>
       {preview ? <>
         <p className="text-xs wrap-anywhere">{selected?.cwd ?? cwd}</p>
         <Review {...preview} />
-        {toCloud && <p className="text-xs">The previous Cloud conversation stays read-only. This pauses automatic publishing and revokes preview links.</p>}
+        {toCloud && <p className="text-xs">{tr("The previous Cloud conversation stays read-only. This pauses automatic publishing and revokes preview links.")}</p>}
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-0.5" checked={preview.reviewed}
             onChange={e => setPreview({ ...preview, reviewed: e.target.checked })} />
-          I checked the conversation and files for secrets.
+          {tr("I checked the conversation and files for secrets.")}
         </label>
       </> : <>
-        <p className="text-xs text-muted-foreground">Up to 100 text files and 200 KB, including originals and the diff.</p>
-        <SelectField label="Local checkout" placeholder="Choose a local checkout" value={cwd || null} options={projects.map(p => ({ value: p.path, label: p.path }))}
+        <p className="text-xs text-muted-foreground">{tr("Up to 100 text files and 200 KB, including originals and the diff.")}</p>
+        <SelectField label={tr("Local checkout")} placeholder={tr("Choose a local checkout")} value={cwd || null} options={projects.map(p => ({ value: p.path, label: p.path }))}
           onChange={path => { setCwd(path); setSessionId(""); setError(""); }} />
         {toCloud && cwd && (choices.length ?
-          <SelectField label="Local session" placeholder="Choose a local session" value={sessionId || null}
+          <SelectField label={tr("Local session")} placeholder={tr("Choose a local session")} value={sessionId || null}
             options={choices.map(s => ({ value: s.sessionId, label: s.title, description: `${s.branch ?? s.cwd} · ${s.sessionId.slice(0, 8)}` }))}
             onChange={value => { setSessionId(value); setError(""); }} /> :
-          <p className="text-xs text-muted-foreground">No available local sessions for {cloudProviders[harness as CloudProvider]?.name ?? harness}. Wait for the agent to finish or choose another checkout.</p>)}
+          <p className="text-xs text-muted-foreground">{tr("No available local sessions for")} {cloudProviders[harness as CloudProvider]?.name ?? harness}{tr(". Wait for the agent to finish or choose another checkout.")}</p>)}
       </>}
     </>}
     {busy && <p role="status" className="text-xs text-muted-foreground">{busy}</p>}
     {success && <p role="status">{success}</p>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {direction && <div className="flex flex-wrap justify-end gap-2">
-      <Button size="sm" variant="ghost" onClick={() => { setDirection(undefined); setPreview(undefined); setError(""); }}>Cancel</Button>
+      <Button size="sm" variant="ghost" onClick={() => { setDirection(undefined); setPreview(undefined); setError(""); }}>{tr("Cancel")}</Button>
       {preview ? <Button size="sm" disabled={!preview.reviewed} variant={toCloud ? "destructive" : "default"} onClick={() => run("Copying checkpoint…", transfer)}>
-        {toCloud ? "Replace Cloud conversation" : "Create local session"}
-      </Button> : <Button size="sm" disabled={!cwd || (toCloud && !selected)} onClick={() => run("Preparing checkpoint…", capture)}>Review checkpoint</Button>}
+        {toCloud ? tr("Replace Cloud conversation") : tr("Create local session")}
+      </Button> : <Button size="sm" disabled={!cwd || (toCloud && !selected)} onClick={() => run("Preparing checkpoint…", capture)}>{tr("Review checkpoint")}</Button>}
     </div>}
   </fieldset>;
 }

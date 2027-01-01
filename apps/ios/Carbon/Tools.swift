@@ -90,11 +90,11 @@ private let groupVerbs: [String: (String, String)] = [
 func toolLabel(_ name: String, pending: Bool) -> String {
     if name.hasPrefix("mcp__") { return "MCP" }
     guard let v = verbs[name] else { return name }
-    return pending ? v.0 : v.1
+    return localized(pending ? v.0 : v.1)
 }
 
 func groupVerb(_ name: String, pending: Bool) -> String {
-    if let v = groupVerbs[name] { return pending ? v.0 : v.1 }
+    if let v = groupVerbs[name] { return localized(pending ? v.0 : v.1) }
     return toolLabel(name, pending: pending)
 }
 

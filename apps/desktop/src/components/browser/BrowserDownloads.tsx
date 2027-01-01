@@ -1,3 +1,4 @@
+import { useTranslate, dateFormatter, translate } from "@/lib/i18n";
 import { FILE_MANAGER, SHOW_IN_FILES } from "@/lib/platform";
 import { ArrowDown, Check, CodeXml, Download, Ellipsis, File, FolderOpen, Image, X } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -26,7 +27,7 @@ import {
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = dateFormatter(undefined, { hour: "numeric", minute: "2-digit" });
 const surface = "bg-[color-mix(in_srgb,var(--surface-card),rgb(from_var(--background)_r_g_b_/_1)_40%)] text-popover-foreground";
 const surfaceShape = "rounded-2xl p-(--downloads-inset) [--downloads-inset:var(--spacing)] [--downloads-inner-radius:calc(var(--radius-2xl)-var(--downloads-inset))]";
 const itemShape = "rounded-(--downloads-inner-radius)";
@@ -34,7 +35,7 @@ const rowControlShape = "rounded-[calc(var(--downloads-inner-radius)-var(--downl
 const quietIcon = "text-[color:color-mix(in_srgb,var(--muted-foreground)_75%,var(--surface-card))] hover:text-foreground aria-expanded:text-foreground";
 
 function description(entry: BrowserDownload) {
-  const time = clock.format(entry.at);
+  const time = clock(entry.at);
   switch (entry.state) {
     case "saved": {
       const state = entry.available ? "Downloaded" : "File moved or deleted";
@@ -66,6 +67,7 @@ function DownloadRow({ entry, run, copy }: {
   run: (operation: Promise<void>) => void;
   copy: (text: string, label: string) => void;
 }) {
+  const tr = useTranslate();
   const saved = entry.state === "saved" ? entry : null;
   const available = !!saved?.available;
   const reveal = () => run(browserDownloadAction({ kind: "reveal", id: entry.id }));
@@ -100,26 +102,26 @@ function DownloadRow({ entry, run, copy }: {
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size="icon"
               className={cn(quietIcon, rowControlShape, "hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent")}
-              aria-label={`Actions for ${entry.name}`}>
+              aria-label={tr("Actions for {{0}}", entry.name)}>
               <Ellipsis className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" alignOffset={3} sideOffset={3} collisionPadding={8}
             className={cn("z-[70] w-[220px] max-w-[calc(100vw-16px)] min-w-0 shadow-md ring-1 ring-foreground/12 ring-inset", surface, surfaceShape)}>
             {entry.state === "receiving" ? (
-              <DropdownMenuItem className={itemClass} onSelect={() => run(cancelBrowserDownload(entry.sessionId, entry.id))}>Cancel</DropdownMenuItem>
+              <DropdownMenuItem className={itemClass} onSelect={() => run(cancelBrowserDownload(entry.sessionId, entry.id))}>{tr("Cancel")}</DropdownMenuItem>
             ) : (
               <>
-                <DropdownMenuItem className={itemClass} disabled={!available} onSelect={open}>Open</DropdownMenuItem>
+                <DropdownMenuItem className={itemClass} disabled={!available} onSelect={open}>{tr("Open")}</DropdownMenuItem>
                 <DropdownMenuItem className={itemClass} disabled={!available} onSelect={reveal}>{SHOW_IN_FILES}</DropdownMenuItem>
               </>
             )}
-            <DropdownMenuItem className={itemClass} disabled={!entry.url} onSelect={() => copy(entry.url, "Address copied")}>Copy address</DropdownMenuItem>
-            <DropdownMenuItem className={itemClass} disabled={!saved} onSelect={() => saved && copy(saved.path, "Path copied")}>Copy path</DropdownMenuItem>
+            <DropdownMenuItem className={itemClass} disabled={!entry.url} onSelect={() => copy(entry.url, "Address copied")}>{tr("Copy address")}</DropdownMenuItem>
+            <DropdownMenuItem className={itemClass} disabled={!saved} onSelect={() => saved && copy(saved.path, "Path copied")}>{tr("Copy path")}</DropdownMenuItem>
             {entry.state !== "receiving" && <>
               <DropdownMenuSeparator className="mx-2 my-[5px]" />
               <DropdownMenuItem className={itemClass} onSelect={() => run(browserDownloadAction({ kind: "remove", id: entry.id }))}>
-                Remove from list
+                {tr("Remove from list")}
               </DropdownMenuItem>
             </>}
           </DropdownMenuContent>
@@ -130,6 +132,7 @@ function DownloadRow({ entry, run, copy }: {
 }
 
 export default function BrowserDownloads({ className }: { className?: string }) {
+  const tr = useTranslate();
   const entries = useBrowserDownloads();
   const active = entries.find((entry) => entry.state === "receiving");
   const title = useId();
@@ -151,14 +154,14 @@ export default function BrowserDownloads({ className }: { className?: string }) 
       setProblem(null);
       setLoading(true);
       void refreshBrowserDownloads()
-        .catch(() => setProblem("Couldn’t load download history."))
+        .catch(() => setProblem(translate("Couldn’t load download history.")))
         .finally(() => setLoading(false));
     }}>
       <Tooltip>
         <TooltipTrigger asChild>
           <Popover.Trigger asChild>
             <Button type="button" variant="ghost" size="icon" className={cn(className, active && "text-(--accent-mention)")}
-              aria-label="Downloads">
+              aria-label={tr("Downloads")}>
               {active ? (
                 <span className="relative grid size-4 place-items-center" aria-hidden>
                   <span className={cn("absolute inset-0 rounded-full [mask-image:radial-gradient(transparent_5.5px,black_6px)]",
@@ -170,21 +173,21 @@ export default function BrowserDownloads({ className }: { className?: string }) 
             </Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent side="top">Downloads</TooltipContent>
+        <TooltipContent side="top">{tr("Downloads")}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={5} collisionPadding={4} aria-labelledby={title}
           className={cn("z-[60] flex max-h-[min(489px,var(--radix-popover-content-available-height))] w-[360px] max-w-[calc(100vw-8px)] flex-col overflow-hidden shadow-(--shadow-surface) outline-none", surface, surfaceShape)}>
           <div className="flex h-8 shrink-0 items-center justify-between pl-2">
-            <h2 id={title} className="text-[13px]/[18px] font-medium">Downloads</h2>
+            <h2 id={title} className="text-[13px]/[18px] font-medium">{tr("Downloads")}</h2>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className={cn(quietIcon, itemShape)} aria-label={`Show Downloads folder in ${FILE_MANAGER}`}
+                <Button type="button" variant="ghost" size="icon" className={cn(quietIcon, itemShape)} aria-label={tr("Show Downloads folder in {{0}}", FILE_MANAGER)}
                   onClick={() => run(browserDownloadAction({ kind: "folder" }))}>
                   <FolderOpen className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top" className="z-[80]">{`Show Downloads folder in ${FILE_MANAGER}`}</TooltipContent>
+              <TooltipContent side="top" className="z-[80]">{tr("Show Downloads folder in {{0}}", FILE_MANAGER)}</TooltipContent>
             </Tooltip>
           </div>
           {problem && <p role="alert" className="px-2 py-1 text-xs text-destructive">{problem}</p>}
@@ -192,10 +195,10 @@ export default function BrowserDownloads({ className }: { className?: string }) 
           {entries.length ? (
             <ul className="min-h-0 space-y-1 overflow-y-auto overscroll-contain rounded-b-(--downloads-inner-radius) [scrollbar-width:none]">
               {entries.map((entry) => <DownloadRow key={entry.id} entry={entry} run={run}
-                copy={(text, label) => void copy(text, label).then((ok) => { if (!ok) setProblem("Couldn’t copy to the clipboard."); })} />)}
+                copy={(text, label) => void copy(text, label).then((ok) => { if (!ok) setProblem(translate("Couldn’t copy to the clipboard.")); })} />)}
             </ul>
           ) : !problem && (
-            <p className="px-2 py-4 text-xs text-muted-foreground">{loading ? "Loading downloads…" : "No downloads yet"}</p>
+            <p className="px-2 py-4 text-xs text-muted-foreground">{loading ? tr("Loading downloads…") : tr("No downloads yet")}</p>
           )}
         </Popover.Content>
       </Popover.Portal>
@@ -204,6 +207,7 @@ export default function BrowserDownloads({ className }: { className?: string }) 
 }
 
 export function BrowserDownloadNotice({ sessionId }: { sessionId: string }) {
+  const tr = useTranslate();
   const notice = useDownloadNotice(sessionId);
   const [problem, setProblem] = useState<{ id: string; message: string } | null>(null);
   if (!notice) return null;
@@ -216,7 +220,7 @@ export function BrowserDownloadNotice({ sessionId }: { sessionId: string }) {
         <>
           <Check aria-hidden className="size-3.5 shrink-0 text-accent-add" />
           <span className="min-w-0 flex-1 truncate" title={notice.path}>
-            {problem?.id === notice.id ? problem.message : `Saved to ${notice.path}`}
+            {problem?.id === notice.id ? problem.message : tr("Saved to {{0}}", notice.path)}
           </span>
           <Button type="button" variant="ghost" size="sm" onClick={() => {
             setProblem(null);
@@ -225,9 +229,9 @@ export function BrowserDownloadNotice({ sessionId }: { sessionId: string }) {
           }}>{SHOW_IN_FILES}</Button>
         </>
       ) : (
-        <span className="min-w-0 flex-1 break-words">Couldn’t download {notice.name}. {notice.error}</span>
+        <span className="min-w-0 flex-1 break-words">{tr("Couldn’t download")} {notice.name}. {notice.error}</span>
       )}
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Dismiss download notice"
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Dismiss download notice")}
         onClick={() => dismissDownloadNotice(sessionId)}>
         <X />
       </Button>

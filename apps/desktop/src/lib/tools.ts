@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { isAbsolutePath } from "@/lib/paths";
 import type { JsonValue } from "@/types/serde_json/JsonValue";
 import type { ToolType } from "@/types/events";
@@ -251,7 +252,7 @@ export function skillBrief(input: JsonValue): string | null {
 export function toolLabel(name: string, pending: boolean): string {
   const verbs = TOOL_VERBS[name];
   if (!verbs) return name;
-  return pending ? verbs[0] : verbs[1];
+  return translate(pending ? verbs[0] : verbs[1]);
 }
 
 /// Verbs that differ in a group. Two reasons a tool lands here: Bash reads
@@ -286,16 +287,24 @@ function plural(noun: string, count: number): string {
 /// rather than counting to one: the row supplies the target, this the verb.
 export function groupVerb(name: string, pending: boolean): string {
   const override = GROUP_VERBS[name];
-  if (override) return override[pending ? 0 : 1];
+  if (override) return translate(override[pending ? 0 : 1]);
   const verbs = TOOL_VERBS[name];
-  return verbs ? verbs[pending ? 0 : 1] : name;
+  return verbs ? translate(verbs[pending ? 0 : 1]) : name;
 }
 
 /// Labels a collapsed run: "Reading 4 files" live, "Read 4 files" once settled.
 /// A tool with no `TOOL_VERBS` noun counts bare calls ("ToolSearch 4 calls").
 export function groupLabel(name: string, count: number, pending: boolean): string {
   const noun = plural(TOOL_VERBS[name]?.[2] ?? "call", count);
-  return `${groupVerb(name, pending)} ${count} ${noun}`;
+  if (noun === "commands" && GROUP_VERBS[name]?.[0] === "Running") return translate(pending ? "Running {{0}} commands" : "Ran {{0}} commands", count);
+  if (noun === "files") {
+    switch (TOOL_VERBS[name]?.[0]) {
+      case "Reading": return translate(pending ? "Reading {{0}} files" : "Read {{0}} files", count);
+      case "Editing": return translate(pending ? "Editing {{0}} files" : "Edited {{0}} files", count);
+      case "Writing": return translate(pending ? "Writing {{0}} files" : "Wrote {{0}} files", count);
+    }
+  }
+  return `${groupVerb(name, pending)} ${count} ${translate(noun)}`;
 }
 
 /// The label a streaming call reads under before its arguments have arrived —
@@ -310,7 +319,8 @@ export function groupLabel(name: string, count: number, pending: boolean): strin
 export function streamingLabel(name: string): string {
   const noun = TOOL_VERBS[name]?.[2];
   if (!noun) return groupVerb(name, true);
-  return `${groupVerb(name, true)} ${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
+  const verb = (GROUP_VERBS[name] ?? TOOL_VERBS[name])[0];
+  return translate(`${verb} ${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`);
 }
 
 /// Absolute paths dominate the row otherwise; the last two segments are enough

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState, type ComponentProps } from "react";
 import { ProviderSettings } from "@/components/cloud/Connections";
 import ModelSelector from "@/components/composer/ModelSelector";
@@ -15,6 +16,7 @@ import type { Action, Draft, ModelState } from "./modelConnections";
 import YourConnections from "./YourConnections";
 
 export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
+  const tr = useTranslate();
   const { overview, w } = useCloudAccount(true);
   const hasPlan = useCloudPlan();
   const read = useAccounts(cwd);
@@ -23,10 +25,10 @@ export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
   const scope = overview && JSON.stringify([overview.user.id, w?.id]);
   return <div className="settings-stack">
     <section className="settings-section" data-setting="Defaults">
-      <header><h2>Defaults</h2><p className="text-muted-foreground">New threads start with your last composer choices.</p></header>
+      <header><h2>{tr("Defaults")}</h2><p className="text-muted-foreground">{tr("New threads start with your last composer choices.")}</p></header>
       <div className="settings-card settings-rows">
         <div className="flex flex-wrap items-center justify-between gap-2" data-setting="New Thread">
-          <span>New Thread</span>
+          <span>{tr("New Thread")}</span>
           <DefaultModel />
         </div>
       </div>
@@ -36,7 +38,7 @@ export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
       : <YourConnections key={scope} read={read} cloud={cloud} retryKeys={() => {}} />}
     {hasPlan && <ProviderSettings />}
     <section className="settings-section" data-setting="Local agents">
-      <h2>Local agents</h2>
+      <h2>{tr("Local agents")}</h2>
       <AccountList read={read} />
     </section>
   </div>;

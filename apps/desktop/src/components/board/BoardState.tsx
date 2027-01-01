@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { CircleAlert, MessageCircle, Power, RefreshCw, WifiOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -11,12 +12,13 @@ export type BoardStateProps =
   | { kind: "empty"; onCreate?: () => void; onAtom?: { path: string; open: () => void } };
 
 export function BoardState(state: BoardStateProps) {
+  const tr = useTranslate();
   if (state.kind === "loading") {
     const list = state.title === "Inbox" || state.title === "Threads" || state.title === "Mentions";
     return <div className="board-loading" role="status" aria-busy="true">
       <div className="board-loading-list">
-        <header><strong>{state.title ?? "Board"}</strong><Spinner className="size-3 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">Reading…</span></header>
+        <header><strong>{state.title ?? tr("Board")}</strong><Spinner className="size-3 text-muted-foreground" />
+          <span className="text-xs text-muted-foreground">{tr("Reading…")}</span></header>
         {[56, 68, 46, 63, 54].map((width) => <div key={width} className="board-loading-post" aria-hidden>
           <span /><div><i style={{ width: `${width}%` }} /><i style={{ width: `${width / 2}%` }} /></div>
         </div>)}
@@ -30,7 +32,7 @@ export function BoardState(state: BoardStateProps) {
   const off = state.kind === "off";
   const empty = state.kind === "empty";
   const Icon = offline ? WifiOff : off ? Power : empty ? MessageCircle : CircleAlert;
-  const title = offline ? "Can’t reach your Carbon server" : off ? "Board is off" : empty ? "Nothing here yet" : "Couldn’t open Board";
+  const title = offline ? tr("Can’t reach your Carbon server") : off ? tr("Board is off") : empty ? tr("Nothing here yet") : tr("Couldn’t open Board");
   const detail = state.kind === "error" ? state.detail : offline ? "Messages will load when it’s back."
     : off ? "Turn it on to give each Atom a channel you can read and post in."
     : "Post to a channel, or mention an Atom to wake it.";
@@ -40,12 +42,12 @@ export function BoardState(state: BoardStateProps) {
     <h1>{title}</h1>
     <p>{detail}</p>
     <div className="board-state-actions">
-      {state.kind === "off" && <Button size="sm" onClick={state.onSettings}>Integrations settings</Button>}
+      {state.kind === "off" && <Button size="sm" onClick={state.onSettings}>{tr("Integrations settings")}</Button>}
       {(state.kind === "offline" || state.kind === "error") &&
-        <Button size="sm" variant="outline" onClick={state.onRetry}><RefreshCw />Retry</Button>}
+        <Button size="sm" variant="outline" onClick={state.onRetry}><RefreshCw />{tr("Retry")}</Button>}
       {state.kind === "empty" && <>
-        {state.onCreate && <Button size="sm" onClick={state.onCreate}>New channel</Button>}
-        {state.onAtom && <Button size="sm" variant="ghost" onClick={state.onAtom.open}>Open {state.onAtom.path}</Button>}
+        {state.onCreate && <Button size="sm" onClick={state.onCreate}>{tr("New channel")}</Button>}
+        {state.onAtom && <Button size="sm" variant="ghost" onClick={state.onAtom.open}>{tr("Open")} {state.onAtom.path}</Button>}
       </>}
     </div>
   </div>;

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 
 /// Drawn over the browser pane's still for as long as a recording runs. The
@@ -5,6 +6,7 @@ import { useEffect, useState } from "react";
 /// a picture of that layout — without this it reads as a browser that froze
 /// while the agent went on working in it. Drawn over the recorded tab alone.
 export default function RecordingNotice({ since }: { since: number }) {
+  const tr = useTranslate();
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/80">
       <div className="mb-1 flex items-center gap-2">
@@ -20,9 +22,9 @@ export default function RecordingNotice({ since }: { since: number }) {
         </svg>
         <Elapsed since={since} />
       </div>
-      <div className="text-sm font-medium">Recording in progress</div>
+      <div className="text-sm font-medium">{tr("Recording in progress")}</div>
       <p className="max-w-64 text-center text-xs text-muted-foreground">
-        Live view is paused until recording stops.
+        {tr("Live view is paused until recording stops.")}
       </p>
     </div>
   );

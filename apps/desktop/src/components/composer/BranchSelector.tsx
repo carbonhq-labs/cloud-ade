@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 
@@ -24,6 +25,7 @@ export default function BranchSelector({
   value: string | null;
   onSelect: (branch: string) => void;
 }) {
+  const tr = useTranslate();
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -48,8 +50,8 @@ export default function BranchSelector({
         <Search className="size-3.5" />
         <input
           ref={input}
-          aria-label="Search branches"
-          placeholder="Search branches"
+          aria-label={tr("Search branches")}
+          placeholder={tr("Search branches")}
           className="min-w-0 flex-1 bg-transparent text-ui text-foreground outline-none placeholder:text-muted-foreground"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -75,7 +77,7 @@ export default function BranchSelector({
       >
         {!useWorktree && dirty > 0 && (
           <DropdownMenuLabel className="text-ui font-normal">
-            {dirty} uncommitted {dirty === 1 ? "change" : "changes"}
+            {dirty} {tr("uncommitted")} {dirty === 1 ? tr("change") : tr("changes")}
           </DropdownMenuLabel>
         )}
         <DropdownMenuRadioGroup value={selected ?? ""} onValueChange={onSelect}>
@@ -83,11 +85,11 @@ export default function BranchSelector({
             <DropdownMenuRadioItem key={name} value={name} className="h-7 cursor-pointer gap-2 px-2 pr-8 text-ui">
               <GitBranchIcon />
               <span className="truncate" title={name}>{name}</span>
-              {workspace && useWorktree && name === defaultBase && <span className="ml-auto text-muted-foreground">Default</span>}
+              {workspace && useWorktree && name === defaultBase && <span className="ml-auto text-muted-foreground">{tr("Default")}</span>}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        {!matches.length && <p className="px-2 py-1 text-ui text-muted-foreground">No branches found</p>}
+        {!matches.length && <p className="px-2 py-1 text-ui text-muted-foreground">{tr("No branches found")}</p>}
       </div>
     </>
   );
@@ -95,8 +97,8 @@ export default function BranchSelector({
   if (workspace) return (
     <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger type="button" disabled={workspace.disabled} className="destination-picker"
-        aria-label={`${useWorktree ? "Worktree base" : "Switch branches"}, ${selected ?? "detached"}`}>
-        <GitBranchIcon /><span className="truncate">{selected ?? "detached"}</span><ChevronDown />
+        aria-label={`${tr(useWorktree ? "Worktree base" : "Switch branches")}, ${selected ?? tr("detached")}`}>
+        <GitBranchIcon /><span className="truncate">{selected ?? tr("detached")}</span><ChevronDown />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" collisionPadding={8} className="flex w-[303px] flex-col pt-0">
         {content}
@@ -111,9 +113,9 @@ export default function BranchSelector({
         trailingIcon={<ChevronRight className="size-3.5 text-muted-foreground" />}
       >
         <GitBranchIcon />
-        Branch
+        {tr("Branch")}
         <span className="ml-auto min-w-0 truncate text-muted-foreground" title={selected ?? undefined}>
-          {selected ?? "detached"}{selected && selected === current && " (current)"}
+          {selected ?? tr("detached")}{selected && selected === current && tr(" (current)")}
         </span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent

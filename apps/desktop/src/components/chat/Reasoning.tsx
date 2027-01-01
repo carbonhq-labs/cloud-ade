@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { ChatActivityMark } from "@/components/chat/WorkingIndicator";
@@ -25,6 +26,7 @@ export default function Reasoning({
   encrypted: boolean;
   streaming?: boolean;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
 
   const trimmed = text.trim();
@@ -43,7 +45,7 @@ export default function Reasoning({
           className="group/think flex items-center gap-1.5 text-chat text-muted-foreground"
         >
           <ChatActivityMark state="reasoning" />
-          <span>Thinking</span>
+          <span>{tr("Thinking")}</span>
           {long && (
             <ChevronRight
               className={cn(
@@ -68,7 +70,7 @@ export default function Reasoning({
         onClick={() => setOpen((prev) => !prev)}
         className="group/think flex items-center gap-1.5 text-chat text-muted-foreground"
       >
-        <span>Thought</span>
+        <span>{tr("Thought")}</span>
         <ChevronRight
           className={cn(
             "size-3 transition-all",

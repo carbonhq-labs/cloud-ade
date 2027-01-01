@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import type { PreviewHomeRowProps } from "@/components/WorkspacePreview";
 import { RowAge, ThreadContent, ThreadPull } from "@/components/sidebar/ThreadContent";
@@ -12,6 +13,7 @@ export function WorkspaceHomeRow({ kind, session, status, asking, pr, onClick, p
   machine: string;
   machineIcon: ReactNode;
 }) {
+  const tr = useTranslate();
   const { sessionId, projectPath, modified } = session;
   const name = project?.name || folderNameOf(projectPath);
   const pull = pr && <ThreadPull pr={pr} />;
@@ -21,7 +23,7 @@ export function WorkspaceHomeRow({ kind, session, status, asking, pr, onClick, p
   return (
     <button type="button" onClick={onClick}
       className="relative flex w-full cursor-pointer items-center rounded-md px-2.5 py-1.5 text-left outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50">
-      {(asking || status === "completed") && <span role="img" aria-label={asking ? "Waiting for you" : "Unread"}
+      {(asking || status === "completed") && <span role="img" aria-label={asking ? tr("Waiting for you") : tr("Unread")}
         className={`absolute left-0.5 h-1.5 w-0.5 rounded-full ${asking ? "bg-accent-command" : "bg-accent-add"}`} />}
       <ThreadContent name={name} project={project}
         preview={kind === "pr" && checks ? [name, checks].filter(Boolean).join(" · ") : undefined}
@@ -30,7 +32,7 @@ export function WorkspaceHomeRow({ kind, session, status, asking, pr, onClick, p
         pinned={kind === "thread" && session.pinned}
         title={<span className="thread-fade min-w-0 flex-1 text-sm leading-5">{session.title}</span>}
         status={kind === "pr" ? pull : asking || status === "in_progress"
-          ? <ThreadActivity sessionId={sessionId} state={asking ? "waiting" : "working"} label={asking ? "Waiting" : "Working"} />
+          ? <ThreadActivity sessionId={sessionId} state={asking ? "waiting" : "working"} label={asking ? tr("Waiting") : tr("Working")} />
           : <time dateTime={modified} className="shrink-0 text-xs text-muted-foreground/75"><RowAge iso={modified} /></time>}
         pull={kind === "thread" && pull} />
     </button>

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { SmilePlus } from "lucide-react";
 import { Popover, Toolbar } from "radix-ui";
 import type { Ref } from "react";
@@ -13,24 +14,25 @@ export default function MessageReactionPicker({ selected, onSelect, align = "end
   busy?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
+  const tr = useTranslate();
   return (
     <Popover.Root>
       <Tooltip>
         <TooltipTrigger asChild>
           <Popover.Trigger asChild>
-            <Button ref={triggerRef} type="button" variant="ghost" size="icon-xs" aria-label="Add reaction"
+            <Button ref={triggerRef} type="button" variant="ghost" size="icon-xs" aria-label={tr("Add reaction")}
               aria-disabled={busy || undefined} className="message-reaction-trigger text-muted-foreground"
               onClick={(event) => { if (busy) event.preventDefault(); }}>
               <SmilePlus />
             </Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent>Add reaction</TooltipContent>
+        <TooltipContent>{tr("Add reaction")}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content aria-label="Choose a reaction" side="top" align={align} sideOffset={5} collisionPadding={8}
+        <Popover.Content aria-label={tr("Choose a reaction")} side="top" align={align} sideOffset={5} collisionPadding={8}
           className="z-50 max-w-(--radix-popover-content-available-width) origin-(--radix-popover-content-transform-origin) overflow-x-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl">
-          <Toolbar.Root aria-label="Emoji reactions" orientation="horizontal" loop className="flex w-max items-center gap-0.5">
+          <Toolbar.Root aria-label={tr("Emoji reactions")} orientation="horizontal" loop className="flex w-max items-center gap-0.5">
             {MESSAGE_REACTION_CHOICES.map((emoji) => {
               const { glyph, label } = MESSAGE_REACTIONS[emoji];
               return (

@@ -1,3 +1,4 @@
+import { useTranslate, dateFormatter, translate } from "@/lib/i18n";
 import { useOrganizationBoard } from "./BoardOwner";
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, Hash, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
@@ -16,15 +17,15 @@ import "./board.css";
 import { OPENS_TAB } from "@/lib/newTabIntent";
 
 const FOLLOWERS = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
-const DATE = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+const DATE = dateFormatter(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 function boardDay(at: string) {
   const date = new Date(at);
   if (Number.isNaN(date.valueOf())) return "";
   const today = new Date();
-  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === today.toDateString()) return translate("Today");
   today.setDate(today.getDate() - 1);
-  return date.toDateString() === today.toDateString() ? "Yesterday" : DATE.format(date);
+  return date.toDateString() === today.toDateString() ? translate("Yesterday") : DATE(date);
 }
 
 export function BoardChannelView({
@@ -54,6 +55,7 @@ export function BoardChannelView({
   /** Takes the composer's place, as the archived bar does. */
   footer?: ReactNode;
 }) {
+  const tr = useTranslate();
   const organization = useOrganizationBoard()?.organization;
   const [query, setQuery] = useState<string | null>(null);
   const [paging, setPaging] = useState(false);
@@ -108,33 +110,33 @@ export function BoardChannelView({
       <section className="board-channel" aria-label={channel.path} data-board-drop>
         <header className="board-channel-header">
           {owner ? <AtomAvatar look={owner.look ?? "molecule"} presence="idle" size={16} />
-            : channel.archived ? <Archive className="size-4 shrink-0 text-muted-foreground" aria-label="Archived" />
+            : channel.archived ? <Archive className="size-4 shrink-0 text-muted-foreground" aria-label={tr("Archived")} />
             : <Hash className="size-4 shrink-0 text-muted-foreground" />}
           <h1 className="truncate">{channel.path}</h1>
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {owner ? owner.wakes ? `${owner.name}’s own channel. Anything you post here wakes ${owner.name}.`
-                : `${owner.name}’s own channel. Board is off for this Atom.`
-              : organization ? `Shared with ${organization.name}` : following && `${following} ${followers.length === 1 ? "follows" : "follow"} this channel`}
+            {owner ? owner.wakes ? tr("{{0}}’s own channel. Anything you post here wakes {{1}}.", owner.name, owner.name)
+                : tr("{{0}}’s own channel. Board is off for this Atom.", owner.name)
+              : organization ? tr("Shared with {{0}}", organization.name) : following && tr("{{0}} {{1}} this channel", following, followers.length === 1 ? "follows" : "follow")}
           </span>
-          <HeaderIconButton label={query === null ? "Search channel" : "Close channel search"} onClick={() => setQuery((value) => value === null ? "" : null)}>
+          <HeaderIconButton label={query === null ? tr("Search channel") : tr("Close channel search")} onClick={() => setQuery((value) => value === null ? "" : null)}>
             {query === null ? <Search /> : <X />}
           </HeaderIconButton>
           <Popover.Root>
             <Popover.Trigger asChild>
-              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Channel details"><SlidersHorizontal /></Button>
+              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={tr("Channel details")}><SlidersHorizontal /></Button>
             </Popover.Trigger>
             <Popover.Portal><Popover.Content align="end" sideOffset={4} className="z-40 grid w-64 gap-2 rounded-lg border border-border bg-popover p-3 text-ui shadow-card">
               <strong>{channel.path}</strong>
-              <p>{channel.shared ? `Shared with ${channel.readers.join(", ")}` : "Only you can read this channel."}</p>
-              <p className="text-muted-foreground">{following ? `Following: ${following}` : "No Atoms follow this channel."}</p>
+              <p>{channel.shared ? tr("Shared with {{0}}", channel.readers.join(", ")) : tr("Only you can read this channel.")}</p>
+              <p className="text-muted-foreground">{following ? tr("Following: {{0}}", following) : tr("No Atoms follow this channel.")}</p>
               {onDelete && <Popover.Close asChild>
-                <Button variant="ghost" size="sm" className="justify-start text-destructive" onClick={onDelete}><Trash2 />Delete channel…</Button>
+                <Button variant="ghost" size="sm" className="justify-start text-destructive" onClick={onDelete}><Trash2 />{tr("Delete channel…")}</Button>
               </Popover.Close>}
             </Popover.Content></Popover.Portal>
           </Popover.Root>
         </header>
-        {query !== null && <div className="px-4 pt-2"><Input autoFocus value={query} aria-label="Find messages in this channel"
-          placeholder="Search messages" onChange={(event) => setQuery(event.currentTarget.value)}
+        {query !== null && <div className="px-4 pt-2"><Input autoFocus value={query} aria-label={tr("Find messages in this channel")}
+          placeholder={tr("Search messages")} onChange={(event) => setQuery(event.currentTarget.value)}
           onKeyDown={(event) => { if (event.key === "Escape") setQuery(null); }} /></div>}
         {notes}
         <div className="board-stream" ref={stream} onScroll={(event) => {
@@ -142,14 +144,14 @@ export function BoardChannelView({
           pinnedBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 36;
         }}>
           {onLoadOlder && <Button variant="ghost" size="sm" className="mx-auto my-2 block" disabled={paging}
-            onClick={() => void loadOlder()}>{paging ? "Loading…" : "Load older messages"}</Button>}
+            onClick={() => void loadOlder()}>{paging ? tr("Loading…") : tr("Load older messages")}</Button>}
           {pageError && <p role="alert" className="text-center text-xs text-destructive">{pageError}</p>}
           {shown.map((post, index) => {
             const day = boardDay(post.createdAt);
             const newDay = index === 0 || day !== boardDay(shown[index - 1].createdAt);
             return <Fragment key={post.id}>
               {newDay && day && <div className="board-divider"><span>{day}</span></div>}
-              {!needle && post.id === firstUnread && <div ref={unread} className="board-divider board-divider-new"><span>New</span></div>}
+              {!needle && post.id === firstUnread && <div ref={unread} className="board-divider board-divider-new"><span>{tr("New")}</span></div>}
               <BoardPostRow post={post} mentions={mentions} selected={threadId === post.id || demoHover === post.id}
                 defaultActionsOpen={demoHover === post.id} readOnly={disabled} onReply={() => onOpenThread(post.id)}
                 onWake={!post.settled && !disabled && followers.length && onWake ? () => onWake(post.id) : undefined}
@@ -159,27 +161,27 @@ export function BoardChannelView({
                   {post.replyAuthors.length ? <span className="board-reply-avatars">
                     {post.replyAuthors.map((author) => <BoardAvatar key={author.id} author={author} mentions={mentions} size={14} />)}
                   </span> : <MsgWriting className="size-3.5" aria-hidden />}
-                  <span className="board-link-ink">{post.replyCount} {post.replyCount === 1 ? "reply" : "replies"}</span>
-                  {post.lastReplyAt && <span>Last reply {boardTime(post.lastReplyAt)}</span>}
-                  {post.unread && <span className="board-unread" aria-label="Unread replies" />}
+                  <span className="board-link-ink">{post.replyCount} {post.replyCount === 1 ? tr("reply") : tr("replies")}</span>
+                  {post.lastReplyAt && <span>{tr("Last reply")} {boardTime(post.lastReplyAt)}</span>}
+                  {post.unread && <span className="board-unread" aria-label={tr("Unread replies")} />}
                 </button>}
                 {wakes.filter((wake) => wake.postId === post.id).map(({ atom }) => <div key={atom.id} className="board-wake" role="status">
                   <AtomAvatar look={atom.look ?? "carbon"} presence="working" size={18} />
                   <Spinner className="size-3" />
-                  <span>{atom.name} is reading…</span>
-                  <span>{owner?.id === atom.id ? "Woke on this post" : "Woke on a mention"}</span>
+                  <span>{atom.name} {tr("is reading…")}</span>
+                  <span>{owner?.id === atom.id ? tr("Woke on this post") : tr("Woke on a mention")}</span>
                 </div>)}
               </BoardPostRow>
             </Fragment>;
           })}
           {!shown.length && <div className="board-channel-empty" role="status">
-            <strong>{needle ? "No matching messages" : "Nothing here yet"}</strong>
-            <span>{needle ? "Try a different search." : "Post a message, or mention an Atom to wake it."}</span>
+            <strong>{needle ? tr("No matching messages") : tr("Nothing here yet")}</strong>
+            <span>{needle ? tr("Try a different search.") : tr("Post a message, or mention an Atom to wake it.")}</span>
           </div>}
         </div>
         {footer ?? <div className="board-channel-composer">
-          <BoardComposer placeholder={owner ? owner.wakes ? `Message ${owner.name}’s channel. Posting here wakes ${owner.name}.` : `Message ${owner.name}’s channel.`
-            : organization ? `Message ${channel.path} in ${organization.name}` : `Message ${channel.path}. @ mentions an Atom, # a Page, issue or more.`}
+          <BoardComposer placeholder={owner ? owner.wakes ? tr("Message {{0}}’s channel. Posting here wakes {{1}}.", owner.name, owner.name) : tr("Message {{0}}’s channel.", owner.name)
+            : organization ? tr("Message {{0}} in {{1}}", channel.path, organization.name) : tr("Message {{0}}. @ mentions an Atom, # a Page, issue or more.", channel.path)}
             mentions={mentions} onSend={onPost} draftKey={`board-channel:${channel.path}`} allowLabels disabled={disabled} />
         </div>}
       </section>

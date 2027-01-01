@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useContext, type ComponentProps, type ReactNode } from "react";
 import { CircleCheck, CircleDot, GitCommitHorizontal, Globe, MessageSquare, PanelsTopLeft, PenTool } from "lucide-react";
 import { PreviewNavigation } from "@/components/WorkspacePreview";
@@ -77,9 +78,10 @@ function LineCounts({ additions, deletions }: { additions?: number | null; delet
 }
 
 function IssueLink({ issue, target, children }: { issue: IssueRef; target: ReferenceTarget | null; children: ReactNode }) {
+  const tr = useTranslate();
   const closed = useGithubReference(target)?.state === "CLOSED";
   return <Reference href={issue.url} name={issue.identifier.split("/").at(-1)!} title={issue.title}
-    icon={closed ? <CircleCheck className="size-3 text-accent-merged" aria-label="Closed"/>
+    icon={closed ? <CircleCheck className="size-3 text-accent-merged" aria-label={tr("Closed")}/>
       : <CircleDot className="size-3 text-accent-add"/>}
     onOpen={() => openIssue(issue)}>{children}</Reference>;
 }
@@ -184,6 +186,7 @@ function Link(props: ComponentProps<"a">) {
 export const referenceComponents = { a: Link };
 
 export function ThreadPullSummary({ text }: { text: string }) {
+  const tr = useTranslate();
   const data = useContext(WorkspaceData);
   const open = useContext(PreviewNavigation);
   const { sessionId } = useChatSession();
@@ -207,7 +210,7 @@ export function ThreadPullSummary({ text }: { text: string }) {
         ? openLink(url, e) : open(sessionId, { pull: pull.number })}>
       <PrStateIcon pr={pull} className="size-3.5 shrink-0"/>
       <span className="shrink-0 text-muted-foreground">{name}</span>
-      <span className="min-w-0 flex-1 truncate">{pull.title || "View pull request"}</span>
+      <span className="min-w-0 flex-1 truncate">{pull.title || tr("View pull request")}</span>
       {pull.additions != null && pull.deletions != null && <span className="flex shrink-0 gap-1 font-mono text-xs">
         <span className="text-accent-add">+{pull.additions}</span>
         <span className="text-destructive">−{pull.deletions}</span>

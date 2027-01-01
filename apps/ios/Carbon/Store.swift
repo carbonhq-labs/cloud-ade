@@ -120,7 +120,7 @@ final class Store {
     func connection(_ server: UUID) -> Connection? { connections[server] }
 
     func name(of server: UUID) -> String {
-        servers.first { $0.id == server }?.name ?? "Server"
+        servers.first { $0.id == server }?.name ?? localized("Server")
     }
 
     /// iOS drops sockets once the app leaves the screen; coming back reconnects.
@@ -149,7 +149,7 @@ final class Store {
     /// A command on one server, for a screen reading what the store does not hold.
     func call<T: Decodable>(_ server: UUID, _ cmd: String, _ args: [String: JSON] = [:], as: T.Type = T.self,
                             timeout: Duration = .seconds(60)) async throws -> T {
-        guard let c = connections[server] else { throw CarbonError("Not connected") }
+        guard let c = connections[server] else { throw CarbonError(localized("Not connected")) }
         return try await c.call(cmd, args, timeout: timeout)
     }
 
@@ -363,7 +363,7 @@ final class Store {
         guard let c = connections[key.server] else { return false }
         do {
             let fresh: SessionItem? = try await c.call("get_session_by_id", ["sessionId": .string(key.id), "turns": 0])
-            guard let item = fresh else { throw CarbonError("Session not found") }
+            guard let item = fresh else { throw CarbonError(localized("Session not found")) }
             store(key, item)
             let outcome: SendOutcome = try await c.call("send_msg", [
                 "sessionId": .string(key.id),

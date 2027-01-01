@@ -1,3 +1,4 @@
+import { useLanguage, useTranslate } from "@/lib/i18n";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -65,6 +66,7 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
   onSaved?: () => void;
   notice?: string;
 }) {
+  const tr = useTranslate();
   const embedded = useContext(EmbeddedCanvas);
   const composer = useContext(CanvasComposerSlot);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -123,7 +125,7 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
     if (Date.now() - page.at > 5000) reopen();
     else {
       setPage(null);
-      setFailure("The canvas closed right after it opened.");
+      setFailure(tr("The canvas closed right after it opened."));
     }
   });
   useEffect(() => {
@@ -156,6 +158,9 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
   const tools = asks ? TOOLS + ASK : TOOLS;
   const beside = chatFitsBeside(board, tools);
   const chat = composer && (beside || (chatWidth <= FOLDED && board && board.width >= tools + FOLDED + EDGE * 3)) ? chatWidth : 0;
+  const language = useLanguage();
+  const localize = useEffectEvent(() => post({ kind: "command", id: `language:${language}` }));
+  useEffect(() => { if (ready) localize(); }, [ready, language]);
   const makeRoom = useEffectEvent(() => post({ kind: "command", id: `chat:${chat}` }));
   // The page takes its chat along as it hides, and the tools would slide back into place on the return.
   useEffect(() => { if (ready && shown && frame.current?.offsetWidth) makeRoom(); }, [ready, shown, chat]);
@@ -273,7 +278,7 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
 
   const problem = notice || trouble;
   return (
-    <section aria-label="Canvas editor" aria-hidden={!shown || undefined}
+    <section aria-label={tr("Canvas editor")} aria-hidden={!shown || undefined}
       // Hidden, it keeps its size, or it would lay the board out again on the way back. Off to the side
       // rather than only invisible, the editor stops drawing.
       className={cn("ce-editor isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", !shown && "invisible translate-x-full")}>
@@ -284,7 +289,7 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
             key={`${loads}:${page.src}`}
             ref={frame}
             src={page.src}
-            title="Canvas"
+            title={tr("Canvas")}
             allow="clipboard-read; clipboard-write"
             // Nothing in it may take the app's own window somewhere else.
             sandbox="allow-scripts allow-same-origin"
@@ -297,9 +302,9 @@ export function CanvasFrame({ name, server, open, shown = true, marks, onUse, on
             {failure ? (
               <div role="alert" className="flex max-w-sm flex-col items-center gap-3">
                 <p className="text-pretty">{failure}</p>
-                <Button size="sm" variant="secondary" onClick={again}>Try again</Button>
+                <Button size="sm" variant="secondary" onClick={again}>{tr("Try again")}</Button>
               </div>
-            ) : <p role="status" className="ce-opening">Opening the canvas</p>}
+            ) : <p role="status" className="ce-opening">{tr("Opening the canvas")}</p>}
           </div>
         )}
         {problem && (

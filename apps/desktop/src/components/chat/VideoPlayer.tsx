@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check, Clapperboard, Loader2, Maximize, Pause, Play } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -22,6 +23,7 @@ export default function VideoPlayer({ src, className, save, onFail }: {
   /// about it.
   onFail?: () => void;
 }) {
+  const tr = useTranslate();
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -69,7 +71,7 @@ export default function VideoPlayer({ src, className, save, onFail }: {
       {!playing && (
         <button
           type="button"
-          aria-label="Play"
+          aria-label={tr("Play")}
           onClick={toggle}
           className="absolute top-1/2 left-1/2 flex size-12 -translate-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm"
         >
@@ -82,12 +84,12 @@ export default function VideoPlayer({ src, className, save, onFail }: {
           playing ? "opacity-0 group-hover/video:opacity-100" : "opacity-100",
         )}
       >
-        <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
+        <button type="button" aria-label={playing ? tr("Pause") : tr("Play")} onClick={toggle}>
           {playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
         </button>
         <input
           type="range"
-          aria-label="Seek"
+          aria-label={tr("Seek")}
           min={0}
           max={duration || 0}
           step={0.01}
@@ -100,7 +102,7 @@ export default function VideoPlayer({ src, className, save, onFail }: {
         <span className="text-xs tabular-nums">
           {clock(time)} / {clock(duration)}
         </span>
-        <button type="button" aria-label="Full screen" onClick={fullscreen}>
+        <button type="button" aria-label={tr("Full screen")} onClick={fullscreen}>
           <Maximize className="size-4" />
         </button>
       </span>
@@ -125,6 +127,7 @@ type Saving =
 /// holds the file. Retrying is safe: the same bytes answer the video they
 /// already made, so a lost reply never makes a second one.
 export function SaveToSpaces({ sessionId, path, server, recording, className }: VideoSave & { className?: string }) {
+  const tr = useTranslate();
   const [saving, setSaving] = useState<Saving>({ state: "idle" });
   const save = () => {
     setSaving({ state: "saving" });
@@ -141,16 +144,16 @@ export function SaveToSpaces({ sessionId, path, server, recording, className }: 
         <>
           <span className="inline-flex items-center gap-1 px-1.5 text-xs text-muted-foreground">
             <Check className="size-3.5" />
-            {saving.existed ? "Already in Spaces" : "Saved to Spaces"}
+            {saving.existed ? tr("Already in Spaces") : tr("Saved to Spaces")}
           </span>
           <button type="button" className={cn(link, "text-foreground")} onClick={() => openVideo(saving.target, saving.title)}>
-            Open in Spaces
+            {tr("Open in Spaces")}
           </button>
         </>
       ) : (
         <button type="button" className={link} disabled={saving.state === "saving"} onClick={save}>
           {saving.state === "saving" ? <Loader2 className="size-3.5 animate-spin" /> : <Clapperboard className="size-3.5" />}
-          {saving.state === "saving" ? "Saving to Spaces…" : saving.state === "failed" ? "Try again" : "Save to Spaces"}
+          {saving.state === "saving" ? tr("Saving to Spaces…") : saving.state === "failed" ? tr("Try again") : tr("Save to Spaces")}
         </button>
       )}
       {saving.state === "failed" && <span role="alert" className="text-xs text-destructive">{saving.error}</span>}

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { pathBasename } from "@/lib/paths";
 import { LOCAL_MACHINE_LOWER, SHOW_IN_FILES } from "@/lib/platform";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,6 +44,7 @@ export default function VideoTabBody({ video: target, onTitle, onClosed }: {
   onTitle: (title: string) => void;
   onClosed: () => void;
 }) {
+  const tr = useTranslate();
   const [video, setVideo] = useState<LocatedVideo | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [status, setStatus] = useState<VideoEditorStatus | null>(null);
@@ -114,8 +116,8 @@ export default function VideoTabBody({ video: target, onTitle, onClosed }: {
   }, [refreshStatus, target.server]);
 
   if (readError) {
-    return <div className="spaces-empty"><Clapperboard className="size-8 text-muted-foreground/60" /><h3>This video is not available</h3><p>{readError}</p>
-      <Button variant="outline" size="sm" onClick={onClosed}>Back to Videos</Button></div>;
+    return <div className="spaces-empty"><Clapperboard className="size-8 text-muted-foreground/60" /><h3>{tr("This video is not available")}</h3><p>{readError}</p>
+      <Button variant="outline" size="sm" onClick={onClosed}>{tr("Back to Videos")}</Button></div>;
   }
   if (!video) return <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /></div>;
 
@@ -132,21 +134,21 @@ export default function VideoTabBody({ video: target, onTitle, onClosed }: {
             await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
             setAgentNote("Copied");
           } catch (reason) { setAgentNote(String(reason)); }
-        }}>Copy MCP config</Button>}
-        {ready && <Button variant="ghost" size="sm" onClick={() => setFrame((n) => n + 1)} aria-label="Reload the editor"><RotateCw />Reload</Button>}
-        <Button variant="ghost" size="sm" onClick={() => setExportsOpen((open) => !open)} aria-pressed={exportsOpen}><Download />Exports</Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => { setDeleteError(""); setDeleting(true); }} aria-label="Delete video"><Trash2 /></Button>
+        }}>{tr("Copy MCP config")}</Button>}
+        {ready && <Button variant="ghost" size="sm" onClick={() => setFrame((n) => n + 1)} aria-label={tr("Reload the editor")}><RotateCw />{tr("Reload")}</Button>}
+        <Button variant="ghost" size="sm" onClick={() => setExportsOpen((open) => !open)} aria-pressed={exportsOpen}><Download />{tr("Exports")}</Button>
+        <Button variant="ghost" size="icon-sm" onClick={() => { setDeleteError(""); setDeleting(true); }} aria-label={tr("Delete video")}><Trash2 /></Button>
       </div>
     </div>
     <div className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {!inApp ? <Notice title="Editing runs in the Carbon app" body="Open this video in the desktop app to edit it." />
-          : statusError ? <Notice title="Could not reach the video editor" body={statusError}>
-              <Button size="sm" onClick={() => { setStatusError(null); refreshStatus(); }}>Try again</Button></Notice>
+        {!inApp ? <Notice title={tr("Editing runs in the Carbon app")} body="Open this video in the desktop app to edit it." />
+          : statusError ? <Notice title={tr("Could not reach the video editor")} body={statusError}>
+              <Button size="sm" onClick={() => { setStatusError(null); refreshStatus(); }}>{tr("Try again")}</Button></Notice>
           : !status ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /></div>
           : ready ? <iframe
               key={frame}
-              title={`Edit ${video.title}`}
+              title={tr("Edit {{0}}", video.title)}
               src={studioUrl(target)}
               // Its own origin keeps it from Carbon's page and every Tauri
               // command; the sandbox also keeps it from navigating the app
@@ -162,14 +164,14 @@ export default function VideoTabBody({ video: target, onTitle, onClosed }: {
     <AlertDialog open={deleting} onOpenChange={setDeleting}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete this video?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Delete this video?")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Deletes <span className="font-medium text-foreground">{video.title}</span>, its edits and its exports from Spaces. The chat it came from is not changed.
+            {tr("Deletes")} <span className="font-medium text-foreground">{video.title}</span>{tr(", its edits and its exports from Spaces. The chat it came from is not changed.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep it</AlertDialogCancel>
+          <AlertDialogCancel>{tr("Keep it")}</AlertDialogCancel>
           <AlertDialogAction destructive disabled={deletePending} onClick={(event) => {
             event.preventDefault();
             setDeleteError("");
@@ -178,7 +180,7 @@ export default function VideoTabBody({ video: target, onTitle, onClosed }: {
               setDeleteError(String(reason));
               setDeletePending(false);
             });
-          }}>Delete video</AlertDialogAction>
+          }}>{tr("Delete video")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -192,6 +194,7 @@ function Notice({ title, body, children }: { title: string; body: string; childr
 /// The one-time install on the owning server. It downloads, so the reader
 /// starts it; nothing installs on its own.
 function Setup({ status, server, onStarted }: { status: VideoEditorStatus; server: string; onStarted: () => void }) {
+  const tr = useTranslate();
   const [error, setError] = useState<string | null>(null);
   const start = () => {
     setError(null);
@@ -199,22 +202,23 @@ function Setup({ status, server, onStarted }: { status: VideoEditorStatus; serve
   };
   const where = server === LOCAL ? LOCAL_MACHINE_LOWER : "the server that owns this video";
   if (status.state === "installing") {
-    return <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><h3>Setting up the video editor</h3>
-      <p>{status.stage ?? "Working"}… This happens once on {where}.</p></div>;
+    return <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><h3>{tr("Setting up the video editor")}</h3>
+      <p>{status.stage ?? tr("Working")}{tr("… This happens once on")} {where}.</p></div>;
   }
   return <div className="spaces-empty"><Clapperboard className="size-8 text-muted-foreground/60" />
-    <h3>{status.state === "failed" ? "Setup did not finish" : "Set up the video editor"}</h3>
+    <h3>{status.state === "failed" ? tr("Setup did not finish") : tr("Set up the video editor")}</h3>
     {status.state === "failed"
       ? <p className="max-w-lg whitespace-pre-wrap text-left font-mono text-[11px]">{status.error}</p>
-      : <p>Videos open in OpenMotion Studio {status.version}, which runs on {where}. Setup downloads it, its dependencies, and the FFmpeg and Chrome it renders with, about 1 GB. Your recordings stay on {where}.</p>}
+      : <p>{tr("Videos open in OpenMotion Studio")} {status.version}{tr(", which runs on")} {where}{tr(". Setup downloads it, its dependencies, and the FFmpeg and Chrome it renders with, about 1 GB. Your recordings stay on")} {where}.</p>}
     {error && <p className="text-destructive">{error}</p>}
-    <Button size="sm" onClick={start}>{status.state === "failed" ? "Try again" : "Set up"}</Button>
+    <Button size="sm" onClick={start}>{status.state === "failed" ? tr("Try again") : tr("Set up")}</Button>
   </div>;
 }
 
 /// Renders the saved timeline with OpenMotion's renderer into a new file
 /// beside the video, and lists what was rendered before.
 function Exports({ video }: { video: LocatedVideo }) {
+  const tr = useTranslate();
   const target = { id: video.id, server: video.server };
   const [history, setHistory] = useState<VideoExport[]>([]);
   const [starting, setStarting] = useState(false);
@@ -250,12 +254,12 @@ function Exports({ video }: { video: LocatedVideo }) {
   };
   return <aside className="flex w-80 shrink-0 flex-col gap-3 overflow-auto border-l border-hairline p-4">
     <Button size="sm" disabled={starting || busy} onClick={start}>
-      {busy ? <Loader2 className="animate-spin" /> : <Download />}{busy ? `Exporting… ${running?.stage ?? ""}` : "Export MP4"}
+      {busy ? <Loader2 className="animate-spin" /> : <Download />}{busy ? tr("Exporting… {{0}}", running?.stage ?? "") : tr("Export MP4")}
     </Button>
-    <p className="text-xs text-muted-foreground">Renders the saved timeline to a new MP4. The original recording is never changed.</p>
+    <p className="text-xs text-muted-foreground">{tr("Renders the saved timeline to a new MP4. The original recording is never changed.")}</p>
     {error && <p role="alert" className="text-xs whitespace-pre-wrap text-destructive">{error}</p>}
     {history.map((item) => item.state === "failed" ? <p key={item.jobId} className="text-xs text-muted-foreground">
-      Export failed · {item.error ?? "The renderer could not finish this export."}
+      {tr("Export failed ·")} {item.error ?? tr("The renderer could not finish this export.")}
     </p> : item.path && <div key={item.jobId} className="min-w-0">
       <VideoPlayer src={fileSrc(qualify(item.path, video.server), true)} />
       <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">

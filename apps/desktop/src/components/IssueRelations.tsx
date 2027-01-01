@@ -7,6 +7,7 @@
 /// for Linear here as it does on a tag.
 ///
 /// [openIssue]: ../lib/issue.ts
+import { useTranslate, displayLocale } from "@/lib/i18n";
 import { Box } from "lucide-react";
 import { useState } from "react";
 
@@ -169,6 +170,7 @@ function RelatedCard({ words, issue }: { words: string; issue: RelatedIssue }) {
 
 /// Sub-issue progress, finished over total, beside a ring filled to match.
 export function SubIssuesChip({ subIssues, className }: { subIssues: SubIssues; className?: string }) {
+  const tr = useTranslate();
   if (subIssues.total === 0) return null;
   const { done, total } = subIssues;
 
@@ -181,7 +183,7 @@ export function SubIssuesChip({ subIssues, className }: { subIssues: SubIssues; 
         </span>
       </TooltipTrigger>
       <TooltipContent side="bottom">
-        {done} of {total} sub-issues done
+        {done} {tr("of")} {total} {tr("sub-issues done")}
       </TooltipContent>
     </Tooltip>
   );
@@ -209,7 +211,7 @@ export function CycleChip({ cycle, className }: { cycle: IssueCycle; className?:
 }
 
 function monthDay(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(iso).toLocaleDateString(displayLocale(), { month: "short", day: "numeric" });
 }
 
 function ProgressRing({ fraction }: { fraction: number }) {
@@ -235,11 +237,12 @@ function ProgressRing({ fraction }: { fraction: number }) {
 /// Linear's face for nobody: a dashed ring round a head and shoulders, the
 /// same size as `Avatar` so an assigned row and an unassigned one line up.
 export function UnassignedAvatar({ className }: { className?: string }) {
+  const tr = useTranslate();
   return (
     <svg
       viewBox="0 0 16 16"
       role="img"
-      aria-label="Unassigned"
+      aria-label={tr("Unassigned")}
       className={cn("size-4 shrink-0 text-muted-foreground", className)}
     >
       <circle cx="8" cy="8" r="7.25" fill="none" stroke="currentColor" strokeWidth="1.1" strokeDasharray="2 1.6" />

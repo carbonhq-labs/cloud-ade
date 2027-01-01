@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useContext, useRef, useState } from "react";
 
 import { AtomConversation } from "@/components/atoms/AtomConversation";
@@ -9,6 +10,7 @@ type Change = { emoji: MessageReaction; on: boolean };
 const EMPTY: readonly MessageReaction[] = [];
 
 export function useAtomMessageReactions(messageId: string | undefined, align: "start" | "end") {
+  const tr = useTranslate();
   const atom = useContext(AtomConversation);
   const [pending, setPending] = useState<Change | null>(null);
   const [error, setError] = useState("");
@@ -37,12 +39,12 @@ export function useAtomMessageReactions(messageId: string | undefined, align: "s
   const row = (selected.length > 0 || error) && (
     <div className="flex basis-full flex-col gap-1" data-message-reactions="">
       {selected.length > 0 && (
-        <div role="group" aria-label="Reactions" className={`flex flex-wrap gap-1 ${align === "end" ? "justify-end" : "justify-start"}`}>
+        <div role="group" aria-label={tr("Reactions")} className={`flex flex-wrap gap-1 ${align === "end" ? "justify-end" : "justify-start"}`}>
           {selected.map((emoji) => {
             const { label, glyph } = MESSAGE_REACTIONS[emoji];
             return (
               <Button key={emoji} type="button" size="xs" variant="outline" aria-pressed="true"
-                aria-label={`Remove ${label} reaction`} aria-disabled={!!pending}
+                aria-label={tr("Remove {{0}} reaction", label)} aria-disabled={!!pending}
                 className="rounded-full border-ring/35 bg-muted/50 px-1.5 text-sm transition-colors hover:border-ring"
                 onClick={(event) => {
                   if (pending) return;
@@ -55,7 +57,7 @@ export function useAtomMessageReactions(messageId: string | undefined, align: "s
           })}
         </div>
       )}
-      {error && <p role="alert" className="text-ui text-destructive">Couldn’t save reaction. {error}</p>}
+      {error && <p role="alert" className="text-ui text-destructive">{tr("Couldn’t save reaction.")} {error}</p>}
     </div>
   );
   return { picker, row };

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Clapperboard, Loader2, MessageSquare, Upload } from "lucide-react";
@@ -19,6 +20,7 @@ export default function VideosGallery({ active, query, onOpen }: {
   query: string;
   onOpen: (target: VideoTarget, title: string) => void;
 }) {
+  const tr = useTranslate();
   const servers = useServers();
   const owners = useMemo(() => [LOCAL, ...servers.filter((s) => s.status === "connected").map((s) => s.id)], [servers]);
   const [videos, setVideos] = useState<LocatedVideo[]>([]);
@@ -63,7 +65,7 @@ export default function VideosGallery({ active, query, onOpen }: {
     setImportError("");
     let picked: string | string[] | null;
     try {
-      picked = await open({ multiple: true, title: "Import videos", filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+      picked = await open({ multiple: true, title: tr("Import videos"), filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
     } catch (reason) {
       setImportError(String(reason));
       return;
@@ -84,17 +86,17 @@ export default function VideosGallery({ active, query, onOpen }: {
 
   return <>
     <header className="spaces-header">
-      <h2 className="text-xl font-semibold tracking-tight">Videos</h2>
+      <h2 className="text-xl font-semibold tracking-tight">{tr("Videos")}</h2>
       {inApp && <Button size="sm" className="ml-auto" disabled={importing} onClick={() => void importVideos()}>
-        {importing ? <Loader2 className="animate-spin" /> : <Upload />}{importing ? "Importing…" : "Import videos"}
+        {importing ? <Loader2 className="animate-spin" /> : <Upload />}{importing ? tr("Importing…") : tr("Import videos")}
       </Button>}
     </header>
     {importError && <div role="alert" className="spaces-error">{importError}</div>}
-    {readError && <div role="alert" className="spaces-error">{readError}<button onClick={() => void refresh()}>Retry</button></div>}
-    {loading ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Loading videos…</p></div>
+    {readError && <div role="alert" className="spaces-error">{readError}<button onClick={() => void refresh()}>{tr("Retry")}</button></div>}
+    {loading ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Loading videos…")}</p></div>
       : listed.length === 0 && readError ? null : listed.length === 0 ? <div className="spaces-empty"><Clapperboard className="size-8 text-muted-foreground/60" />
-          <h3>{query ? "No matching videos" : "No videos yet"}</h3>
-          <p>{query ? "Try a video name or session title." : inApp ? "Choose Save to Spaces under a video in chat, or import an MP4 from disk." : "Choose Save to Spaces under a video in chat."}</p></div>
+          <h3>{query ? tr("No matching videos") : tr("No videos yet")}</h3>
+          <p>{query ? tr("Try a video name or session title.") : inApp ? tr("Choose Save to Spaces under a video in chat, or import an MP4 from disk.") : tr("Choose Save to Spaces under a video in chat.")}</p></div>
       : <div className="spaces-images-grid">
         {listed.map((video) => <VideoCard key={`${video.server}:${video.id}`} video={video} onOpen={() => onOpen({ id: video.id, server: video.server }, video.title)} />)}
       </div>}
@@ -102,8 +104,9 @@ export default function VideosGallery({ active, query, onOpen }: {
 }
 
 function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void }) {
+  const tr = useTranslate();
   return <article className="min-w-0">
-    <button type="button" className="group block w-full text-left" onClick={onOpen} aria-label={`Edit ${video.title}`}>
+    <button type="button" className="group block w-full text-left" onClick={onOpen} aria-label={tr("Edit {{0}}", video.title)}>
       <span className="relative block aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted">
         {/* `#t` paints the first frame; `metadata` alone paints nothing. */}
         <video src={`${fileSrc(qualify(video.original, video.server), true)}#t=0.001`} preload="metadata" muted playsInline
@@ -114,8 +117,8 @@ function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void 
     </button>
     <span className="mt-1 flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
       <MessageSquare className="size-3 shrink-0" />
-      <span className="truncate">{video.sourceTitle || (video.sourceSessionId ? "From a session" : "Imported")}</span>
-      {video.edited && <span className="shrink-0">· Edited</span>}
+      <span className="truncate">{video.sourceTitle || (video.sourceSessionId ? tr("From a session") : tr("Imported"))}</span>
+      {video.edited && <span className="shrink-0">{tr("· Edited")}</span>}
     </span>
   </article>;
 }

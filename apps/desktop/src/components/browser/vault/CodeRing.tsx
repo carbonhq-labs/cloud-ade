@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 
 import { readCodes, type LoginCode } from "@/lib/vault";
@@ -32,6 +33,7 @@ export function groupedCode(code: string) {
 
 /// How long a code still holds, as a ring running out.
 export function CodeRing({ code, at }: { code: LoginCode; at: number }) {
+  const tr = useTranslate();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -41,7 +43,7 @@ export function CodeRing({ code, at }: { code: LoginCode; at: number }) {
   return (
     <span
       role="img"
-      aria-label={`${left} seconds left`}
+      aria-label={tr("{{0}} seconds left", left)}
       className={left <= 5 ? "size-4 shrink-0 rounded-full text-destructive" : "size-4 shrink-0 rounded-full text-primary"}
       style={{
         background: `conic-gradient(currentColor ${(left / code.period) * 100}%, color-mix(in srgb, currentColor 22%, transparent) 0)`,

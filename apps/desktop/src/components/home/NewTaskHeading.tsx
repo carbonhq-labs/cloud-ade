@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import CarbonIcon from "@/components/CarbonIcon";
 import ProjectSelector from "@/components/composer/ProjectSelector";
 import { groupFor } from "@/lib/projectMachines";
@@ -19,6 +20,7 @@ export default function NewTaskHeading({
   onSelectProject: (path: string | null) => void;
   onAttachProject: (server: ServerId, list: Project[]) => void;
 }) {
+  const tr = useTranslate();
   return (
     <div className="mb-8 flex flex-col items-center gap-5 text-center">
       <CarbonIcon className="size-10 text-muted-foreground/70" />
@@ -27,7 +29,7 @@ export default function NewTaskHeading({
             draws its toolbar button, which has no place inside a sentence. */}
         {projectPath && groupFor(projects, projectPath) ? (
           <>
-            What should we build in{" "}
+            {tr("What should we build in")}{" "}
             <ProjectSelector
               headline
               projects={projects}
@@ -38,7 +40,7 @@ export default function NewTaskHeading({
             ?
           </>
         ) : (
-          "Build what’s next"
+          tr("Build what’s next")
         )}
       </h1>
     </div>

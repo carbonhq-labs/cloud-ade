@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { useHighDensity } from "@/components/simulator/density";
@@ -45,6 +46,7 @@ export default function SimulatorScreen({ sessionId, orientation, stream, onErro
   stream: RefObject<SimulatorStream | null>;
   onError: (why: string | null) => void;
 }) {
+  const tr = useTranslate();
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -119,7 +121,7 @@ export default function SimulatorScreen({ sessionId, orientation, stream, onErro
         >
           <canvas
             ref={canvas}
-            aria-label="Simulator screen"
+            aria-label={tr("Simulator screen")}
             className="absolute top-1/2 left-1/2 touch-none"
             style={{
               width: side ? shown.height : shown.width,
@@ -131,7 +133,7 @@ export default function SimulatorScreen({ sessionId, orientation, stream, onErro
               methods and paste, and its text is passed on as it lands. */}
           <textarea
             ref={keys}
-            aria-label="Type into the simulator"
+            aria-label={tr("Type into the simulator")}
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
@@ -141,7 +143,7 @@ export default function SimulatorScreen({ sessionId, orientation, stream, onErro
       )}
       {!drawn && (
         <p role="status" className="absolute flex items-center gap-2 text-ui text-muted-foreground">
-          <Spinner className="size-3.5" />Connecting…
+          <Spinner className="size-3.5" />{tr("Connecting…")}
         </p>
       )}
     </div>

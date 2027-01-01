@@ -1,3 +1,4 @@
+import { useTranslate, displayLocale } from "@/lib/i18n";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
@@ -18,6 +19,7 @@ export function ProjectSetupBuilds({ overview, w, project, owner, setup, change,
   change: (snapshots: boolean) => void; personalSnapshots?: boolean; dirty: boolean; readError: string;
   build: (target: BuildTarget) => void; refresh: () => void;
 }) {
+  const tr = useTranslate();
   const sizes = overview.sizes.filter(s => sizeAllowed(w, s));
   const agents = Object.keys(overview.agents);
   const [machine, setMachine] = useState(project.size);
@@ -36,39 +38,38 @@ export function ProjectSetupBuilds({ overview, w, project, owner, setup, change,
     building ? "A build is in progress. Its status updates automatically." : "";
   return <div className="grid gap-4">
     <label className="flex items-center justify-between gap-4">
-      <span className="font-medium">Allow project snapshots
-        <span className="block text-xs font-normal text-muted-foreground">Each member builds their own private snapshots. Machines without a match run setup from scratch.</span>
+      <span className="font-medium">{tr("Allow project snapshots")}
+        <span className="block text-xs font-normal text-muted-foreground">{tr("Each member builds their own private snapshots. Machines without a match run setup from scratch.")}</span>
       </span>
-      <Switch aria-label="Allow project snapshots" disabled={!owner} checked={setup.snapshots} onCheckedChange={change} />
+      <Switch aria-label={tr("Allow project snapshots")} disabled={!owner} checked={setup.snapshots} onCheckedChange={change} />
     </label>
     <section className="grid gap-3 border-t pt-4">
       <div>
-        <h3 className="font-medium">Build a private snapshot</h3>
-        <p className="mt-1 text-xs text-muted-foreground">Both actions use workspace minutes to build and restore a fresh snapshot.
-          A test leaves your active snapshot alone. Activation replaces it only after the restore passes.</p>
+        <h3 className="font-medium">{tr("Build a private snapshot")}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">{tr("Both actions use workspace minutes to build and restore a fresh snapshot. A test leaves your active snapshot alone. Activation replaces it only after the restore passes.")}</p>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <div className="grid min-w-0 gap-1">Machine size
-          <SelectField label="Machine size" value={size} onChange={setMachine} options={sizes.map(s =>
-            ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}× minutes` }))} />
+        <div className="grid min-w-0 gap-1">{tr("Machine size")}
+          <SelectField label={tr("Machine size")} value={size} onChange={setMachine} options={sizes.map(s =>
+            ({ value: s.id, label: tr("{{0}} CPU / {{1}} GB · {{2}}× minutes", s.cpu, s.ram, s.weight) }))} />
         </div>
-        <div className="grid min-w-0 gap-1">Agent
-          <SelectField label="Agent" value={harness} onChange={setSelected} options={agents.map(value => ({ value, label: agent(value) }))} />
+        <div className="grid min-w-0 gap-1">{tr("Agent")}
+          <SelectField label={tr("Agent")} value={harness} onChange={setSelected} options={agents.map(value => ({ value, label: agent(value) }))} />
         </div>
       </div>
       {reason ? <p role="status" className="text-xs text-muted-foreground">{reason}</p> :
-        !enabled && <p className="text-xs text-muted-foreground">To activate a snapshot, allow it here or in Personal.</p>}
+        !enabled && <p className="text-xs text-muted-foreground">{tr("To activate a snapshot, allow it here or in Personal.")}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button size="sm" variant="outline" disabled={!!reason} onClick={() => build({ size, harness, mode: "test" })}>Test build</Button>
-        <Button size="sm" disabled={!!reason || !enabled} onClick={() => build({ size, harness, mode: "activate" })}>Build and activate</Button>
+        <Button size="sm" variant="outline" disabled={!!reason} onClick={() => build({ size, harness, mode: "test" })}>{tr("Test build")}</Button>
+        <Button size="sm" disabled={!!reason || !enabled} onClick={() => build({ size, harness, mode: "activate" })}>{tr("Build and activate")}</Button>
       </div>
     </section>
     <section className="grid gap-2 border-t pt-3">
       <div className="flex items-center justify-between">
-        <h3 className="font-medium">Your builds</h3>
-        <Button variant="ghost" size="xs" onClick={refresh}>Refresh status</Button>
+        <h3 className="font-medium">{tr("Your builds")}</h3>
+        <Button variant="ghost" size="xs" onClick={refresh}>{tr("Refresh status")}</Button>
       </div>
-      {!setup.builds.length && <p className="text-xs text-muted-foreground">No builds yet.</p>}
+      {!setup.builds.length && <p className="text-xs text-muted-foreground">{tr("No builds yet.")}</p>}
       {setup.builds.map(b => {
         const retry = b.state === "failed" && b.version === setup.version && (b.mode === "test" || b.mode === "activate");
         const available = sizes.some(s => s.id === b.size) && agents.includes(b.harness);
@@ -76,15 +77,15 @@ export function ProjectSetupBuilds({ overview, w, project, owner, setup, change,
           <details className="min-w-0 flex-1">
             <summary className="cursor-pointer wrap-anywhere">
               <span className={b.state === "failed" ? "text-destructive" : "font-medium"}>{status[b.state]}</span>
-              <span className="text-muted-foreground"> · {b.mode === "test" ? "Test" : "Activation"} · v{b.version} · {b.size} · {agent(b.harness)}</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">{new Date(b.at * 1000).toLocaleString()} · Build log</span>
+              <span className="text-muted-foreground"> · {b.mode === "test" ? tr("Test") : tr("Activation")} · v{b.version} · {b.size} · {agent(b.harness)}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{new Date(b.at * 1000).toLocaleString(displayLocale())} {tr("· Build log")}</span>
             </summary>
             <pre className="mt-2 max-h-52 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap select-text">
-              {b.logs.join("\n") || "No log output yet."}
+              {b.logs.join("\n") || tr("No log output yet.")}
             </pre>
           </details>
           {retry && available && <Button size="xs" variant="outline" disabled={!!reason || (b.mode === "activate" && !enabled)}
-            onClick={() => build({ mode: b.mode === "test" ? "test" : "activate", size: b.size, harness: b.harness })}>Retry {b.mode === "test" ? "test" : "activation"}</Button>}
+            onClick={() => build({ mode: b.mode === "test" ? "test" : "activate", size: b.size, harness: b.harness })}>{tr("Retry")} {b.mode === "test" ? tr("test") : tr("activation")}</Button>}
         </div>;
       })}
     </section>

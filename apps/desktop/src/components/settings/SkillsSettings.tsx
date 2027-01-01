@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { SHOW_IN_FILES } from "@/lib/platform";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
@@ -59,10 +60,10 @@ type Mode =
 /// A folder's name in a picker: where it is and who reads it.
 function rootTitle(root: SkillRoot): { title: string; detail: string } {
   // The one target that is not a folder but a pair of them.
-  if (root.sharedWith) return { title: root.project ? baseName(root.project) : "Global", detail: "Every agent" };
+  if (root.sharedWith) return { title: root.project ? baseName(root.project) : translate("Global"), detail: translate("Every agent") };
   if (root.label) return { title: root.label, detail: root.project ? `${tildePath(root.project)} · ${tildePath(root.path)}` : tildePath(root.path) };
   if (root.project) return { title: baseName(root.project), detail: tildePath(root.path) };
-  return { title: "Global", detail: tildePath(root.path) };
+  return { title: translate("Global"), detail: tildePath(root.path) };
 }
 
 /// Claude Code's rule for a name, the strictest of the agents', checked as the
@@ -84,6 +85,7 @@ export default function SkillsSettings({ focus, onFocused }: {
   focus?: { key: string; n: number };
   onFocused?: (n: number) => void;
 } = {}) {
+  const tr = useTranslate();
   const { listing, busy, error, refresh, create, save, remove, importFolder, share } = useSkills();
   const sync = useSkillSyncStatus();
   const [mode, setMode] = useState<Mode | null>(null);
@@ -113,7 +115,7 @@ export default function SkillsSettings({ focus, onFocused }: {
   const targets = listing?.targets ?? [];
 
   const pickFolder = async () => {
-    const folder = await openFolder({ directory: true, multiple: false, title: "Choose a folder holding a SKILL.md" });
+    const folder = await openFolder({ directory: true, multiple: false, title: tr("Choose a folder holding a SKILL.md") });
     if (typeof folder === "string") setMode({ kind: "import", source: folder });
   };
 
@@ -121,26 +123,26 @@ export default function SkillsSettings({ focus, onFocused }: {
     <div className="settings-stack">
       <SettingsHeaderAction>
         {mode ? (
-          <Button variant="ghost" size="icon-sm" aria-label="Back" className="-order-1" onClick={() => setMode(null)}>
+          <Button variant="ghost" size="icon-sm" aria-label={tr("Back")} className="-order-1" onClick={() => setMode(null)}>
             <ArrowLeftOutline12 className="size-3.5" />
           </Button>
         ) : (
           <>
             <Button data-setting="Import" variant="ghost" size="sm" className="ml-auto" disabled={!targets.length} onClick={() => void pickFolder()}>
               <FolderImportOutline18 className="size-3.5" />
-              Import
+              {tr("Import")}
             </Button>
             <Button data-setting="New skill" variant="secondary" size="sm" disabled={!targets.length} onClick={() => setMode({ kind: "new" })}>
               <PlusOutline12 className="size-3" />
-              New skill
+              {tr("New skill")}
             </Button>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Refresh" disabled={busy} onClick={() => { syncRequested.emit(); void refresh(); }}>
+                <Button variant="ghost" size="icon-sm" aria-label={tr("Refresh")} disabled={busy} onClick={() => { syncRequested.emit(); void refresh(); }}>
                   {busy ? <Spinner className="size-3.5" /> : <RefreshClockwiseOutline12 className="size-3.5" />}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Refresh</TooltipContent>
+              <TooltipContent>{tr("Refresh")}</TooltipContent>
             </Tooltip>
           </>
         )}
@@ -148,7 +150,7 @@ export default function SkillsSettings({ focus, onFocused }: {
 
       {!mode && <section className="settings-card p-4">
         <SettingRow id="skill-sync" label="Sync personal skills"
-          description={`Sync skills and scripts both ways with connected servers${localOnlyBuild ? "" : " and private Carbon Cloud machines"}. Edits and deletions carry over. Project skills stay in Git.`}>
+          description={tr("Sync skills and scripts both ways with connected servers{{0}}. Edits and deletions carry over. Project skills stay in Git.", localOnlyBuild ? "" : " and private Carbon Cloud machines")}>
           {sync.busy && <Spinner className="size-3.5" />}
           <Switch id="skill-sync" checked={sync.enabled} onCheckedChange={sync.setEnabled} />
         </SettingRow>
@@ -182,10 +184,10 @@ export default function SkillsSettings({ focus, onFocused }: {
       ) : listing === null ? (
         <div className="flex items-center gap-2 py-4 text-ui text-muted-foreground">
           <Spinner className="size-3.5" />
-          Reading skill folders&hellip;
+          {tr("Reading skill folders…")}
         </div>
       ) : groups.length === 0 ? (
-        <p className="settings-card p-4 text-ui text-muted-foreground">No skills yet. Make one, or import a folder holding a SKILL.md.</p>
+        <p className="settings-card p-4 text-ui text-muted-foreground">{tr("No skills yet. Make one, or import a folder holding a SKILL.md.")}</p>
       ) : (
         groups.map((root) => {
           const { title, detail } = rootTitle(root);
@@ -206,9 +208,9 @@ export default function SkillsSettings({ focus, onFocused }: {
                 readers={root.readers}
               />
               {root.error ? (
-                <Quiet tone="error">Couldn't read this folder: {root.error}</Quiet>
+                <Quiet tone="error">{tr("Couldn't read this folder:")} {root.error}</Quiet>
               ) : root.skills.length === 0 ? (
-                <Quiet>No skills here yet.</Quiet>
+                <Quiet>{tr("No skills here yet.")}</Quiet>
               ) : (
                 root.skills.map((skill) => (
                   <SkillRow
@@ -266,6 +268,7 @@ function SkillRow({
   onRemove: () => void;
   onShare: () => void;
 }) {
+  const tr = useTranslate();
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-2">
@@ -279,7 +282,7 @@ function SkillRow({
           <span className="flex items-center gap-1.5 text-ui text-foreground">
             <span className="truncate">{skill.name}</span>
             {locked && <LockOutline12 aria-label="Read-only" className="size-3 shrink-0 text-muted-foreground" />}
-            {skill.shared && <span className="shrink-0 text-muted-foreground/70">Every agent</span>}
+            {skill.shared && <span className="shrink-0 text-muted-foreground/70">{tr("Every agent")}</span>}
           </span>
           {skill.description && <span className="truncate text-ui text-muted-foreground">{skill.description}</span>}
         </button>
@@ -292,19 +295,19 @@ function SkillRow({
             autoFocus
             className="gap-1"
           >
-            <span className="text-ui text-muted-foreground">Remove {skill.name}?</span>
+            <span className="text-ui text-muted-foreground">{tr("Remove")} {skill.name}?</span>
           </CancelOrConfirm>
         ) : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`${skill.name} options`}>
+              <Button variant="ghost" size="icon-sm" aria-label={tr("{{0}} options", skill.name)}>
                 <DotsOutline12 className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
               <DropdownMenuItem onSelect={onOpen}>
                 <PenOutline12 className="size-3" />
-                {locked ? "View" : "Edit"}
+                {locked ? tr("View") : tr("Edit")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void revealItemInDir(skill.path)}>
                 <FolderOpenOutline12 className="size-3" />
@@ -313,13 +316,13 @@ function SkillRow({
               {!locked && skill.shareable && (
                 <DropdownMenuItem onSelect={onShare}>
                   <Globe2Outline12 className="size-3" />
-                  Share with every agent
+                  {tr("Share with every agent")}
                 </DropdownMenuItem>
               )}
               {!locked && (
                 <DropdownMenuItem variant="destructive" onSelect={onAskRemove}>
                   <TrashOutline12 className="size-3" />
-                  Remove
+                  {tr("Remove")}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -360,15 +363,16 @@ function FolderPicker({
   value: string;
   onPick: (id: string) => void;
 }) {
+  const tr = useTranslate();
   const picked = targets.find((t) => t.id === value);
   return (
     <>
-      <Picker label="Folder" value={value} items={targetItems(targets)} onPick={onPick} />
+      <Picker label={tr("Folder")} value={value} items={targetItems(targets)} onPick={onPick} />
       {picked && (
         <p className="-mt-1.5 text-ui text-muted-foreground @md:pl-27">
-          Loaded by {listNames(picked.readers)}.
+          {tr("Loaded by")} {listNames(picked.readers)}.
           {picked.sharedWith &&
-            ` Kept in ${tildePath(picked.path)} and linked into ${tildePath(picked.sharedWith)}.`}
+            tr(" Kept in {{0}} and linked into {{1}}.", tildePath(picked.path), tildePath(picked.sharedWith))}
         </p>
       )}
     </>
@@ -388,6 +392,7 @@ function SkillForm({
   onCancel: () => void;
   onSave: (target: SkillRoot | undefined, doc: SkillDocument) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [doc, setDoc] = useState<SkillDocument | null>(skill ? null : { name: "", description: "", body: "" });
   const [root, setRoot] = useState(targets[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
@@ -411,7 +416,7 @@ function SkillForm({
     ) : (
       <div className="flex items-center gap-2 py-4 text-ui text-muted-foreground">
         <Spinner className="size-3.5" />
-        Opening {skill?.name}&hellip;
+        {tr("Opening")} {skill?.name}&hellip;
       </div>
     );
   }
@@ -433,7 +438,7 @@ function SkillForm({
       }}
     >
       <span className="text-ui font-medium">
-        {skill ? (locked ? skill.name : `Edit ${skill.name}`) : "New skill"}
+        {skill ? (locked ? skill.name : tr("Edit {{0}}", skill.name)) : tr("New skill")}
       </span>
 
       {skill ? (
@@ -443,7 +448,7 @@ function SkillForm({
       )}
 
       <label className={FIELD}>
-        <span className={FIELD_LABEL}>Name</span>
+        <span className={FIELD_LABEL}>{tr("Name")}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <input
             value={doc.name}
@@ -457,17 +462,17 @@ function SkillForm({
             autoFocus={!skill}
           />
           {doc.name.length > 0 && !nameOk && (
-            <span className="text-ui text-destructive">Lowercase letters, numbers and hyphens.</span>
+            <span className="text-ui text-destructive">{tr("Lowercase letters, numbers and hyphens.")}</span>
           )}
         </div>
       </label>
 
       <label className={FIELD}>
-        <span className={FIELD_LABEL}>Description</span>
+        <span className={FIELD_LABEL}>{tr("Description")}</span>
         <textarea
           value={doc.description}
           onChange={(e) => setDoc({ ...doc, description: e.target.value })}
-          placeholder="What it does and when an agent should use it."
+          placeholder={tr("What it does and when an agent should use it.")}
           readOnly={!!locked}
           rows={2}
           className={cn(inputClassName, "h-auto min-w-0 flex-1 resize-none py-1.5")}
@@ -475,7 +480,7 @@ function SkillForm({
       </label>
 
       <label className={FIELD}>
-        <span className={FIELD_LABEL}>Instructions</span>
+        <span className={FIELD_LABEL}>{tr("Instructions")}</span>
         <textarea
           value={doc.body}
           onChange={(e) => setDoc({ ...doc, body: e.target.value })}
@@ -501,15 +506,15 @@ function SkillForm({
             {locked}
           </span>
         ) : (
-          <span className="mr-auto text-ui text-muted-foreground">New sessions pick this up.</span>
+          <span className="mr-auto text-ui text-muted-foreground">{tr("New sessions pick this up.")}</span>
         )}
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          {locked ? "Close" : "Cancel"}
+          {locked ? tr("Close") : tr("Cancel")}
         </Button>
         {!locked && (
           <Button type="submit" variant="secondary" size="sm" disabled={!ready || saving}>
             {saving && <Spinner className="size-3" />}
-            {skill ? "Save" : "Create skill"}
+            {skill ? tr("Save") : tr("Create skill")}
           </Button>
         )}
       </div>
@@ -532,6 +537,7 @@ function ImportForm({
   onPickAgain: () => void;
   onImport: (target: SkillRoot) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [root, setRoot] = useState(targets[0]?.id ?? "");
   const target = targets.find((t) => t.id === root);
   const [saving, setSaving] = useState(false);
@@ -550,19 +556,19 @@ function ImportForm({
           .finally(() => setSaving(false));
       }}
     >
-      <span className="text-ui font-medium">Import a skill</span>
+      <span className="text-ui font-medium">{tr("Import a skill")}</span>
       <div className={FIELD}>
-        <span className={FIELD_LABEL}>From</span>
+        <span className={FIELD_LABEL}>{tr("From")}</span>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-mono text-ui">{tildePath(source)}</span>
           <Button type="button" variant="ghost" size="sm" onClick={onPickAgain}>
-            Change…
+            {tr("Change…")}
           </Button>
         </div>
       </div>
       <FolderPicker targets={targets} value={root} onPick={setRoot} />
       <p className="text-ui text-muted-foreground">
-        The folder is copied, SKILL.md and everything beside it, under its own name.
+        {tr("The folder is copied, SKILL.md and everything beside it, under its own name.")}
       </p>
       {failure && (
         <p className="flex items-start gap-1.5 text-ui text-destructive">
@@ -572,11 +578,11 @@ function ImportForm({
       )}
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button type="submit" variant="secondary" size="sm" disabled={!target || saving}>
           {saving && <Spinner className="size-3" />}
-          Import
+          {tr("Import")}
         </Button>
       </div>
     </form>

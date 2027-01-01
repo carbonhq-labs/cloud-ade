@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import FileIcon from "@/components/FileIcon";
 import PickerMenu from "@/components/composer/PickerMenu";
 import type { FileMatch } from "@/types/events";
@@ -24,10 +25,11 @@ export default function FileMentionMenu({
   onHover: (index: number) => void;
   below?: boolean;
 }) {
+  const tr = useTranslate();
   return (
     <PickerMenu
       groups={[{ label: null, items: files }]}
-      label="Files"
+      label={tr("Files")}
       keyOf={(file) => file.path}
       activeIndex={activeIndex}
       onPick={onPick}

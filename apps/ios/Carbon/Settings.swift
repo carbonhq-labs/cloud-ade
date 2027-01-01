@@ -16,42 +16,43 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                Section { LanguagePicker() }.listRowBackground(Theme.card)
                 Section {
                     ForEach(store.servers) { s in
                         NavigationLink(value: s.id) { ServerSummary(server: s) }
                     }
                     Button { adding = true } label: {
-                        Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                        Label(localized("Scan QR code"), systemImage: "qrcode.viewfinder")
                     }
                     Button { adding = false } label: {
-                        Label("Add server", systemImage: "plus")
+                        Label(localized("Add server"), systemImage: "plus")
                     }
                 } header: {
-                    GroupLabel("Servers")
+                    GroupLabel(localized("Servers"))
                 } footer: {
-                    Text("On a Mac, turn on Remote access in Carbon's settings and scan its code. On a server, run carbon server pair.")
+                    Text(localized("On a Mac, turn on Remote access in Carbon's settings and scan its code. On a server, run carbon server pair."))
                         .font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
                 }
                 .listRowBackground(Theme.card)
 
                 Section {
-                    LabeledContent("Version", value: version)
+                    LabeledContent(localized("Version"), value: version)
                     Link(destination: URL(string: "https://carbonhq.com")!) {
-                        LabeledContent("Website") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.tertiary) }
+                        LabeledContent(localized("Website")) { Image(systemName: "arrow.up.right").foregroundStyle(Theme.tertiary) }
                     }
                     Link(destination: URL(string: "https://carbonhq.com/docs")!) {
-                        LabeledContent("Docs") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.tertiary) }
+                        LabeledContent(localized("Docs")) { Image(systemName: "arrow.up.right").foregroundStyle(Theme.tertiary) }
                     }
                 } header: {
-                    GroupLabel("About")
+                    GroupLabel(localized("About"))
                 }
                 .listRowBackground(Theme.card)
             }
             .themedList()
             .foregroundStyle(Theme.text)
-            .navigationTitle("Settings")
+            .navigationTitle(localized("Settings"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.fontWeight(.semibold) }
+            .toolbar { Button(localized("Done")) { dismiss() }.fontWeight(.semibold) }
             .navigationDestination(for: UUID.self) { ServerDetail(id: $0) }
             .sheet(isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } })) {
                 AddServerView(link: nil, scanFirst: adding == true)
@@ -125,7 +126,7 @@ struct ServerDetail: View {
                         Text(store.stateLabel(id)).font(Theme.Font.row)
                         Spacer()
                         if store.serverState[id] != .connected {
-                            Button("Retry") { Haptic.tap(); Task { await store.retry(id) } }
+                            Button(localized("Retry")) { Haptic.tap(); Task { await store.retry(id) } }
                                 .fontWeight(.semibold)
                                 .buttonStyle(.borderless)
                         }
@@ -138,14 +139,14 @@ struct ServerDetail: View {
                         }
                         .font(Theme.Font.meta)
                     }
-                } header: { GroupLabel("Status") }
+                } header: { GroupLabel(localized("Status")) }
 
                 Section {
-                    TextField("Name", text: $name)
-                        .accessibilityLabel("Name")
+                    TextField(localized("Name"), text: $name)
+                        .accessibilityLabel(localized("Name"))
                         .submitLabel(.done)
                         .onSubmit(rename)
-                } header: { GroupLabel("Name") }
+                } header: { GroupLabel(localized("Name")) }
 
                 Section {
                     Button {
@@ -159,28 +160,28 @@ struct ServerDetail: View {
                             Image(systemName: copied ? "checkmark" : "doc.on.doc").foregroundStyle(Theme.tertiary)
                         }
                     }
-                } header: { GroupLabel("Address") }
+                } header: { GroupLabel(localized("Address")) }
 
                 Section {
-                    TextField("Paste a new token", text: $token)
+                    TextField(localized("Paste a new token"), text: $token)
                         .font(Theme.Font.mono)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button("Use this token") {
+                    Button(localized("Use this token")) {
                         store.updateToken(id, newToken!)
                         token = ""
                         Haptic.success()
                     }
                     .disabled(newToken == nil)
                 } header: {
-                    GroupLabel("Token")
+                    GroupLabel(localized("Token"))
                 } footer: {
-                    Text("The token is the long code after the address in a connect line. Pasting the whole line works too.")
+                    Text(localized("The token is the long code after the address in a connect line. Pasting the whole line works too."))
                         .font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
                 }
 
                 Section {
-                    Button("Remove server", role: .destructive) { removing = true }
+                    Button(localized("Remove server"), role: .destructive) { removing = true }
                         .foregroundStyle(Theme.destructive)
                 }
               }
@@ -188,17 +189,17 @@ struct ServerDetail: View {
             }
         }
         .themedList()
-        .navigationTitle(server?.name ?? "Server")
+        .navigationTitle(server?.name ?? localized("Server"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { name = server?.name ?? "" }
         .onDisappear(perform: rename)
-        .confirmationDialog("Remove \(server?.name ?? "this server")?", isPresented: $removing, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
+        .confirmationDialog(localized("Remove {{0}}?", server?.name ?? "this server"), isPresented: $removing, titleVisibility: .visible) {
+            Button(localized("Remove"), role: .destructive) {
                 if let server { store.removeServer(server) }
                 dismiss()
             }
         } message: {
-            Text("Its sessions keep running there. This phone stops showing them until it's paired again.")
+            Text(localized("Its sessions keep running there. This phone stops showing them until it's paired again."))
         }
     }
 
@@ -238,8 +239,8 @@ struct AddServerView: View {
                                 .frame(width: 40, height: 40)
                                 .background(Theme.raised, in: .rect(cornerRadius: Theme.Radius.md, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Scan QR code").font(Theme.Font.headline).foregroundStyle(Theme.text)
-                                Text("From Remote access in Carbon's settings, or carbon server pair.")
+                                Text(localized("Scan QR code")).font(Theme.Font.headline).foregroundStyle(Theme.text)
+                                Text(localized("From Remote access in Carbon's settings, or carbon server pair."))
                                     .font(Theme.Font.meta).foregroundStyle(Theme.secondary)
                                     .multilineTextAlignment(.leading)
                             }
@@ -249,13 +250,13 @@ struct AddServerView: View {
                         .card()
                     }
                     .buttonStyle(RowButtonStyle())
-                    .accessibilityLabel("Scan QR code")
-                    .accessibilityHint("From Remote access in Carbon's settings, or carbon server pair.")
+                    .accessibilityLabel(localized("Scan QR code"))
+                    .accessibilityHint(localized("From Remote access in Carbon's settings, or carbon server pair."))
 
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        GroupLabel("Or enter it")
+                        GroupLabel(localized("Or enter it"))
                         VStack(spacing: 0) {
-                            field("Address", text: $address, prompt: "wss://…", mono: true)
+                            field(localized("Address"), text: $address, prompt: "wss://…", mono: true)
                                 .onChange(of: address) { _, text in
                                     // A pasted connect line carries both halves.
                                     if let line = parseConnectLine(text) {
@@ -265,13 +266,13 @@ struct AddServerView: View {
                                 }
                             Divider().overlay(Theme.hairline)
                             // Not a SecureField: iOS would offer to save a pasted server token as a password.
-                            field("Token", text: $token, prompt: "64 characters", mono: true)
+                            field(localized("Token"), text: $token, prompt: localized("64 characters"), mono: true)
                             Divider().overlay(Theme.hairline)
-                            field("Name", text: $name, prompt: host ?? "Studio Mac", mono: false)
+                            field(localized("Name"), text: $name, prompt: host ?? "Studio Mac", mono: false)
                         }
                         .background(Theme.card, in: .rect(cornerRadius: Theme.Radius.lg, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).strokeBorder(Theme.hairline))
-                        Text("Pasting a whole connect line fills the address and the token at once.")
+                        Text(localized("Pasting a whole connect line fills the address and the token at once."))
                             .font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
                             .padding(.horizontal, Theme.Space.xs)
                     }
@@ -280,12 +281,12 @@ struct AddServerView: View {
             }
             .page()
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Add server")
+            .navigationTitle(localized("Add server"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(localized("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
+                    Button(localized("Add")) {
                         guard let parsed else { return }
                         let trimmed = name.trimmingCharacters(in: .whitespaces)
                         store.addServer(name: trimmed.isEmpty ? (host ?? "Server") : trimmed, url: parsed.url, token: parsed.token)

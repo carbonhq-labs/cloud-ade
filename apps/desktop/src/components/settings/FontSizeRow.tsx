@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useId, useState } from "react";
 import { ArrowRotateAnticlockwiseOutline18 } from "@/components/icons/nucleo";
 
@@ -27,6 +28,7 @@ import { cn } from "@/lib/utils";
 /// the input's classes and the field inside it is bare, or a unit placed over
 /// a padded input collides with the number once the size grows.
 export default function FontSizeRow({ slot }: { slot: (typeof FONT_SLOTS)[number] }) {
+  const tr = useTranslate();
   const id = useId();
   const value = useFontSizes()[slot.id];
   const [draft, setDraft] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export default function FontSizeRow({ slot }: { slot: (typeof FONT_SLOTS)[number
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Reset to ${fallback}px`}
+                aria-label={tr("Reset to {{0}}px", fallback)}
                 onClick={() => {
                   setFontSize(slot.id, fallback);
                   setDraft(null);
@@ -54,7 +56,7 @@ export default function FontSizeRow({ slot }: { slot: (typeof FONT_SLOTS)[number
                 <ArrowRotateAnticlockwiseOutline18 />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Reset to {fallback}px</TooltipContent>
+            <TooltipContent>{tr("Reset to")} {fallback}{tr("px")}</TooltipContent>
           </Tooltip>
         )}
         <label
@@ -85,7 +87,7 @@ export default function FontSizeRow({ slot }: { slot: (typeof FONT_SLOTS)[number
             }}
             className="w-[2.5ch] bg-transparent text-right outline-none"
           />
-          <span className="text-muted-foreground select-none">px</span>
+          <span className="text-muted-foreground select-none">{tr("px")}</span>
         </label>
       </div>
     </SettingRow>

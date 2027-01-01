@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { TrackerIssues } from "./TrackerSources";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Cloud, FileText, Folder, Plus, Trash2 } from "lucide-react";
@@ -23,14 +24,16 @@ type Copy = { file?: CanvasFile; page?: { title: string; body: string }; workspa
 const copyRequested = channel<Copy>();
 
 export function ShareCopy({ file, page }: { file?: CanvasFile; page?: () => Copy["page"] }) {
+  const tr = useTranslate();
   const { w, overview } = useCloudAccount();
   if (!w?.plan || !overview) return null;
   return <DropdownMenuItem onSelect={() => copyRequested.emit({ file, page: page?.(), workspace: w.id, user: overview.user.id })}>
-    <Cloud />Share a copy with workspace
+    <Cloud />{tr("Share a copy with workspace")}
   </DropdownMenuItem>;
 }
 
 export function CopyDialog() {
+  const tr = useTranslate();
   const { w, overview } = useCloudAccount();
   const [copy, setCopy] = useState<Copy>();
   const [busy, setBusy] = useState(false);
@@ -55,18 +58,19 @@ export function CopyDialog() {
   }
   return <Dialog open onOpenChange={open => { if (!open) setCopy(undefined); }}>
     <DialogContent aria-describedby={undefined} dismissible={!busy} className={styles}>
-      <DialogTitle>{done ? "Shared a copy in " + w.name : "Share a copy with " + w.name + "?"}</DialogTitle>
-      <p>Everyone in {w.name} can view and edit the copy. The original stays local.{page && " Attachments stay local too."}</p>
+      <DialogTitle>{done ? (tr("Shared a copy in") + " ") + w.name : (tr("Share a copy with") + " ") + w.name + "?"}</DialogTitle>
+      <p>{tr("Everyone in")} {w.name} {tr("can view and edit the copy. The original stays local.")}{page && tr(" Attachments stay local too.")}</p>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button disabled={busy} variant="ghost" onClick={() => setCopy(undefined)}>{done ? "Done" : "Cancel"}</Button>
-        {!done && <Button disabled={busy} onClick={() => void share()}>Share a copy</Button>}
+        <Button disabled={busy} variant="ghost" onClick={() => setCopy(undefined)}>{done ? tr("Done") : tr("Cancel")}</Button>
+        {!done && <Button disabled={busy} onClick={() => void share()}>{tr("Share a copy")}</Button>}
       </div>
     </DialogContent>
   </Dialog>;
 }
 
 export function SharedItems({ collection, inline = false, search = "" }: { collection: Collection; inline?: boolean; search?: string }) {
+  const tr = useTranslate();
   const { w, overview } = useCloudAccount();
   const [open, setOpen] = useState(false);
   if (!w?.plan || !overview) return null;
@@ -76,7 +80,7 @@ export function SharedItems({ collection, inline = false, search = "" }: { colle
   </section>;
   return <Dialog open={open} onOpenChange={setOpen}>
     <Button size="sm" variant="outline" className="rounded-full transition-colors active:translate-none!" onClick={() => setOpen(true)}>
-      <Cloud />{collection === "issue" ? "All issues" : "Shared " + labels[collection]}
+      <Cloud />{collection === "issue" ? tr("All issues") : (tr("Shared") + " ") + labels[collection]}
     </Button>
     <DialogContent aria-describedby={undefined} className={`flex max-h-[92dvh] w-[94vw] max-w-3xl flex-col overflow-y-auto ${styles}`}>
       <DialogTitle className="mr-7 truncate">{w.name} · {labels[collection]}</DialogTitle>
@@ -86,6 +90,7 @@ export function SharedItems({ collection, inline = false, search = "" }: { colle
 }
 
 function Library({ w, user, collection, search }: { w: Workspace; user: string; collection: Collection; search: string }) {
+  const tr = useTranslate();
   const [items, setItems] = useState<Item[]>([]);
   const [parent, setParent] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>();
@@ -128,16 +133,16 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
     {error && <p role="alert" className="my-2 text-destructive">{error}</p>}
     {deleting && <Dialog open onOpenChange={open => { if (!open) setDeleting(undefined); }}>
       <DialogContent className={styles} aria-describedby={undefined}>
-        <DialogTitle>Delete {deleting.title} for everyone?</DialogTitle>
+        <DialogTitle>{tr("Delete")} {deleting.title} {tr("for everyone?")}</DialogTitle>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setDeleting(undefined)}>Cancel</Button>
+          <Button variant="ghost" onClick={() => setDeleting(undefined)}>{tr("Cancel")}</Button>
           <Button variant="destructive" onClick={() => {
             setDeleting(undefined);
             void run(async () => {
               await request("sharedDelete", { workspace, id: deleting.id, revision: deleting.revision });
               await refresh();
             });
-          }}>Delete</Button>
+          }}>{tr("Delete")}</Button>
         </div>
       </DialogContent>
     </Dialog>}
@@ -155,41 +160,41 @@ function Library({ w, user, collection, search }: { w: Workspace; user: string; 
           if (draft.kind === "folder" || draft.kind === "space") setParent(id);
         });
       }}>
-        <Input autoFocus required maxLength={200} aria-label="Title" name="title" defaultValue={draft.title} placeholder={names[draft.kind] + " name"} />
-        {(draft.kind === "page" || draft.kind === "issue") && <textarea name="body" aria-label="Content" className="min-h-44 rounded-lg border border-border bg-background p-3 select-text"
-          defaultValue={draft.body} placeholder={draft.kind === "issue" ? "Description" : "Write in Markdown…"} />}
+        <Input autoFocus required maxLength={200} aria-label={tr("Title")} name="title" defaultValue={draft.title} placeholder={names[draft.kind] + " name"} />
+        {(draft.kind === "page" || draft.kind === "issue") && <textarea name="body" aria-label={tr("Content")} className="min-h-44 rounded-lg border border-border bg-background p-3 select-text"
+          defaultValue={draft.body} placeholder={draft.kind === "issue" ? tr("Description") : tr("Write in Markdown…")} />}
         {draft.kind === "issue" && <div className="flex flex-wrap gap-3">
-          <select className="rounded-full border border-border bg-background px-3 py-1" name="state" aria-label="Status" defaultValue={draft.state}>
+          <select className="rounded-full border border-border bg-background px-3 py-1" name="state" aria-label={tr("Status")} defaultValue={draft.state}>
             {(w.workflow?.states ?? ["Open", "In progress", "Done"]).map(state => <option key={state}>{state}</option>)}
           </select>
-          <select className="rounded-full border border-border bg-background px-3 py-1" name="assignee" aria-label="Assignee" defaultValue={draft.assignee ?? ""}>
-            <option value="">Unassigned</option>{w.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          <select className="rounded-full border border-border bg-background px-3 py-1" name="assignee" aria-label={tr("Assignee")} defaultValue={draft.assignee ?? ""}>
+            <option value="">{tr("Unassigned")}</option>{w.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
           {w.workflow?.labels.map(label => <label key={label} className="flex items-center gap-1">
             <input type="checkbox" name="labels" value={label} defaultChecked={draft.labels?.includes(label)} />{label}
           </label>)}
         </div>}
-        <p className="text-muted-foreground">Everyone in {w.name} can view and edit this {names[draft.kind]}.</p>
+        <p className="text-muted-foreground">{tr("Everyone in")} {w.name} {tr("can view and edit this")} {names[draft.kind]}.</p>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={() => { setDraft(undefined); setError(""); }}>Cancel</Button>
-          <Button>{draft.id ? "Save changes" : "Create " + names[draft.kind]}</Button>
+          <Button type="button" variant="ghost" onClick={() => { setDraft(undefined); setError(""); }}>{tr("Cancel")}</Button>
+          <Button>{draft.id ? tr("Save changes") : (tr("Create") + " ") + names[draft.kind]}</Button>
         </div>
       </form> : <>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {parent && <Button variant="ghost" size="sm" onClick={() => setParent(null)}><ArrowLeft />{group?.title ?? labels[collection]}</Button>}
-          <span className="mr-auto text-xs text-muted-foreground">Shared with everyone in {w.name}</span>
-          {!parent && collection !== "issue" && <Button size="sm" variant="outline" onClick={() => create(collection)}><Folder />New {names[collection]}</Button>}
-          <Button size="sm" onClick={() => create(child)}><Plus />New {names[child]}</Button>
+          <span className="mr-auto text-xs text-muted-foreground">{tr("Shared with everyone in")} {w.name}</span>
+          {!parent && collection !== "issue" && <Button size="sm" variant="outline" onClick={() => create(collection)}><Folder />{tr("New")} {names[collection]}</Button>}
+          <Button size="sm" onClick={() => create(child)}><Plus />{tr("New")} {names[child]}</Button>
         </div>
         <div className="max-h-[48dvh] divide-y divide-border overflow-y-auto">
-          {!rows.length && <p className="py-4 text-center text-muted-foreground">No shared {labels[collection].toLowerCase().replace("all ", "")} here.</p>}
+          {!rows.length && <p className="py-4 text-center text-muted-foreground">{tr("No shared")} {labels[collection].toLowerCase().replace("all ", "")} {tr("here.")}</p>}
           {rows.map(row => <div key={row.id} className="flex items-center gap-2 py-1">
             <Button className="min-w-0 flex-1 justify-start font-normal" variant="ghost" onClick={() => edit(row)}>
               {row.kind === collection && collection !== "issue" ? <Folder /> : <FileText />}
               <span className="truncate">{row.title}</span>
             </Button>
-            {row.state && <span className="text-xs text-muted-foreground">{[issueKey(row), ...row.labels ?? [], row.state].filter(Boolean).join(" · ")} · {w.members.find(m => m.id === row.assignee)?.name ?? "Unassigned"}</span>}
-            {(w.owner || row.creator === user) && <Button aria-label={"Delete " + row.title} variant="ghost" size="icon-xs" onClick={() => setDeleting(row)}><Trash2 /></Button>}
+            {row.state && <span className="text-xs text-muted-foreground">{[issueKey(row), ...row.labels ?? [], row.state].filter(Boolean).join(" · ")} · {w.members.find(m => m.id === row.assignee)?.name ?? tr("Unassigned")}</span>}
+            {(w.owner || row.creator === user) && <Button aria-label={(tr("Delete") + " ") + row.title} variant="ghost" size="icon-xs" onClick={() => setDeleting(row)}><Trash2 /></Button>}
           </div>)}
         </div>
         {collection === "issue" && w.sources?.map(source => <TrackerIssues key={source.tracker + source.id} source={source} search={search} />)}

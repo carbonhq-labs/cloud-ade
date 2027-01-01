@@ -1,10 +1,11 @@
+import { displayLocale } from "@/lib/i18n";
 import { SelectField } from "@/components/ui/select-field";
 import { type Metric } from "./report";
 
 export const labels = { minutes: "Machine minutes", usd: "Est. API value", tokens: "Tokens" };
-export const date = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric",
+export const date = (ms: number) => new Date(ms).toLocaleDateString(displayLocale("en-US"), { month: "short", day: "numeric",
   ...new Date(ms).getFullYear() !== new Date().getFullYear() && { year: "numeric" } });
-export const month = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+export const month = (ms: number) => new Date(ms).toLocaleDateString(displayLocale("en-US"), { month: "short", year: "numeric" });
 export const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

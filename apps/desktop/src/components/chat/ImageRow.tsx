@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { fileSrc } from "@/lib/transport";
 import { useState } from "react";
 
@@ -47,6 +48,7 @@ export default function ImageRow({
   images: ImageRef[];
   variant?: Variant;
 }) {
+  const tr = useTranslate();
   const onServer = useSessionPath();
   // Resolved once here rather than per picture, because the viewer needs the
   // same list in the same order — an index that means one picture in the row and
@@ -126,7 +128,7 @@ export default function ImageRow({
           <button
             type="button"
             onClick={() => setOpenIndex(MAX_SHOWN)}
-            aria-label={`Show ${hidden} more image${hidden > 1 ? "s" : ""}`}
+            aria-label={tr("Show {{0}} more image{{1}}", hidden, hidden > 1 ? "s" : "")}
             className="size-20 rounded-md bg-card text-chat text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             +{hidden}
@@ -144,7 +146,7 @@ export default function ImageRow({
           onClick={() => setOpenIndex(MAX_SHOWN)}
           className="text-chat text-muted-foreground transition-colors hover:text-foreground"
         >
-          +{hidden} more image{hidden > 1 ? "s" : ""}
+          +{hidden} {tr("more image")}{hidden > 1 ? "s" : ""}
         </button>
       )}
 

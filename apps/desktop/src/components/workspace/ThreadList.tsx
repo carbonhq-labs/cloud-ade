@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { Check, ListFilter, Search, SlidersHorizontal, ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
   meta: (thread: Thread) => ReactNode;
   actions: (thread: Thread) => ReactNode;
 }) {
+  const tr = useTranslate();
   const [filter, setFilter] = useState("All");
   const [project, setProject] = useState("");
   const [query, setQuery] = useState<string>();
@@ -56,7 +58,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
               <OwnerAvatar />
               <span className="managed-title thread-fade min-w-0 flex-1 text-ui leading-5">{title}</span>
               <span className="w-14 shrink-0 text-right text-xs group-hover/managed:hidden group-focus-within/managed:hidden">
-                {busy(thread) ? <ThreadActivity sessionId={id} label="Working" /> : <RowAge iso={thread.modified} />}
+                {busy(thread) ? <ThreadActivity sessionId={id} label={tr("Working")} /> : <RowAge iso={thread.modified} />}
               </span>
             </span>
             {!compact && <span className="thread-fade flex h-4 w-full items-center gap-1.5 pl-6 text-xs leading-4">
@@ -85,10 +87,10 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
       </div>
       {iconButton("Search threads", <Search />, () => setQuery(query === undefined ? "" : undefined))}
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost" aria-label="Filter by project"
+        <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost" aria-label={tr("Filter by project")}
           className={project ? "bg-muted" : "text-muted-foreground"}><ListFilter /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setProject("")}>All projects{!project && <Check className="ml-auto" />}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setProject("")}>{tr("All projects")}{!project && <Check className="ml-auto" />}</DropdownMenuItem>
           {projects.map(p => <DropdownMenuItem key={p.path} onSelect={() => setProject(p.path)}>
             {p.name}{project === p.path && <Check className="ml-auto" />}</DropdownMenuItem>)}
         </DropdownMenuContent>
@@ -96,7 +98,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
       {iconButton(compact ? "Show details" : "Compact rows", <SlidersHorizontal />, () => setCompact(!compact))}
       {iconButton(startLabel ?? "Start thread", <Plus />, start)}
     </div>
-    {query !== undefined && <Input autoFocus className="mb-2 h-8 rounded-full" value={query} placeholder="Search threads…"
+    {query !== undefined && <Input autoFocus className="mb-2 h-8 rounded-full" value={query} placeholder={tr("Search threads…")}
       onKeyDown={e => { if (e.key === "Escape") setQuery(undefined); }} onChange={e => setQuery(e.target.value)} />}
     <div className="min-h-0 overflow-auto">
       {groups.filter(g => selected === "All" || g.name === selected).map(({ name, items }) =>
@@ -110,7 +112,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
           {!folded.includes(name) && items.map(row)}
         </section>)}
       {!matches.length && <div className="mt-10 text-center text-ui text-muted-foreground">
-        {threads.length ? "No matching threads" : <Button variant="outline" size="sm" onClick={start}><Plus />{startLabel ?? "Start a thread"}</Button>}
+        {threads.length ? tr("No matching threads") : <Button variant="outline" size="sm" onClick={start}><Plus />{startLabel ?? tr("Start a thread")}</Button>}
       </div>}
     </div>
   </div>;

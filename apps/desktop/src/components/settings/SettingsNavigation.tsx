@@ -1,6 +1,7 @@
+import { useTranslate } from "@/lib/i18n";
 import { IS_MAC } from "@/lib/platform";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   Shield, Gift, FlaskConical, PanelsTopLeft, MonitorSmartphone, Import, NotebookPen, GitBranch, ListFilter, ShieldCheck, Container, History, GitPullRequest, Activity, CircleUser, ListChecks, Bell, Building2, ChartColumn, Cloud, CreditCard, FolderGit2, Users, Blocks, Boxes, Info, Cpu, Keyboard, MessageSquareText,
   ChartNoAxesCombined, Gauge, HardDrive, Mic, Newspaper, Paintbrush, Plug, Search, X,
@@ -20,7 +21,7 @@ import { SHORTCUTS, SHORTCUT_GROUPS } from "@/lib/shortcuts";
 
 export const SETTINGS_TABS = [
   { id: "general", label: "General", Icon: PanelsTopLeft, group: "", rows: [
-    "Interface", "Sidebar pages", "Open PR links in",
+    "Interface", "Language", "Sidebar pages", "Open PR links in",
     "Desktop app", "Switch to existing tab", "Open preview links in", "Open external links in", "Open files in",
     "Search engine", "Start at login", "Show in menu bar", "Menu bar organization", "Menu bar item",
     "Input", "Enter behavior", "⌘/Ctrl+Enter behavior", "⌥/Alt+Enter behavior", "Microphone",
@@ -127,6 +128,7 @@ const HOSTED_ROWS = new Set([
 type PickResult = (tab: SettingsTab, row?: string) => void;
 
 function Results({ query, onPick }: { query: string; onPick: PickResult }) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const { pagesEnabled } = useFeatureFlags();
   const boardOn = useBoardEnabled();
@@ -175,25 +177,26 @@ function Results({ query, onPick }: { query: string; onPick: PickResult }) {
       }
       rows.push(...DIGIT_CHORDS.map(c => c.label));
     }
-    const match = matches(page.group + " " + page.label);
-    const hits = [...new Set(rows)].filter(row => matches(row) || (!match && matches(page.label + " " + row)));
+    const name = [page.group, page.label, tr(page.group), tr(page.label)].join(" ");
+    const match = matches(name);
+    const hits = [...new Set(rows)].filter(row => matches(row + " " + tr(row)) || (!match && matches(name + " " + row + " " + tr(row))));
     return match || hits.length ? [{ page, hits, match }] : [];
   });
   results.sort((a, b) => Number(b.match) - Number(a.match));
 
   return (
-    <nav aria-label="Settings search results" className="flex flex-col gap-3">
-      {!results.length && <p role="status" className="px-2 py-3 text-ui text-muted-foreground">No matching settings</p>}
+    <nav aria-label={tr("Settings search results")} className="flex flex-col gap-3">
+      {!results.length && <p role="status" className="px-2 py-3 text-ui text-muted-foreground">{tr("No matching settings")}</p>}
       {results.map(({ page: { id, label, Icon }, hits, match }) => (
         <div key={id}>
           {match ? (
-            <button type="button" className="settings-link" onClick={() => onPick(id)}><Icon />{label}</button>
+            <button type="button" className="settings-link" onClick={() => onPick(id)}><Icon />{tr(label)}</button>
           ) : (
-            <div className="settings-result-heading"><Icon />{label}</div>
+            <div className="settings-result-heading"><Icon />{tr(label)}</div>
           )}
           {hits.map(row => (
             <button key={row} type="button" className="settings-link settings-result" onClick={() => onPick(id, row)}>
-              {row}
+              {tr(row)}
             </button>
           ))}
         </div>
@@ -209,6 +212,7 @@ export default function SettingsNavigation({ tab, onTabChange, onResult, panelId
   panelId: string;
   focusOnMount: boolean;
 }) {
+  const tr = useTranslate();
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -222,7 +226,8 @@ export default function SettingsNavigation({ tab, onTabChange, onResult, panelId
   const { refs, onKeyDown } = useRovingGroup(tabs.length, index, next => onTabChange(tabs[next].id));
   const search = query.trim();
 
-  useEffect(() => { if (focusOnMount) refs.current[index]?.focus(); }, []);
+  const focusInitial = useEffectEvent(() => { if (focusOnMount) refs.current[index]?.focus(); });
+  useEffect(() => { focusInitial(); }, []);
   useEffect(() => { setQuery(""); }, [tab]);
   useEffect(() => {
     if (!search) refs.current[index]?.scrollIntoView({ block: "nearest" });
@@ -251,27 +256,27 @@ export default function SettingsNavigation({ tab, onTabChange, onResult, panelId
   }
 
   return (
-    <aside className="settings-nav" aria-label="Settings navigation" onKeyDown={handleKey}>
+    <aside className="settings-nav" aria-label={tr("Settings navigation")} onKeyDown={handleKey}>
       <div className="settings-search">
         <Search aria-hidden />
-        <input ref={input} aria-label="Search settings" placeholder="Search settings" value={query} spellCheck={false}
+        <input ref={input} aria-label={tr("Search settings")} placeholder={tr("Search settings")} value={query} spellCheck={false}
           onChange={event => { setQuery(event.target.value); list.current!.scrollTop = 0; }} />
-        {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><X /></button>}
+        {query && <button type="button" aria-label={tr("Clear search")} onClick={() => { setQuery(""); input.current?.focus(); }}><X /></button>}
       </div>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-2">
         {search && <Results query={search} onPick={(page, row) => {
           setQuery("");
           onResult(page, row);
         }} />}
-        <div hidden={!!search} role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={onKeyDown}>
+        <div hidden={!!search} role="tablist" aria-label={tr("Settings")} aria-orientation="vertical" onKeyDown={onKeyDown}>
           {catalog.map(({ id, label, Icon, group, disabled }, i) => (
             <Fragment key={id}>
-              {group && group !== catalog[i - 1]?.group && <div aria-hidden className="settings-nav-heading">{group}</div>}
-              <button type="button" role="tab" disabled={disabled} aria-description={disabled ? "Unavailable in this workspace" : undefined}
+              {group && group !== catalog[i - 1]?.group && <div aria-hidden className="settings-nav-heading">{tr(group)}</div>}
+              <button type="button" role="tab" disabled={disabled} aria-description={disabled ? tr("Unavailable in this workspace") : undefined}
                 ref={el => { if (!disabled) refs.current[tabs.findIndex(t => t.id === id)] = el; }}
                 id={`${panelId}-${id}`} aria-selected={tab === id} aria-controls={`${panelId}-panel`}
                 tabIndex={tab === id ? 0 : -1} onClick={() => onTabChange(id)} className="settings-link">
-                <Icon />{label}
+                <Icon />{tr(label)}
               </button>
             </Fragment>
           ))}

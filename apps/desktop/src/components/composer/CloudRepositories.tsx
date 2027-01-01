@@ -1,3 +1,4 @@
+import { useTranslate, translate } from "@/lib/i18n";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Minus, Plus } from "lucide-react";
 import GitHubIcon from "@/components/GitHubIcon";
@@ -47,7 +48,7 @@ function SearchMenu({ trigger, label, children, footer, load }: {
     fetchNames().then(result => {
       if (active) { setNames(result); setStatus(""); }
     }, () => {
-      if (active) setStatus("Couldn’t refresh from GitHub. Check GitHub CLI sign-in.");
+      if (active) setStatus(translate("Couldn’t refresh from GitHub. Check GitHub CLI sign-in."));
     });
     return () => { active = false; };
   }, [open]);
@@ -84,11 +85,12 @@ function SearchMenu({ trigger, label, children, footer, load }: {
 }
 
 export default function CloudRepositories({ items, onChange, onAttach, loadBranches, discover, connect }: CloudRepositoryProps) {
+  const tr = useTranslate();
   const selected = items.filter((item, index) => !index || item.selected);
   if (!selected.length) return null;
   const count = selected.length === 1 ? "1 repo" : selected.length + " repos";
   return <DropdownMenu>
-    <DropdownMenuTrigger type="button" className="destination-picker ml-auto" aria-label={"GitHub repositories, " + count}>
+    <DropdownMenuTrigger type="button" className="destination-picker ml-auto" aria-label={(tr("GitHub repositories,") + " ") + count}>
       <GitHubIcon />{count}<ChevronDown />
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side="bottom" className="w-80"
@@ -104,11 +106,11 @@ export default function CloudRepositories({ items, onChange, onAttach, loadBranc
         if (!onChange) return <DropdownMenuLabel key={repo} className="flex h-7 items-center gap-2 px-2 text-ui font-normal text-foreground">
           {summary}
         </DropdownMenuLabel>;
-        return <SearchMenu key={repo} label="Search branches" load={loadBranches && (() => loadBranches(repo))} trigger={
+        return <SearchMenu key={repo} label={tr("Search branches")} load={loadBranches && (() => loadBranches(repo))} trigger={
           <DropdownMenuSubTrigger className={row} aria-label={repo + ", " + current}
             trailingIcon={<ChevronRight className="size-3! text-muted-foreground/60" />}>{summary}</DropdownMenuSubTrigger>
         } footer={index > 0 && <DropdownMenuItem className={row} onSelect={() => onChange(repo, null)}>
-          <Minus className={mark} />Remove repository
+          <Minus className={mark} />{tr("Remove repository")}
         </DropdownMenuItem>}>
           {(query, remote) => {
             const names = [...new Set([defaultBranch, current, ...remote, ...branches].filter(Boolean))];
@@ -118,36 +120,36 @@ export default function CloudRepositories({ items, onChange, onAttach, loadBranc
               <DropdownMenuRadioGroup value={current} onValueChange={name => onChange(repo, name)}>
                 {matches.map(name => <DropdownMenuRadioItem className="h-7 cursor-pointer gap-2 pl-2 text-ui" key={name} value={name}>
                   <GitBranchIcon className={mark} /><span className="truncate">{name}</span>
-                  {name === defaultBranch && <span className="ml-auto text-xs text-muted-foreground/70">Default</span>}
+                  {name === defaultBranch && <span className="ml-auto text-xs text-muted-foreground/70">{tr("Default")}</span>}
                 </DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
               {custom ? <DropdownMenuItem className={row} onSelect={() => onChange(repo, query)}>
-                <GitBranchIcon className={mark} /><span className="truncate">Use {query}</span>
-              </DropdownMenuItem> : !matches.length && <DropdownMenuLabel>No branches found</DropdownMenuLabel>}
+                <GitBranchIcon className={mark} /><span className="truncate">{tr("Use")} {query}</span>
+              </DropdownMenuItem> : !matches.length && <DropdownMenuLabel>{tr("No branches found")}</DropdownMenuLabel>}
             </>;
           }}
         </SearchMenu>;
       })}
       {onChange && <>
         <DropdownMenuSeparator />
-        <SearchMenu label="Search repositories" load={discover} trigger={
+        <SearchMenu label={tr("Search repositories")} load={discover} trigger={
           <DropdownMenuSubTrigger className={row} trailingIcon={false}>
-            <Plus className={mark} />Add repositories
+            <Plus className={mark} />{tr("Add repositories")}
           </DropdownMenuSubTrigger>
         } footer={onAttach && <DropdownMenuItem className={row} onSelect={() => onAttach()}>
-          <Plus className={mark} />Attach repository
+          <Plus className={mark} />{tr("Attach repository")}
         </DropdownMenuItem>}>
           {(query, remote, status) => {
             const known = new Set(items.map(item => item.repo.toLowerCase()));
             const match = (repo: string) => repo.toLowerCase().includes(query.toLowerCase());
             const matches = items.slice(1).filter(item => !item.selected && match(item.repo));
             const other = connect ? remote.filter(repo => !known.has(repo.toLowerCase()) && match(repo)) : [];
-            if (!matches.length && !other.length && !status) return <DropdownMenuLabel>No repositories found</DropdownMenuLabel>;
+            if (!matches.length && !other.length && !status) return <DropdownMenuLabel>{tr("No repositories found")}</DropdownMenuLabel>;
             return <>{matches.map(item => <DropdownMenuItem className={row} key={item.repo}
               onSelect={() => onChange(item.repo, item.branch || item.defaultBranch)}>
               <GitHubIcon className={mark} /><span className="truncate">{item.repo}</span>
             </DropdownMenuItem>)}
-            {!!other.length && <DropdownMenuLabel>Connect to Cloud</DropdownMenuLabel>}
+            {!!other.length && <DropdownMenuLabel>{tr("Connect to Cloud")}</DropdownMenuLabel>}
             {other.slice(0, 100).map(repo => <DropdownMenuItem className={row} key={repo} onSelect={() => connect?.(repo)}>
               <GitHubIcon className={mark} /><span className="truncate">{repo}</span>
             </DropdownMenuItem>)}</>;

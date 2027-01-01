@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -8,6 +9,7 @@ export default function AtomLookPicker({ look, onPick, onClose }: {
   onPick: (model: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const tr = useTranslate();
   const [draft, setDraft] = useState(look);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -25,12 +27,12 @@ export default function AtomLookPicker({ look, onPick, onClose }: {
   return (
     <Dialog open onOpenChange={open => !open && !saving && onClose()}>
       <DialogContent className="max-w-sm" aria-describedby={undefined} dismissible={!saving} showClose={!saving}>
-        <DialogTitle>Choose look</DialogTitle>
+        <DialogTitle>{tr("Choose look")}</DialogTitle>
         <fieldset disabled={saving}><AtomAppearance look={draft} onChange={setDraft} /></fieldset>
         {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button disabled={saving || draft === look} onClick={() => void save()}>Save</Button>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>{tr("Cancel")}</Button>
+          <Button disabled={saving || draft === look} onClick={() => void save()}>{tr("Save")}</Button>
         </div>
       </DialogContent>
     </Dialog>

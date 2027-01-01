@@ -28,6 +28,7 @@ pub fn install(app: &AppHandle) -> anyhow::Result<()> {
     let open = MenuItem::with_id(app, "tray-open", "Open Carbon", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit Carbon…", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
+    app.manage(TrayLabels { open, quit });
     let icon = app
         .default_window_icon()
         .ok_or_else(|| anyhow::anyhow!("Missing Carbon icon"))?
@@ -91,4 +92,18 @@ pub fn set_menu_bar(app: AppHandle, visible: bool, count: Option<u32>) -> Result
 #[tauri::command]
 pub fn has_tray(app: AppHandle) -> bool {
     app.tray_by_id(ID).is_some()
+}
+
+struct TrayLabels {
+    open: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+/// Linux cannot replace a tray menu once installed, but can rename its items.
+pub fn localize(app: &AppHandle, labels: &std::collections::HashMap<String, String>) -> tauri::Result<()> {
+    if let Some(items) = app.try_state::<TrayLabels>() {
+        items.open.set_text(labels.get("Open Carbon").map_or("Open Carbon", String::as_str))?;
+        items.quit.set_text(labels.get("Quit Carbon…").map_or("Quit Carbon…", String::as_str))?;
+    }
+    Ok(())
 }

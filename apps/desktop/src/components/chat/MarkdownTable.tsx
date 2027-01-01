@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { Check, Copy } from "lucide-react";
 import { memo, useRef, type ComponentProps } from "react";
 
@@ -9,8 +10,8 @@ import { serializeTable, type TableFormat } from "@/lib/markdownTable";
 /// also what the trigger itself copies.
 const FORMATS: { format: TableFormat; label: string }[] = [
   { format: "markdown", label: "Markdown" },
-  { format: "csv", label: "CSV" },
-  { format: "tsv", label: "TSV" },
+  { format: "csv", get label() { return translate("CSV"); } },
+  { format: "tsv", get label() { return translate("TSV"); } },
 ];
 
 /// Reads the rendered table rather than re-parsing markdown — the DOM is the
@@ -26,6 +27,7 @@ function cells(table: HTMLTableElement): string[][] {
 /// place, and the copy control opens its format menu on hover — Streamdown's
 /// holds the menu behind React state only a click reaches.
 function MarkdownTableImpl({ children, ...props }: ComponentProps<"table"> & { node?: unknown }) {
+  const tr = useTranslate();
   const table = useRef<HTMLTableElement>(null);
   const [copied, copyText] = useCopied<TableFormat>(2000);
   const { node: _node, ...rest } = props;
@@ -50,7 +52,7 @@ function MarkdownTableImpl({ children, ...props }: ComponentProps<"table"> & { n
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="Copy table"
+            aria-label={tr("Copy table")}
             onClick={() => void copy("markdown")}
           >
             {copied ? <Check /> : <Copy />}

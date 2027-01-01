@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import GitHubIcon from "@/components/GitHubIcon";
 import LinearIcon from "@/components/LinearIcon";
 import Segmented from "@/components/Segmented";
@@ -46,12 +47,13 @@ export default function IssueTrackerChips({
   onPick?: (tracker: IssueTracker) => void;
   className?: string;
 }) {
+  const tr = useTranslate();
   return (
     <Segmented
       value={tracker}
       options={OPTIONS}
       onPick={onPick}
-      label="Tracker"
+      label={tr("Tracker")}
       className={className}
     />
   );

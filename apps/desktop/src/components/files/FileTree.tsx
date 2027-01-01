@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@/lib/transport";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -44,6 +45,7 @@ export default function FileTree({
   /// thrown away.
   filtering: boolean;
 }) {
+  const tr = useTranslate();
   const [listings, setListings] = useState<Map<string, DirEntry[]>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Which row the keyboard is on, as a path rather than an index, so a row that
@@ -210,7 +212,7 @@ export default function FileTree({
   if (rows.length === 0) {
     return (
       <p className={cn("px-3 py-6 text-ui text-muted-foreground", filtering && "hidden")}>
-        {listings.has(ROOT) ? "This directory is empty." : "Reading the directory…"}
+        {listings.has(ROOT) ? tr("This directory is empty.") : tr("Reading the directory…")}
       </p>
     );
   }

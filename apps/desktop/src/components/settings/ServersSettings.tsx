@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { IS_MAC, LOCAL_MACHINE, LOCAL_MACHINE_LOWER } from "@/lib/platform";
 import {
   ArrowLeftOutline18,
@@ -48,20 +49,20 @@ type Tone = "ok" | "busy" | "bad" | "off";
 /// A machine's status in a word or two, for its row and its pane's subtitle.
 /// The full sentence, where there is one, is the pane's callout.
 export function statusOf(server: ServerInfo): { label: string; tone: Tone } {
-  if (!server.on) return { label: "Off", tone: "off" };
-  if (server.status === "waking") return { label: "Waking…", tone: "busy" };
-  if (server.status === "connecting") return { label: server.stage ? STAGE_LABELS[server.stage] : "Connecting…", tone: "busy" };
+  if (!server.on) return { label: translate("Off"), tone: "off" };
+  if (server.status === "waking") return { label: translate("Waking…"), tone: "busy" };
+  if (server.status === "connecting") return { label: server.stage ? STAGE_LABELS[server.stage] : translate("Connecting…"), tone: "busy" };
   if (server.status === "disconnected") {
     const label =
-      server.fix?.kind === "trust_host" ? "Needs your OK"
-      : server.fix?.kind === "install" ? "Needs setting up"
-      : server.fix?.kind === "new_address" ? "Needs a new address"
-      : "Can't connect";
+      server.fix?.kind === "trust_host" ? translate("Needs your OK")
+      : server.fix?.kind === "install" ? translate("Needs setting up")
+      : server.fix?.kind === "new_address" ? translate("Needs a new address")
+      : translate("Can't connect");
     return { label, tone: "bad" };
   }
-  if (server.restarting) return { label: "Restarts when idle", tone: "ok" };
-  if (server.latest) return { label: "Update available", tone: "ok" };
-  return { label: "Connected", tone: "ok" };
+  if (server.restarting) return { label: translate("Restarts when idle"), tone: "ok" };
+  if (server.latest) return { label: translate("Update available"), tone: "ok" };
+  return { label: translate("Connected"), tone: "ok" };
 }
 
 /// The machine the page opens on: This Mac if its own server is down, then the
@@ -116,6 +117,7 @@ export function Dot({ tone, className }: { tone: Tone; className?: string }) {
 /// the sidebar while it is connected and stay, dimmed, while it is not — its
 /// agents keep running there either way.
 export default function ServersSettings({ reveal, initial }: { reveal?: string; initial?: string }) {
+  const tr = useTranslate();
   const servers = useServers();
   const local = useLocalServer();
   const [adding, setAdding] = useState(false);
@@ -246,7 +248,7 @@ export default function ServersSettings({ reveal, initial }: { reveal?: string; 
       <SettingsHeaderAction>
         <Button data-setting="Add server" variant="secondary" size="sm" className="ml-auto" onClick={() => setAdding(true)}>
           <PlusOutline18 data-icon="inline-start" className="size-3.5" />
-          Add server
+          {tr("Add server")}
         </Button>
       </SettingsHeaderAction>
 
@@ -263,7 +265,7 @@ export default function ServersSettings({ reveal, initial }: { reveal?: string; 
         >
           <nav
             ref={nav}
-            aria-label="Servers"
+            aria-label={tr("Servers")}
             className="flex min-w-0 flex-col gap-0.5 bg-foreground/[0.02] p-1.5 @min-[520px]:border-r @min-[520px]:border-border/60 @max-[520px]:group-data-[drilled=true]/split:hidden"
           >
             <Pick
@@ -274,9 +276,9 @@ export default function ServersSettings({ reveal, initial }: { reveal?: string; 
               glyph={LaptopGlyph18}
               tone={localTone}
               name={LOCAL_MACHINE}
-              note={local?.status === "disconnected" ? "Not running" : local?.status === "connecting" ? "Starting…" : "Running"}
+              note={local?.status === "disconnected" ? tr("Not running") : local?.status === "connecting" ? tr("Starting…") : tr("Running")}
             />
-            {servers.length > 0 && <span className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">Remote</span>}
+            {servers.length > 0 && <span className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{tr("Remote")}</span>}
             {servers.map((s) => {
               const status = statusOf(s);
               return (
@@ -296,7 +298,7 @@ export default function ServersSettings({ reveal, initial }: { reveal?: string; 
             })}
             {servers.length === 0 && (
               <p className="px-2 pt-3 text-ui text-muted-foreground">
-                Add a machine you can SSH into, or another Mac with remote access on, to run sessions there.
+                {tr("Add a machine you can SSH into, or another Mac with remote access on, to run sessions there.")}
               </p>
             )}
           </nav>
@@ -312,7 +314,7 @@ export default function ServersSettings({ reveal, initial }: { reveal?: string; 
               }}
             >
               <ArrowLeftOutline18 data-icon="inline-start" className="size-3.5" />
-              Servers
+              {tr("Servers")}
             </Button>
             {current ? (
               <ServerPane
@@ -516,6 +518,7 @@ function ServerPane({
   onKeep: () => void;
   onRemoved: () => void;
 }) {
+  const tr = useTranslate();
   const enter = useEnter();
   const status = statusOf(server);
   const failed = server.on && server.status === "disconnected" && (server.error || server.fix);
@@ -531,7 +534,7 @@ function ServerPane({
       {renaming ? (
         <div className="pb-4">
           <ServerNameField
-            label={`Rename ${server.name}`}
+            label={tr("Rename {{0}}", server.name)}
             initial={server.named ? server.name : ""}
             action="Save"
             placeholder={address}
@@ -557,18 +560,18 @@ function ServerPane({
                   {server.name}
                 </button>
               </h3>
-              <span id={renameHint} className="sr-only">Rename</span>
+              <span id={renameHint} className="sr-only">{tr("Rename")}</span>
             </>
           }
           subtitle={
             <span className={cn(status.tone === "bad" ? "text-destructive" : status.tone === "ok" && "text-foreground")}>
-              <span className="sr-only">Status: </span>
+              <span className="sr-only">{tr("Status:")} </span>
               {status.label}
             </span>
           }
           trailing={
             <Switch
-              aria-label={`Connect to ${server.name}`}
+              aria-label={tr("Connect to {{0}}", server.name)}
               checked={server.on}
               onCheckedChange={(on) => void invoke("set_server_on", { id: server.id, on }, LOCAL).catch(console.error)}
             />
@@ -585,12 +588,12 @@ function ServerPane({
           {server.fix?.kind === "copy" && <CommandChip command={server.fix.command} />}
           {server.fix?.kind === "trust_host" && (
             <Button variant="secondary" size="sm" onClick={() => onTrust(server.fix as TrustHost)}>
-              Check the host key
+              {tr("Check the host key")}
             </Button>
           )}
           {server.fix?.kind === "install" && server.ssh && (
             <Button variant="secondary" size="sm" onClick={onInstall}>
-              Set up Carbon there
+              {tr("Set up Carbon there")}
             </Button>
           )}
           {server.fix?.kind === "new_address" && (
@@ -601,31 +604,31 @@ function ServerPane({
           {(!server.fix || server.fix.kind === "copy") && (
             // A ghost button lines its label up with the sentence above it.
             <Button variant="ghost" size="sm" className="-ml-2.5 text-destructive hover:text-destructive" onClick={retry}>
-              {cloud ? "Resume Cloud" : "Try again"}
+              {cloud ? tr("Resume Cloud") : tr("Try again")}
             </Button>
           )}
         </div>
       )}
 
-      <Section title="Connection">
-        <Fact label={server.ssh ? "Login" : "Address"}>
+      <Section title={tr("Connection")}>
+        <Fact label={server.ssh ? tr("Login") : tr("Address")}>
           <code className="truncate font-mono text-code text-foreground" title={address}>{address}</code>
         </Fact>
         {cloud ? null : wake ? (
           <div data-setting="Wake command" className="py-1">{wake}</div>
         ) : (
           <Fact
-            label="Wake command"
+            label={tr("Wake command")}
             action={
               <Button variant="ghost" size="xs" onClick={onEditWake} data-wake-edit={server.id}>
-                {server.wake ? "Edit" : "Add"}
+                {server.wake ? tr("Edit") : tr("Add")}
               </Button>
             }
           >
             {server.wake ? (
               <code className="truncate font-mono text-code text-foreground" title={server.wake}>{server.wake}</code>
             ) : (
-              <span className="text-muted-foreground">None</span>
+              <span className="text-muted-foreground">{tr("None")}</span>
             )}
           </Fact>
         )}
@@ -636,22 +639,22 @@ function ServerPane({
         )}
       </Section>
 
-      <Section title="Release">
+      <Section title={tr("Release")}>
         <Fact
-          label="Channel"
+          label={tr("Channel")}
           action={
             <Segmented
-              label="Release channel"
+              label={tr("Release channel")}
               value={server.beta ? "beta" : "stable"}
               onPick={(v) => void invoke("set_server_beta", { id: server.id, beta: v === "beta" }, LOCAL).catch(console.error)}
               options={[
-                { value: "stable", label: "Stable" },
-                { value: "beta", label: "Beta" },
+                { value: "stable", label: tr("Stable") },
+                { value: "beta", label: tr("Beta") },
               ]}
             />
           }
         >
-          <span className="truncate text-muted-foreground">{server.release ? `Runs v${server.release}` : "Not known yet"}</span>
+          <span className="truncate text-muted-foreground">{server.release ? tr("Runs v{{0}}", server.release) : tr("Not known yet")}</span>
         </Fact>
         {/* Off-line, it stays only to show a check's or an update's answer. */}
         {(server.status === "connected" || update.checking || update.said) && (
@@ -660,14 +663,14 @@ function ServerPane({
       </Section>
 
       <div className="flex items-center gap-2 border-t border-border/60 pt-4">
-        <span className="min-w-0 flex-1 text-ui text-muted-foreground">Its agents keep running there.</span>
+        <span className="min-w-0 flex-1 text-ui text-muted-foreground">{tr("Its agents keep running there.")}</span>
         {removing ? (
           // Asked in place, the transcription models' own reading: a modal is
           // more than forgetting an address is worth.
           <CancelOrConfirm verb="Remove" autoFocus onCancel={onKeep} onConfirm={onRemoved} />
         ) : (
           <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={onRemove} data-remove>
-            Remove server
+            {tr("Remove server")}
           </Button>
         )}
       </div>
@@ -693,6 +696,7 @@ function UpdateLine({
   onChange: (next: UpdateState) => void;
   onCheck: () => void;
 }) {
+  const tr = useTranslate();
   const update = () => {
     onChange({ busy: true, said: undefined });
     invoke<string>("update_server", { server: server.id }, LOCAL)
@@ -728,12 +732,12 @@ function UpdateLine({
               void invoke("restart_server_now", { server: server.id }, LOCAL).catch((e) => onChange({ said: String(e) }));
             }}
           >
-            <span>Stops running agents.</span>
+            <span>{tr("Stops running agents.")}</span>
           </CancelOrConfirm>
         ) : (
           <Button variant="ghost" size="sm" onClick={() => onChange({ asking: true, said: undefined })}>
             <ArrowRotateClockwiseOutline18 data-icon="inline-start" className="size-3.5" />
-            Restart now
+            {tr("Restart now")}
           </Button>
         )}
       </>
@@ -750,7 +754,7 @@ function UpdateLine({
             void invoke("ignore_server_update", { id: server.id, version: server.latest }, LOCAL).catch(console.error)
           }
         >
-          Ignore
+          {tr("Ignore")}
         </Button>
         <Button variant="secondary" size="sm" disabled={state.busy} onClick={update}>
           {/* The spinner carries the icon's mark, so the label doesn't shift when it swaps in. */}
@@ -759,7 +763,7 @@ function UpdateLine({
           ) : (
             <CircleArrowUpOutline18 data-icon="inline-start" className="size-3.5" />
           )}
-          Update
+          {tr("Update")}
         </Button>
       </>
     );
@@ -769,9 +773,9 @@ function UpdateLine({
   } else {
     line = (
       <>
-        {label(<span className="text-muted-foreground">Checked hourly.</span>)}
+        {label(<span className="text-muted-foreground">{tr("Checked hourly.")}</span>)}
         <Button variant="ghost" size="sm" onClick={onCheck}>
-          Check now
+          {tr("Check now")}
         </Button>
       </>
     );
@@ -794,6 +798,7 @@ function UpdateLine({
 /// another Mac's Add server. A switch here, under its own heading: on the old
 /// row it read as turning the Mac off, which a labelled section no longer does.
 function MacPane() {
+  const tr = useTranslate();
   const server = useLocalServer();
   const enter = useEnter();
   const remote = useRemoteAccess().remote ?? { on: false, address: null, error: null };
@@ -813,31 +818,31 @@ function MacPane() {
         }
         subtitle={
           down ? (
-            <span className="text-destructive">{server.error ?? `The server on ${LOCAL_MACHINE_LOWER} is not running.`}</span>
+            <span className="text-destructive">{server.error ?? tr("The server on {{0}} is not running.", LOCAL_MACHINE_LOWER)}</span>
           ) : (
-            "Runs your sessions, with Carbon open or closed."
+            tr("Runs your sessions, with Carbon open or closed.")
           )
         }
       />
-      <Section title="Remote access">
+      <Section title={tr("Remote access")}>
         <div className="flex items-center gap-4 py-1">
           <p className={cn("min-w-0 flex-1 text-ui", remote.error ? "text-destructive" : "text-muted-foreground")}>
             {starting ? (
               <span className="inline-flex items-center gap-1.5">
                 <Spinner className="size-3" />
-                Starting remote access. The first time takes about 30 seconds.
+                {tr("Starting remote access. The first time takes about 30 seconds.")}
               </span>
             ) : (
-              (remote.error ?? `Lets your other ${IS_MAC ? "Macs" : "devices"} and your iPhone reach ${LOCAL_MACHINE_LOWER}'s sessions while it is awake.`)
+              (remote.error ?? tr("Lets your other {{0}} and your iPhone reach {{1}}'s sessions while it is awake.", IS_MAC ? "Macs" : "devices", LOCAL_MACHINE_LOWER))
             )}
           </p>
-          <Switch aria-label="Remote access" checked={remote.on} onCheckedChange={setOn} />
+          <Switch aria-label={tr("Remote access")} checked={remote.on} onCheckedChange={setOn} />
         </div>
         {remote.on && remote.address && (
           <div className={cn("flex flex-col gap-1.5 pt-1", enter)}>
             <RemoteStrip address={remote.address} onPair={() => setPairing(true)} />
             <p className="text-ui text-muted-foreground">
-              Paste the address and token into Add server on another Mac, or scan the code from the iPhone.
+              {tr("Paste the address and token into Add server on another Mac, or scan the code from the iPhone.")}
             </p>
           </div>
         )}
@@ -851,15 +856,16 @@ function MacPane() {
 /// Both halves of Add server's form, and the phone's QR. The token is fetched
 /// on Copy alone and never held here.
 function RemoteStrip({ address, onPair }: { address: string; onPair: () => void }) {
+  const tr = useTranslate();
   const [copied, copy] = useCopied<"address" | "token">();
   return (
     <div className="flex h-8 w-full min-w-0 items-center rounded-md border border-border dark:border-input">
       <code className="flex-1 truncate pl-3 font-mono text-code text-foreground">{address}</code>
-      <CopyIcon label="Copy address" done={copied === "address"} onClick={() => void copy(address, "address")} />
+      <CopyIcon label={tr("Copy address")} done={copied === "address"} onClick={() => void copy(address, "address")} />
       <span aria-hidden className="h-full w-px bg-border dark:bg-input" />
       <code className="w-24 shrink-0 truncate pl-3 font-mono text-code text-muted-foreground">••••••••••</code>
       <CopyIcon
-        label="Copy token"
+        label={tr("Copy token")}
         done={copied === "token"}
         onClick={() =>
           void invoke<string>("remote_access_token", {}, LOCAL)
@@ -868,7 +874,7 @@ function RemoteStrip({ address, onPair }: { address: string; onPair: () => void 
         }
       />
       <span aria-hidden className="h-full w-px bg-border dark:bg-input" />
-      <button type="button" aria-label="Pair an iPhone" onClick={onPair} className={STRIP_ICON}>
+      <button type="button" aria-label={tr("Pair an iPhone")} onClick={onPair} className={STRIP_ICON}>
         <QrcodeOutline18 className="size-3.5" />
       </button>
     </div>
@@ -881,8 +887,9 @@ const STRIP_ICON =
   "mx-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-muted-foreground outline-none transition-colors duration-150 ease-out hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50";
 
 function CopyIcon({ label, done, onClick }: { label: string; done: boolean; onClick: () => void }) {
+  const tr = useTranslate();
   return (
-    <button type="button" aria-label={done ? `${label.replace("Copy ", "")} copied` : label} onClick={onClick} className={STRIP_ICON}>
+    <button type="button" aria-label={done ? tr("{{0}} copied", label.replace("Copy ", "")) : label} onClick={onClick} className={STRIP_ICON}>
       {/* Both glyphs stay mounted and cross-fade, so the check eases in and back out. */}
       <span className="relative flex size-3.5">
         <CheckOutline18 aria-hidden className={cn("absolute inset-0 size-3.5", SWAP, done ? SHOWN : HIDDEN)} />
@@ -902,6 +909,7 @@ function WakeField({
   onSave: (wake: string | null) => Promise<void>;
   onCancel: () => void;
 }) {
+  const tr = useTranslate();
   const [text, setText] = useState(initial ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -935,7 +943,7 @@ function WakeField({
       }}
       className="flex flex-col gap-1.5"
     >
-      <span className="text-ui font-medium">Wake command</span>
+      <span className="text-ui font-medium">{tr("Wake command")}</span>
       <div className="flex gap-1.5">
         <Input
           value={text}
@@ -944,7 +952,7 @@ function WakeField({
             setProblem(null);
           }}
           placeholder={WAKE_PLACEHOLDER}
-          aria-label="Wake command"
+          aria-label={tr("Wake command")}
           aria-invalid={!!problem}
           aria-describedby={wakeDescribedBy(noteId, problem)}
           onPaste={refuseLines(setProblem)}
@@ -958,15 +966,15 @@ function WakeField({
         />
         {/* Open while a save runs: the save goes on, and closes no later editor. */}
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {tr("Cancel")}
         </Button>
         {initial && (
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void save(null)}>
-            Clear
+            {tr("Clear")}
           </Button>
         )}
         <Button type="submit" variant="secondary" size="sm" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? tr("Saving…") : tr("Save")}
         </Button>
       </div>
       <WakeNote id={noteId} problem={problem} />
@@ -978,11 +986,12 @@ function WakeField({
 /// sits in an alert region drawn all along, so a refused paste, a refused save
 /// and a save the server failed are all announced.
 function WakeNote({ id, problem, optional = false }: { id: string; problem: string | null; optional?: boolean }) {
+  const tr = useTranslate();
   return (
     <>
       {!problem && (
         <p id={`${id}-hint`} className="text-ui text-muted-foreground">
-          {optional ? `Optional. ${WAKE_HINT}` : WAKE_HINT}
+          {optional ? tr("Optional. {{0}}", WAKE_HINT) : WAKE_HINT}
         </p>
       )}
       <p id={`${id}-problem`} role="alert" className={problem ? "text-ui text-destructive" : "sr-only"}>
@@ -1014,6 +1023,7 @@ function splitConnectLine(text: string): { url: string; token?: string } {
 /// The row's own question once a tunnel restarted: the token is kept, so the
 /// new address is all it needs. A pasted connect line is taken whole.
 function NewAddressField({ onSave }: { onSave: (url: string) => Promise<void> }) {
+  const tr = useTranslate();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1036,13 +1046,13 @@ function NewAddressField({ onSave }: { onSave: (url: string) => Promise<void> })
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="wss://…opentunnel.xyz"
-          aria-label="New address"
+          aria-label={tr("New address")}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
         />
         <Button type="submit" variant="secondary" size="sm" disabled={busy || !url.trim()}>
-          {busy ? "Connecting…" : "Connect"}
+          {busy ? tr("Connecting…") : tr("Connect")}
         </Button>
       </div>
       {error && <p className="text-ui text-destructive">{error}</p>}
@@ -1060,6 +1070,7 @@ function asFailure(err: unknown): Failure {
 /// with it, forwards the server's port, reads its token and starts it if it is
 /// stopped. Address and token is for a server reached some other way.
 export function AddServer({ onClose }: { onClose: () => void }) {
+  const tr = useTranslate();
   const [installing, setInstalling] = useState<{ line: string; name: string; connect: () => Promise<string> } | null>(null);
   const [viaSsh, setViaSsh] = useState(true);
   const [line, setLine] = useState("");
@@ -1154,16 +1165,16 @@ export function AddServer({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="grid-cols-[minmax(0,1fr)]" showClose={false} dismissible={!started}>
         <DialogHeader>
-          <DialogTitle>Add server</DialogTitle>
+          <DialogTitle>{tr("Add server")}</DialogTitle>
           <DialogDescription>
             {viaSsh
-              ? "Run sessions on a machine you can SSH into. Carbon uses your existing key."
-              : "Connect by the address carbon tunnel prints, or any running carbon serve."}
+              ? tr("Run sessions on a machine you can SSH into. Carbon uses your existing key.")
+              : tr("Connect by the address carbon tunnel prints, or any running carbon serve.")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-3">
           {viaSsh ? (
-            <Field label="SSH" hint="The line you log in with. -p and ~/.ssh/config names work.">
+            <Field label="SSH" hint={tr("The line you log in with. -p and ~/.ssh/config names work.")}>
               <Input
                 value={line}
                 onChange={(e) => setLine(e.target.value)}
@@ -1177,7 +1188,7 @@ export function AddServer({ onClose }: { onClose: () => void }) {
             </Field>
           ) : (
             <>
-              <Field label="Address" hint="Paste carbon tunnel's whole line and the token fills in too.">
+              <Field label={tr("Address")} hint={tr("Paste carbon tunnel's whole line and the token fills in too.")}>
                 <Input
                   value={url}
                   onChange={(e) => {
@@ -1193,18 +1204,18 @@ export function AddServer({ onClose }: { onClose: () => void }) {
                   autoCorrect="off"
                 />
               </Field>
-              <Field label="Token" hint="In serve-token, in the server's Carbon directory.">
+              <Field label={tr("Token")} hint={tr("In serve-token, in the server's Carbon directory.")}>
                 <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} required />
               </Field>
             </>
           )}
-          <Field label="Name" hint="Optional. Drawn after its projects' names in the sidebar.">
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="vps" />
+          <Field label={tr("Name")} hint={tr("Optional. Drawn after its projects' names in the sidebar.")}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("vps")} />
           </Field>
           {/* The note sits outside the label, or its text would join the field's name. */}
           <div className="flex flex-col gap-1.5">
             <label className="flex flex-col gap-1.5">
-              <span className="text-ui font-medium">Wake command</span>
+              <span className="text-ui font-medium">{tr("Wake command")}</span>
               <Input
                 ref={wakeInput}
                 value={wake}
@@ -1241,7 +1252,7 @@ export function AddServer({ onClose }: { onClose: () => void }) {
               className="-mt-1.5 self-start"
               onClick={() => setTrusting(failure.fix as TrustHost)}
             >
-              Check the host key
+              {tr("Check the host key")}
             </Button>
           )}
           <Button
@@ -1255,14 +1266,14 @@ export function AddServer({ onClose }: { onClose: () => void }) {
               setFailure(null);
             }}
           >
-            {viaSsh ? "Use an address and token instead" : "Use an SSH login instead"}
+            {viaSsh ? tr("Use an address and token instead") : tr("Use an SSH login instead")}
           </Button>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button type="submit" disabled={busy || !ready}>
-              {busy ? (stage ? STAGE_LABELS[stage] : "Connecting…") : failure ? "Try again" : "Add"}
+              {busy ? (stage ? STAGE_LABELS[stage] : tr("Connecting…")) : failure ? tr("Try again") : tr("Add")}
             </Button>
           </div>
         </form>
@@ -1296,6 +1307,7 @@ function HostKeyDialog({
   onClose: () => void;
   onTrusted: () => void;
 }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keyFile = `/etc/ssh/ssh_host_${fix.keyType.toLowerCase()}_key.pub`;
@@ -1317,25 +1329,25 @@ function HostKeyDialog({
     <Dialog open>
       <DialogContent className="grid-cols-[minmax(0,1fr)]" showClose={false} dismissible={false}>
         <DialogHeader>
-          <DialogTitle>Is this the right server?</DialogTitle>
+          <DialogTitle>{tr("Is this the right server?")}</DialogTitle>
           <DialogDescription>
-            {LOCAL_MACHINE} has never connected to {fix.host}. Its {fix.keyType} key fingerprint is:
+            {LOCAL_MACHINE} {tr("has never connected to")} {fix.host}{tr(". Its")} {fix.keyType} {tr("key fingerprint is:")}
           </DialogDescription>
         </DialogHeader>
         <code className="rounded-md border border-border px-2 py-1.5 font-mono text-code break-all dark:border-input">
           {fix.fingerprint}
         </code>
         <p className="text-ui text-muted-foreground">
-          To check it, run this on the server and compare:
+          {tr("To check it, run this on the server and compare:")}
         </p>
         <CommandChip command={`ssh-keygen -lf ${keyFile}`} />
         {error && <p className="text-ui text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button type="button" disabled={busy} onClick={() => void trust()} autoFocus>
-            {busy ? "Saving…" : "Trust and connect"}
+            {busy ? tr("Saving…") : tr("Trust and connect")}
           </Button>
         </div>
       </DialogContent>

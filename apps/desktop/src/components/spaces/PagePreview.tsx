@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { Streamdown, type Components, type MathPlugin, type DiagramPlugin, type StreamdownProps, type ThemeInput } from "streamdown";
 import { Download, File, FileImage, FileText, Loader2 } from "lucide-react";
@@ -137,6 +138,7 @@ function loadMermaid() {
 }
 
 function MediaImage({ src, alt, server, assets }: { src: string; alt: string; server: string; assets: PageAsset[] }) {
+  useLanguage();
   const [resolved, setResolved] = useState<string | undefined>();
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -148,12 +150,13 @@ function MediaImage({ src, alt, server, assets }: { src: string; alt: string; se
     return () => { live = false; };
   }, [src, server, assets, generation]);
   const asset = assets.find((item) => item.url === decodeAssetUrl(src));
-  if (failed) return <span className="spaces-preview-unavailable"><FileImage size={16} />{alt || asset?.name || "Image unavailable"}</span>;
-  if (!resolved) return <span className="spaces-preview-image-loading" aria-label="Loading image"><Loader2 className="animate-spin" size={18} /></span>;
-  return <><button type="button" className="spaces-preview-image" onClick={() => setOpen(true)} aria-label={`Open ${alt || asset?.name || "image"}`}><img src={resolved} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} /></button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset?.name || alt || "Image"}</DialogTitle><DialogDescription>Image preview</DialogDescription></DialogHeader><img src={resolved} alt={alt} className="max-h-[72vh] max-w-full object-contain" /></DialogContent></Dialog></>;
+  if (failed) return <span className="spaces-preview-unavailable"><FileImage size={16} />{alt || asset?.name || tr("Image unavailable")}</span>;
+  if (!resolved) return <span className="spaces-preview-image-loading" aria-label={tr("Loading image")}><Loader2 className="animate-spin" size={18} /></span>;
+  return <><button type="button" className="spaces-preview-image" onClick={() => setOpen(true)} aria-label={tr("Open {{0}}", alt || asset?.name || "image")}><img src={resolved} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} /></button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset?.name || alt || tr("Image")}</DialogTitle><DialogDescription>{tr("Image preview")}</DialogDescription></DialogHeader><img src={resolved} alt={alt} className="max-h-[72vh] max-w-full object-contain" /></DialogContent></Dialog></>;
 }
 
 function RemoteIssueFile({ href, name, server }: { href: string; name: string; server: string }) {
+  useLanguage();
   const [asset, setAsset] = useState<IssueAsset | null>(null);
   const [loading, setLoading] = useState(true);
   const generation = useSyncExternalStore(subscribeIssueGeneration, issueGeneration, issueGeneration);
@@ -166,10 +169,11 @@ function RemoteIssueFile({ href, name, server }: { href: string; name: string; s
   return <button type="button" disabled={!asset} className="spaces-preview-asset-link" onClick={() => {
     if (!asset) return;
     const anchor = document.createElement("a"); anchor.href = asset.dataUrl; anchor.download = name; anchor.click();
-  }}><File size={15} /><span>{name}</span><small>{loading ? "Loading…" : asset ? formatBytes(asset.bytes) : "Unavailable"}</small></button>;
+  }}><File size={15} /><span>{name}</span><small>{loading ? tr("Loading…") : asset ? formatBytes(asset.bytes) : tr("Unavailable")}</small></button>;
 }
 
 function AssetLink({ asset, server, children }: { asset: PageAsset; server: string; children: ReactNode }) {
+  useLanguage();
   const [open, setOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -184,23 +188,23 @@ function AssetLink({ asset, server, children }: { asset: PageAsset; server: stri
     if (!open || !readable) return;
     let live = true;
     setText(null);
-    if (asset.size > 2 * 1024 * 1024) { setText("This file is too large for a text preview. Download it to read it."); return; }
-    void fetch(source).then((response) => { if (!response.ok) throw new Error("Could not load this file."); return response.text(); }).then((value) => { if (live) setText(value); }).catch(() => { if (live) setText("Preview unavailable. You can still download this file."); });
+    if (asset.size > 2 * 1024 * 1024) { setText(tr("This file is too large for a text preview. Download it to read it.")); return; }
+    void fetch(source).then((response) => { if (!response.ok) throw new Error(tr("Could not load this file.")); return response.text(); }).then((value) => { if (live) setText(value); }).catch(() => { if (live) setText(tr("Preview unavailable. You can still download this file.")); });
     return () => { live = false; };
   }, [open, readable, source, asset.size]);
   const download = async () => {
     setDownloading(true); setDownloadError(null);
     try {
       const response = await fetch(source);
-      if (!response.ok) throw new Error("Could not download this file.");
+      if (!response.ok) throw new Error(tr("Could not download this file."));
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a"); anchor.href = url; anchor.download = asset.name; anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { setDownloadError("Could not download this file. Try again."); }
+    } catch { setDownloadError(tr("Could not download this file. Try again.")); }
     finally { setDownloading(false); }
   };
-  return <><button type="button" className="spaces-preview-asset-link" onClick={() => setOpen(true)}><File size={15} /><span>{children || asset.name}</span></button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset.name}</DialogTitle><DialogDescription>{formatBytes(asset.size)} · {asset.mimeType}</DialogDescription></DialogHeader><div className="spaces-preview-media">{image ? <img src={source} alt={asset.name} /> : audio ? <audio controls src={source} preload="metadata" /> : video ? <video controls src={source} preload="metadata" playsInline /> : pdf ? <iframe src={source} title={asset.name} sandbox="" /> : readable ? <pre>{text ?? "Loading preview…"}</pre> : <p><FileText size={24} />Preview unavailable for this file type.</p>}</div><div className="flex items-center gap-3">{downloadError && <p role="alert" className="text-xs text-destructive">{downloadError}</p>}<Tooltip><TooltipTrigger asChild><Button className="ml-auto" variant="outline" onClick={() => void download()} disabled={downloading}>{downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}Download</Button></TooltipTrigger><TooltipContent>Download {asset.name}</TooltipContent></Tooltip></div></DialogContent></Dialog></>;
+  return <><button type="button" className="spaces-preview-asset-link" onClick={() => setOpen(true)}><File size={15} /><span>{children || asset.name}</span></button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{asset.name}</DialogTitle><DialogDescription>{formatBytes(asset.size)} · {asset.mimeType}</DialogDescription></DialogHeader><div className="spaces-preview-media">{image ? <img src={source} alt={asset.name} /> : audio ? <audio controls src={source} preload="metadata" /> : video ? <video controls src={source} preload="metadata" playsInline /> : pdf ? <iframe src={source} title={asset.name} sandbox="" /> : readable ? <pre>{text ?? tr("Loading preview…")}</pre> : <p><FileText size={24} />{tr("Preview unavailable for this file type.")}</p>}</div><div className="flex items-center gap-3">{downloadError && <p role="alert" className="text-xs text-destructive">{downloadError}</p>}<Tooltip><TooltipTrigger asChild><Button className="ml-auto" variant="outline" onClick={() => void download()} disabled={downloading}>{downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}{tr("Download")}</Button></TooltipTrigger><TooltipContent>{tr("Download")} {asset.name}</TooltipContent></Tooltip></div></DialogContent></Dialog></>;
 }
 
 /// Only explicitly relative references follow the current Page's owner.
@@ -211,12 +215,14 @@ export function previewPageTarget(target: PageTarget, server: string): PageTarge
 
 /// Page previews reuse Carbon's Markdown rendering stack with document-scoped media and rich plugins.
 function PagePreview(props: Props) {
+  useLanguage();
   const html = artifactPageSource(props.markdown);
-  if (html !== null) return <HtmlArtifact title={props.title || "HTML preview"} html={html} />;
+  if (html !== null) return <HtmlArtifact title={props.title || tr("HTML preview")} html={html} />;
   return <MarkdownPreview {...props} />;
 }
 
 function MarkdownPreview({ markdown, server, assets, onOpenPage }: Props) {
+  useLanguage();
   const { pair, resolvedMode } = useCodeThemeWithMode();
   const [math, setMath] = useState<MathPlugin>();
   const [mermaid, setMermaid] = useState<DiagramPlugin>();
@@ -244,12 +250,12 @@ function MarkdownPreview({ markdown, server, assets, onOpenPage }: Props) {
       const original = decodeAssetUrl(href);
       const asset = assets.find((item) => item.url === original);
       if (asset) return <AssetLink asset={asset} server={server}>{children}</AssetLink>;
-      if (original.startsWith("carbon-asset:")) return <span className="spaces-preview-unavailable">{children} · Attachment unavailable</span>;
+      if (original.startsWith("carbon-asset:")) return <span className="spaces-preview-unavailable">{children} {tr("· Attachment unavailable")}</span>;
       if (isLinearUpload(original)) return server === LOCAL ? <IssueFile href={original} name={typeof children === "string" ? children : "Attachment"} /> : <RemoteIssueFile href={original} name={typeof children === "string" ? children : "Attachment"} server={server} />;
       return <a {...rest} href={href} onClick={(event) => { if (href.startsWith("#")) return; event.preventDefault(); openLink(href, event); }}>{children}</a>;
     },
   }), [assets, onOpenPage, server]);
-  return <div className="spaces-page-preview">{pluginError && <p className="spaces-preview-unavailable" role="status">Some previews could not load. Their source is still shown below.</p>}<Streamdown mode="static" plugins={{ code, ...(hasMath && math ? { math } : {}), ...(hasMermaid && mermaid ? { mermaid } : {}) }} components={components} rehypePlugins={pagePreviewRehypePlugins} shikiTheme={[pair.light as ThemeInput, pair.dark as ThemeInput]} lineNumbers={false} controls={{ table: false, code: { copy: true, download: false }, mermaid: { copy: false, download: false, fullscreen: false } }} mermaid={{ config: { securityLevel: "strict", theme: resolvedMode === "dark" ? "dark" : "default", startOnLoad: false, suppressErrorRendering: true } }} className="spaces-preview-markdown">{markdown || "*This Page is empty.*"}</Streamdown></div>;
+  return <div className="spaces-page-preview">{pluginError && <p className="spaces-preview-unavailable" role="status">{tr("Some previews could not load. Their source is still shown below.")}</p>}<Streamdown mode="static" plugins={{ code, ...(hasMath && math ? { math } : {}), ...(hasMermaid && mermaid ? { mermaid } : {}) }} components={components} rehypePlugins={pagePreviewRehypePlugins} shikiTheme={[pair.light as ThemeInput, pair.dark as ThemeInput]} lineNumbers={false} controls={{ table: false, code: { copy: true, download: false }, mermaid: { copy: false, download: false, fullscreen: false } }} mermaid={{ config: { securityLevel: "strict", theme: resolvedMode === "dark" ? "dark" : "default", startOnLoad: false, suppressErrorRendering: true } }} className="spaces-preview-markdown">{markdown || tr("*This Page is empty.*")}</Streamdown></div>;
 }
 
 export default memo(PagePreview);

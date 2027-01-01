@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import AtomAvatar, { ATOM_PRESENCE_LABEL } from "@/components/atoms/AtomAvatar";
@@ -26,6 +27,7 @@ export default function WorkingIndicator({
   /// rather than this wait. No clock without one.
   startedAt?: string | null;
 }) {
+  const tr = useTranslate();
   // Picked once per mount, so it's one word per wait rather than one per render.
   // The indicator unmounts as soon as content takes over, so each wait still
   // draws its own word.
@@ -40,7 +42,7 @@ export default function WorkingIndicator({
       {startedAt && <TurnClock startedAt={startedAt} />}
       {tokens > 0 && (
         <span className="text-chat text-muted-foreground/60 tabular-nums">
-          {compactTokens(tokens)} tokens
+          {compactTokens(tokens)} {tr("tokens")}
         </span>
       )}
     </OrbLine>

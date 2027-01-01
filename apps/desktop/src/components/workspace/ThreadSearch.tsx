@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   House, PanelsTopLeft, PenTool, CircleDot, Archive, Atom as AtomIcon, CornerDownLeft, FileText, GitPullRequest, Link2, MessageSquare,
@@ -40,6 +41,7 @@ type Props = PreviewSearchProps & {
 };
 
 export function ThreadSearch(props: Props) {
+  const tr = useTranslate();
   const { atoms, selected, threads, onOpen, onNew, onClose } = props;
   const [category, setCategory] = useState<Category>(props.initial);
   const [query, setQuery] = useState("");
@@ -74,16 +76,16 @@ export function ThreadSearch(props: Props) {
     const status = props.status ?? current.status;
     const group = "This thread";
     items.push(
-      { group, label: pinned ? "Unpin thread" : "Pin thread", icon: pinned ? <PinOff /> : <Pin />,
+      { group, label: pinned ? tr("Unpin thread") : tr("Pin thread"), icon: pinned ? <PinOff /> : <Pin />,
         run: archived ? undefined : () => props.onFlags(id, { pinned: !pinned, aside: false }) },
-      { group, label: "Rename thread", icon: <SquarePen />, keepOpen: true, run: () => setRename(current) },
-      { group, label: "Copy thread link", icon: <Link2 />,
+      { group, label: tr("Rename thread"), icon: <SquarePen />, keepOpen: true, run: () => setRename(current) },
+      { group, label: tr("Copy thread link"), icon: <Link2 />,
         run: () => void navigator.clipboard.writeText(referenceHref({ kind: "session", id })).catch(e => props.onError(String(e))) },
-      { group, label: "Mark as unread", icon: <MessageSquareDot />,
+      { group, label: tr("Mark as unread"), icon: <MessageSquareDot />,
         run: status === "idle" && !archived && !current.forkFrom ? () => props.onUnread(id) : undefined },
-      { group, label: "Regenerate title", icon: <RotateCw /> },
-      { group, label: "Transform into Atom", icon: <AtomIcon />, run: () => props.onAtom(current) },
-      { group, label: archived ? "Restore thread" : "Archive thread", icon: <Archive />,
+      { group, label: tr("Regenerate title"), icon: <RotateCw /> },
+      { group, label: tr("Transform into Atom"), icon: <AtomIcon />, run: () => props.onAtom(current) },
+      { group, label: archived ? tr("Restore thread") : tr("Archive thread"), icon: <Archive />,
         run: status === "in_progress" ? undefined : () => props.onFlags(id, { archived: !archived }) },
     );
   }
@@ -121,10 +123,10 @@ export function ThreadSearch(props: Props) {
         } });
     }
   }
-  items.push({ group: "Automations", label: "Manage automations", icon: <Zap />, run: () => props.onAutomations() });
+  items.push({ group: "Automations", label: tr("Manage automations"), icon: <Zap />, run: () => props.onAutomations() });
   const recent = current ? [current, ...threads.filter(item => item !== current)] : threads;
   for (const item of recent.filter(t => !t.archived)) {
-    items.push({ group: "Automations", label: item === current ? "Automate this thread" : "Automate " + item.title,
+    items.push({ group: "Automations", label: item === current ? tr("Automate this thread") : tr("Automate {{0}}", item.title),
       keywords: item.title, icon: <Zap />, run: () => props.onAutomations(item.sessionId) });
   }
   for (const item of recent) {
@@ -138,22 +140,22 @@ export function ThreadSearch(props: Props) {
     }
   }
   items.push(
-    { group: "Actions", label: "New Thread", icon: <SquarePen />, keywords: "task", run: () => onNew("") },
-    { group: "Actions", label: "New Atom", icon: <AtomIcon />, run: () => props.onAtom(null) },
+    { group: "Actions", label: tr("New Thread"), icon: <SquarePen />, keywords: "task", run: () => onNew("") },
+    { group: "Actions", label: tr("New Atom"), icon: <AtomIcon />, run: () => props.onAtom(null) },
   );
-  if (props.onBoard) items.push({ group: "Actions", label: "Open Board", icon: <MessagesSquare />, run: props.onBoard });
+  if (props.onBoard) items.push({ group: "Actions", label: tr("Open Board"), icon: <MessagesSquare />, run: props.onBoard });
   if (props.pages) {
     items.push(
-      { group: "Actions", label: "Open Home", icon: <House />, run: props.pages.home },
-      { group: "Actions", label: "Open Design", icon: <PenTool />, run: props.pages.design },
-      { group: "Actions", label: "Open Issues", icon: <CircleDot />, run: props.pages.issues },
+      { group: "Actions", label: tr("Open Home"), icon: <House />, run: props.pages.home },
+      { group: "Actions", label: tr("Open Design"), icon: <PenTool />, run: props.pages.design },
+      { group: "Actions", label: tr("Open Issues"), icon: <CircleDot />, run: props.pages.issues },
     );
-    if (props.pages.brain) items.push({ group: "Actions", label: "Open Brain", icon: <BrainGlyph18 />, run: props.pages.brain });
-    if (props.pages.spaces) items.push({ group: "Actions", label: "Open Spaces", icon: <PanelsTopLeft />, run: props.pages.spaces });
+    if (props.pages.brain) items.push({ group: "Actions", label: tr("Open Brain"), icon: <BrainGlyph18 />, run: props.pages.brain });
+    if (props.pages.spaces) items.push({ group: "Actions", label: tr("Open Spaces"), icon: <PanelsTopLeft />, run: props.pages.spaces });
   }
   for (const { id, label, Icon, rows } of settings) {
-    items.push({ group: "Settings", label: id === "workspace" ? "Workspace" : label, icon: <Icon />,
-      keywords: id === "workspace" ? "avatar logo name" : rows.join(" "), run: () => props.onSettings(id) });
+    items.push({ group: "Settings", label: id === "workspace" ? tr("Workspace") : tr(label), icon: <Icon />,
+      keywords: id === "workspace" ? "avatar logo name" : rows.flatMap(row => [row, tr(row)]).join(" "), run: () => props.onSettings(id) });
   }
 
   const results = filterCommands(items, category, query);
@@ -198,29 +200,29 @@ export function ThreadSearch(props: Props) {
     e.stopPropagation();
   }
 
-  if (rename) return <NameDialog title="Rename thread" initial={rename.title} onClose={onClose}
+  if (rename) return <NameDialog title={tr("Rename thread")} initial={rename.title} onClose={onClose}
     onSave={title => invoke<void>("rename_session", { sessionId: rename.sessionId, title })} />;
 
   return <Dialog open onOpenChange={open => !open && onClose()}>
     <DialogContent showClose={false} className="thread-search" aria-describedby={undefined}
       onOpenAutoFocus={e => { e.preventDefault(); input.current?.focus(); }}>
-      <DialogTitle className="sr-only">Search workspace</DialogTitle>
+      <DialogTitle className="sr-only">{tr("Search workspace")}</DialogTitle>
       <div className="search-field">
-        <input ref={input} placeholder="Search threads, actions, settings..." aria-label="Search workspace"
+        <input ref={input} placeholder={tr("Search threads, actions, settings...")} aria-label={tr("Search workspace")}
           role="combobox" aria-controls="thread-results" aria-expanded="true" aria-autocomplete="list"
           aria-activedescendant={selectedItem ? "thread-command-" + index : undefined}
           value={query} onChange={e => { setQuery(e.target.value); setActive(0); }} onKeyDown={keyDown} />
-        <button type="button" onClick={() => { onClose(); onNew(query.trim()); }}>New Thread <kbd>⇥</kbd></button>
+        <button type="button" onClick={() => { onClose(); onNew(query.trim()); }}>{tr("New Thread")} <kbd>⇥</kbd></button>
       </div>
-      <div className="search-tabs" role="group" aria-label="Search categories" ref={tabs}>
+      <div className="search-tabs" role="group" aria-label={tr("Search categories")} ref={tabs}>
         {categories.map(tab => <button key={tab} type="button" aria-pressed={tab === category}
-          onClick={() => selectCategory(tab)}>{tab}</button>)}
+          onClick={() => selectCategory(tab)}>{tr(tab)}</button>)}
       </div>
-      <div id="thread-results" ref={list} className="search-results scrollbar-overlay" role="listbox" aria-label="Results">
+      <div id="thread-results" ref={list} className="search-results scrollbar-overlay" role="listbox" aria-label={tr("Results")}>
         {results.map((item, i) => {
           const n = positions.get(item);
           return <div key={item.group + i} role="presentation">
-            {item.group !== results[i - 1]?.group && <div className="search-heading">{item.group}</div>}
+            {item.group !== results[i - 1]?.group && <div className="search-heading">{tr(item.group)}</div>}
             <div role="option" aria-disabled={!item.run} aria-selected={item === selectedItem}
               id={item.run ? "thread-command-" + n : undefined}
               onPointerMove={e => { if (n !== undefined && e.pointerType === "mouse" && (e.movementX || e.movementY)) setActive(n); }}
@@ -229,14 +231,14 @@ export function ThreadSearch(props: Props) {
             </div>
           </div>;
         })}
-        {!results.length && <p role="status">No results found</p>}
+        {!results.length && <p role="status">{tr("No results found")}</p>}
       </div>
       <footer>
         <WorkspaceLogo size={16} />
-        {selectedItem?.newTab && <span><kbd>⌘↵</kbd> Open in new tab</span>}
-        <span><kbd><CornerDownLeft size={12} /></kbd> Open</span>
-        <span><kbd>←</kbd><kbd>→</kbd> Category</span>
-        <span><kbd>Esc</kbd> Close</span>
+        {selectedItem?.newTab && <span><kbd>⌘↵</kbd> {tr("Open in new tab")}</span>}
+        <span><kbd><CornerDownLeft size={12} /></kbd> {tr("Open")}</span>
+        <span><kbd>←</kbd><kbd>→</kbd> {tr("Category")}</span>
+        <span><kbd>Esc</kbd> {tr("Close")}</span>
       </footer>
     </DialogContent>
   </Dialog>;

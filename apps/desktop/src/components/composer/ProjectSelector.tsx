@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, Cloud, FolderClosed, Laptop, Link2, LoaderCircle } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -35,6 +36,7 @@ export default function ProjectSelector({
   managed?: import("@/lib/taskOptions").Destination;
   cloud?: CloudPicker;
 }) {
+  const tr = useTranslate();
   const { plan, ready, privateCloud, projectsInScope } = useComposerAccount();
   const [open, setOpen] = useState<"project" | "machine" | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -68,7 +70,7 @@ export default function ProjectSelector({
   const projectName = linked ? linked.name : managed?.projectName ?? current?.name;
   const device = current?.machines.find((m) => m.path === value);
   const local = !device || serverOfPath(device.path) === LOCAL;
-  const localName = workspace ? LOCAL_MACHINE : "This computer";
+  const localName = tr(workspace ? LOCAL_MACHINE : "This computer");
   const inCloud = managedCloud ? ready && managed?.active : cloud?.state;
   const branch = managedCloud ? managed?.fixedBranch : cloud?.state?.ready?.branch;
   const cloudReady = inCloud && (managedCloud ? managed?.cloudReady : !!cloud?.state?.ready);
@@ -104,8 +106,8 @@ export default function ProjectSelector({
       <Popover.Trigger asChild>
         <Button type="button" variant="ghost" size="sm"
           className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-52 shrink", !projectName && "text-muted-foreground/80")}
-          aria-label={projectName ? `Project, ${projectName}` : "Choose project"}>
-          {cloudOnly ? <Cloud /> : current ? mark(current) : <FolderClosed />}<span className="truncate">{projectName ?? "Choose project"}</span>
+          aria-label={projectName ? tr("Project, {{0}}", projectName) : tr("Choose project")}>
+          {cloudOnly ? <Cloud /> : current ? mark(current) : <FolderClosed />}<span className="truncate">{projectName ?? tr("Choose project")}</span>
           {workspace && projectName && <ChevronDown />}
         </Button>
       </Popover.Trigger>
@@ -126,18 +128,18 @@ export default function ProjectSelector({
         {workspace && projectPicker}
         <Popover.Root open={open === "machine"} onOpenChange={toggle("machine")}>
           <Popover.Trigger asChild>
-            <Button type="button" variant="ghost" size="sm" className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-44")} aria-label={`Run on, ${destination}`}
-              aria-busy={!!configuring} aria-description={configuring ? "Setting up " + configuring.repo : cloudReady ? "Project ready" : undefined}>
+            <Button type="button" variant="ghost" size="sm" className={cn(workspace ? "destination-picker" : trigger, "min-w-0 max-w-44")} aria-label={tr("Run on, {{0}}", destination)}
+              aria-busy={!!configuring} aria-description={configuring ? "Setting up " + configuring.repo : cloudReady ? tr("Project ready") : undefined}>
               <Icon /><span className="truncate">{destination}</span>
               {configuring && <LoaderCircle aria-hidden className="size-3! motion-safe:animate-spin" />}
-              {cloudReady && <span role="status" aria-label={managed?.privateTask ? "Cloud project ready" : "Cloud ready"} className="size-1.5 shrink-0 rounded-full bg-accent-add" />}
+              {cloudReady && <span role="status" aria-label={managed?.privateTask ? tr("Cloud project ready") : tr("Cloud ready")} className="size-1.5 shrink-0 rounded-full bg-accent-add" />}
               {workspace && !inCloud && <ChevronDown />}
             </Button>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content data-workspace={workspace ? true : undefined} aria-label="Run on" side="top" align="start" sideOffset={workspace ? 4 : 0} collisionPadding={8}
+            <Popover.Content data-workspace={workspace ? true : undefined} data-machine-picker aria-label={tr("Run on")} side="top" align="start" sideOffset={workspace ? 4 : 0} collisionPadding={8}
               className="z-50 max-h-(--radix-popover-content-available-height) w-[303px] max-w-(--radix-popover-content-available-width) overflow-y-auto rounded-2xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
-              <h2 className="mx-2 mb-1 border-b border-hairline px-px py-2 text-xs text-muted-foreground">{workspace ? "Machine" : "Run on"}</h2>
+              <h2 className="mx-2 mb-1 border-b border-hairline px-px py-2 text-xs text-muted-foreground">{workspace ? tr("Machine") : tr("Run on")}</h2>
               {!current && <button type="button" className={row} aria-pressed={!inCloud} onClick={() => { managed?.select(false); setOpen(null); }}>
                 <Laptop />{localName}{!inCloud && <Check className="ml-auto" />}
               </button>}
@@ -164,7 +166,7 @@ export default function ProjectSelector({
                 const remote = current && remoteOf(current.project);
                 cloudDialog.emit({ kind: "task", repo: remote?.startsWith("github.com/") ? remote.slice(11) : undefined });
               }}>
-                <Cloud />Cloud<span className="ml-auto text-muted-foreground">{branch || "Workspace"}</span>{managed?.active && <Check />}
+                <Cloud />Cloud<span className="ml-auto text-muted-foreground">{branch || tr("Workspace")}</span>{managed?.active && <Check />}
               </button> : !localOnlyBuild && cloud && <button type="button" className={row} disabled={!current || !local} aria-pressed={!!cloud.state}
                 onClick={() => {
                   setOpen(null);
@@ -172,16 +174,16 @@ export default function ProjectSelector({
                 }}>
                 <Cloud />Cloud
                 <span className="text-muted-foreground/80">
-                  {!current ? "Choose a project first" : !local ? "Choose this computer first" : !cloud.state ? (IS_MAC ? "Shares Mac logins · Uses credits" : "Pushed branch · Uses credits")
-                    : cloud.state.error ? "Retry setup" : cloud.state.login ? "Check sign-in" : cloud.state.ready ? branch || "Ready" : "Setting up…"}
+                  {!current ? tr("Choose a project first") : !local ? tr("Choose this computer first") : !cloud.state ? (IS_MAC ? tr("Shares Mac logins · Uses credits") : tr("Pushed branch · Uses credits"))
+                    : cloud.state.error ? tr("Retry setup") : cloud.state.login ? tr("Check sign-in") : cloud.state.ready ? branch || tr("Ready") : tr("Setting up…")}
                 </span>
                 {cloud.state && <Check className="ml-auto" />}
               </button>}
               {configuring && <button type="button" className={row} onClick={() => { setOpen(null); configuring.cancel(); }}>
-                <span className="truncate">Cancel setup for {configuring.repo}</span>
+                <span className="truncate">{tr("Cancel setup for")} {configuring.repo}</span>
               </button>}
               {current?.canLink && <button type="button" className={row} onClick={() => { setOpen(null); setLink(current.project); }}>
-                <Link2 />Link another machine
+                <Link2 />{tr("Link another machine")}
               </button>}
               {current && !inCloud && workspace?.controls(() => setOpen(null))}
             </Popover.Content>

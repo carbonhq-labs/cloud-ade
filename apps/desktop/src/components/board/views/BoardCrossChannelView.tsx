@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import type { Atom, AtomBoard } from "@/components/atoms/types";
 import { XmarkOutline18 } from "@/components/icons/nucleo";
@@ -35,10 +36,11 @@ type InboxPage = NonNullable<ReturnType<typeof useBoardInbox>["data"]>;
 type InboxPages = InboxPage & { first: InboxPage; loading: boolean; error?: string };
 
 function ReadError({ detail, onRetry }: { detail: string; onRetry: () => void }) {
+  const tr = useTranslate();
   return (
     <div role="alert" className="flex items-center justify-between gap-2 px-4 py-1 text-xs text-destructive">
       {detail}
-      <Button type="button" size="xs" variant="ghost" onClick={onRetry}>Retry</Button>
+      <Button type="button" size="xs" variant="ghost" onClick={onRetry}>{tr("Retry")}</Button>
     </div>
   );
 }
@@ -102,18 +104,20 @@ function PagedInbox({ first, overview, atomLooks, onOpenThread, selectedThreadId
 }
 
 function LiveInbox(props: ListProps) {
+  const tr = useTranslate();
   const inbox = useBoardInbox();
   return (
-    <BoardResults query={inbox} title="Inbox">
+    <BoardResults query={inbox} title={tr("Inbox")}>
       {first => <PagedInbox first={first} {...props} />}
     </BoardResults>
   );
 }
 
 function LiveMentions({ overview, atomLooks, onOpenThread, selectedThreadId }: ListProps) {
+  const tr = useTranslate();
   const mentions = useBoardMentions();
   return (
-    <BoardResults query={mentions} title="Mentions">
+    <BoardResults query={mentions} title={tr("Mentions")}>
       {posts => <MentionsView
         posts={posts}
         channels={overview?.channels}
@@ -127,14 +131,15 @@ function LiveMentions({ overview, atomLooks, onOpenThread, selectedThreadId }: L
 }
 
 function InlineReply({ root, onSend, mentions }: Parameters<Composer>[0] & { mentions: readonly BoardMention[] }) {
+  const tr = useTranslate();
   const [alsoPost, setAlsoPost] = useState(false);
   return (
     <div>
-      <BoardComposer placeholder="Reply…" draftKey={`board-thread:${root.channel}:${root.id}`} mentions={mentions}
+      <BoardComposer placeholder={tr("Reply…")} draftKey={`board-thread:${root.channel}:${root.id}`} mentions={mentions}
         onSend={async (text, _labels, attachments) => { await onSend(text, alsoPost, attachments); setAlsoPost(false); }} />
       <label className="board-also-post">
         <input type="checkbox" checked={alsoPost} onChange={(event) => setAlsoPost(event.currentTarget.checked)} />
-        Also post to {root.channel}
+        {tr("Also post to")} {root.channel}
       </label>
     </div>
   );
@@ -144,11 +149,12 @@ function LiveThreads({ overview, atomLooks, onOpenThread, getMentions, onOpenLin
   getMentions: GetMentions;
   onOpenLink?: OpenLink;
 }) {
+  const tr = useTranslate();
   const [settled, setSettled] = useState(false);
   const threads = useBoardThreads(settled);
   const status = threads.error
     ? <ReadError detail={threads.error} onRetry={threads.refresh} />
-    : threads.loading && <BoardState kind="loading" title="Threads" />;
+    : threads.loading && <BoardState kind="loading" title={tr("Threads")} />;
   return (
     <ThreadsView
       cards={threads.data}
@@ -180,6 +186,7 @@ function LiveThread({ id, onClose, getMentions, onOpenLink }: {
   getMentions: GetMentions;
   onOpenLink?: OpenLink;
 }) {
+  const tr = useTranslate();
   const thread = useBoardThread(id);
   const [readError, setReadError] = useState<string>();
   const [retryRead, setRetryRead] = useState(0);
@@ -204,12 +211,12 @@ function LiveThread({ id, onClose, getMentions, onOpenLink }: {
       ) : (
         <>
           <div className="board-thread-header justify-between">
-            Thread
-            <HeaderIconButton label="Close thread" onClick={onClose}><XmarkOutline18 /></HeaderIconButton>
+            {tr("Thread")}
+            <HeaderIconButton label={tr("Close thread")} onClick={onClose}><XmarkOutline18 /></HeaderIconButton>
           </div>
           {thread.error
             ? <BoardState kind="error" detail={thread.error} onRetry={thread.refresh} />
-            : <BoardState kind="loading" title="Thread" />}
+            : <BoardState kind="loading" title={tr("Thread")} />}
         </>
       )}
     </div>

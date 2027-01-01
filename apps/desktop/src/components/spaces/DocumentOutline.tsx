@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useState, type CSSProperties, type RefObject } from "react";
 import { ListTree, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ type Props = {
 
 /// Headings come from the displayed document so navigation never changes its Markdown.
 export default function DocumentOutline({ containerRef, contentKey, open, onOpenChange }: Props) {
+  const tr = useTranslate();
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [active, setActive] = useState<HTMLElement | null>(null);
   const titleId = useId();
@@ -70,8 +72,8 @@ export default function DocumentOutline({ containerRef, contentKey, open, onOpen
   return <aside className="spaces-document-outline" aria-labelledby={titleId} onKeyDown={(event) => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onOpenChange(false); }
   }}>
-    <header><ListTree aria-hidden="true" /><h2 id={titleId}>Outline</h2><Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="Close outline" onClick={() => onOpenChange(false)}><X /></Button></TooltipTrigger><TooltipContent>Close outline</TooltipContent></Tooltip></header>
-    {headings.length ? <nav aria-label="Document headings"><ol>{headings.map((heading, index) => <li key={index} style={{ "--outline-depth": Math.min(heading.level - firstLevel, 3) } as CSSProperties}>
+    <header><ListTree aria-hidden="true" /><h2 id={titleId}>{tr("Outline")}</h2><Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Close outline")} onClick={() => onOpenChange(false)}><X /></Button></TooltipTrigger><TooltipContent>{tr("Close outline")}</TooltipContent></Tooltip></header>
+    {headings.length ? <nav aria-label={tr("Document headings")}><ol>{headings.map((heading, index) => <li key={index} style={{ "--outline-depth": Math.min(heading.level - firstLevel, 3) } as CSSProperties}>
       <button type="button" aria-current={active === heading.element ? "location" : undefined} onClick={() => {
         const container = containerRef.current;
         if (!container || !heading.element.isConnected) return;
@@ -79,6 +81,6 @@ export default function DocumentOutline({ containerRef, contentKey, open, onOpen
         container.scrollTo({ top: Math.max(0, top), behavior: "instant" });
         setActive(heading.element);
       }}>{heading.text}</button>
-    </li>)}</ol></nav> : <p>Add headings to navigate this document.</p>}
+    </li>)}</ol></nav> : <p>{tr("Add headings to navigate this document.")}</p>}
   </aside>;
 }

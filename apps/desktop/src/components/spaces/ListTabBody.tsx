@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { SharedItems } from "@/components/cloud/SharedItems";
 import { useDeferredValue, useMemo, useState } from "react";
 import { ChevronDown, FileText, LayoutGrid, List, Loader2, Plus, Presentation } from "lucide-react";
@@ -34,6 +35,7 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
   onCreate: (server?: ServerId, deck?: boolean) => void;
   onImport: () => void;
 }) {
+  const tr = useTranslate();
   const { section, filter, project, query, grid } = tab.view;
   const live = active && shown;
   const deferredQuery = useDeferredValue(query);
@@ -69,33 +71,33 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
       <div className="ml-auto flex items-center gap-3">
         <SharedItems collection="space" />
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button size="sm" disabled={creating}><Plus />Create<ChevronDown /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button size="sm" disabled={creating}><Plus />{tr("Create")}<ChevronDown /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => onCreate()}><FileText />New Page</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onCreate(undefined, true)}><Presentation />New slide deck</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onImport}><LinearIcon />Import from Linear</DropdownMenuItem>
-            {servers.filter((s) => s.status === "connected").map((s) => <DropdownMenuItem key={s.id} onSelect={() => onCreate(s.id, slides)}>{slides ? "New slide deck" : "New Page"} on {s.name}</DropdownMenuItem>)}
+            <DropdownMenuItem onSelect={() => onCreate()}><FileText />{tr("New Page")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onCreate(undefined, true)}><Presentation />{tr("New slide deck")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onImport}><LinearIcon />{tr("Import from Linear")}</DropdownMenuItem>
+            {servers.filter((s) => s.status === "connected").map((s) => <DropdownMenuItem key={s.id} onSelect={() => onCreate(s.id, slides)}>{slides ? tr("New slide deck") : tr("New Page")} {tr("on")} {s.name}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
     </header>
-    {(actionError || error) && <div role="alert" className="spaces-error">{actionError || error}<button onClick={() => { setActionError(null); void refresh(); }}>Retry</button></div>}
+    {(actionError || error) && <div role="alert" className="spaces-error">{actionError || error}<button onClick={() => { setActionError(null); void refresh(); }}>{tr("Retry")}</button></div>}
     {coming && <div className="spaces-empty"><coming.Icon className="size-8 text-muted-foreground/60" /><h3>{coming.title}</h3><p>{coming.body}</p></div>}
     {section === "linear" && <LinearDocuments active={live} server={LOCAL} query={deferredQuery} onOpened={(document) => onOpen({ id: document.id, server: document.server }, document.title)} onError={setActionError} />}
     {listsPages && <>
       <div className="spaces-list-tools">
         {/* The issues page's scope chips and its two-way control, so the two
             pages' toolbars read as one kind of row. */}
-        {!trash && <div className="flex items-center gap-1.5" role="tablist" aria-label="Document filters">
+        {!trash && <div className="flex items-center gap-1.5" role="tablist" aria-label={tr("Document filters")}>
           {(["all", "favorites", "recent"] as const).map((id) => <button key={id} type="button" role="tab" aria-selected={filter === id}
             className={cn("shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-ui transition-colors",
               filter === id ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:text-foreground")}
             onClick={() => onView({ filter: id })}>{FILTER_LABELS[id]}</button>)}
         </div>}
-        <Segmented value={grid ? "grid" : "list"} label="Layout" className="ml-auto" onPick={(layout) => onView({ grid: layout === "grid" })}
-          options={[{ value: "list", label: "List view", content: <List className="size-3.5" /> }, { value: "grid", label: "Grid view", content: <LayoutGrid className="size-3.5" /> }]} />
+        <Segmented value={grid ? "grid" : "list"} label={tr("Layout")} className="ml-auto" onPick={(layout) => onView({ grid: layout === "grid" })}
+          options={[{ value: "list", label: tr("List view"), content: <List className="size-3.5" /> }, { value: "grid", label: tr("Grid view"), content: <LayoutGrid className="size-3.5" /> }]} />
       </div>
-      {loading ? <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Loading documents…</p></div> : listed.length === 0 ? <div className="spaces-empty"><EmptyIcon className="size-8 text-muted-foreground/60" /><h3>{emptyTitle}</h3><p>{query ? "Try another title or a phrase from the document." : slides ? "Create a deck here or ask an agent to make one from a Page." : "Write a Page, link it to your projects, and work on it with your agents."}</p>{!query && !trash && <Button size="sm" onClick={() => onCreate(undefined, slides)}><Plus />{slides ? "Create a deck" : "Create a Page"}</Button>}</div>
+      {loading ? <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Loading documents…")}</p></div> : listed.length === 0 ? <div className="spaces-empty"><EmptyIcon className="size-8 text-muted-foreground/60" /><h3>{emptyTitle}</h3><p>{query ? tr("Try another title or a phrase from the document.") : slides ? tr("Create a deck here or ask an agent to make one from a Page.") : tr("Write a Page, link it to your projects, and work on it with your agents.")}</p>{!query && !trash && <Button size="sm" onClick={() => onCreate(undefined, slides)}><Plus />{slides ? tr("Create a deck") : tr("Create a Page")}</Button>}</div>
         : <PageTable key={`${section}:${filter}:${project ?? ""}`} pages={listed} projects={projects} grid={grid} trash={trash} active={live} covers={slides}
             onOpen={open} onChanged={() => void refresh()} onError={setActionError} />}
     </>}

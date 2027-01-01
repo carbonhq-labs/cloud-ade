@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -24,6 +25,7 @@ const SERVER_WAIT_MS = 120_000;
 /// beta servers count; on stable, every one. With none it is the install,
 /// straight away.
 export function useInstallWithServers(install: () => Promise<unknown>, channel: UpdateChannel) {
+  const tr = useTranslate();
   const [behind, setBehind] = useState<string[] | null>(null);
   const [updating, setUpdating] = useState(false);
   // A server whose update failed, said before the restart takes the dialog
@@ -77,26 +79,26 @@ export function useInstallWithServers(install: () => Promise<unknown>, channel: 
         <AlertDialogHeader>
           <AlertDialogTitle>
             {failed.length
-              ? "Some servers couldn't update"
-              : `${count === 1 ? "1 server has" : `${count} servers have`} an update too`}
+              ? tr("Some servers couldn't update")
+              : tr("{{0}} an update too", count === 1 ? "1 server has" : `${count} servers have`)}
           </AlertDialogTitle>
           <AlertDialogDescription className="whitespace-pre-line">
-            {failed.length ? failed.join("\n") : "They update now and restart once their agents finish."}
+            {failed.length ? failed.join("\n") : tr("They update now and restart once their agents finish.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           {failed.length ? (
             <Button ref={primary} size="sm" className="text-ui" onClick={restart}>
-              Restart anyway
+              {tr("Restart anyway")}
             </Button>
           ) : (
             <>
               <Button variant="outline" size="sm" className="text-ui" disabled={updating} onClick={restart}>
-                App only
+                {tr("App only")}
               </Button>
               <Button ref={primary} size="sm" className="text-ui" disabled={updating} onClick={both}>
                 {updating && <Spinner className="size-3.5" />}
-                {updating ? "Updating servers…" : "Update app and servers"}
+                {updating ? tr("Updating servers…") : tr("Update app and servers")}
               </Button>
             </>
           )}

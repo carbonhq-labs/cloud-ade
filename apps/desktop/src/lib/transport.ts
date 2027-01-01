@@ -283,6 +283,7 @@ export const APP_COMMANDS = new Set([
   "list_open_apps",
   "login_item",
   "set_menu_bar",
+  "localize_menu",
   "has_tray",
   "open_in_app",
   "open_login_terminal",

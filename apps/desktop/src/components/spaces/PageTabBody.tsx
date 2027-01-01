@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import PageDocument from "./PageDocument";
@@ -25,6 +26,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   onHidden: () => void;
   onOpenCurrent: (target: PageTarget, title: string) => void;
 }) {
+  const tr = useTranslate();
   const [document, setDocument] = useState<LocatedPage<Page> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -52,10 +54,10 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleProjects?.join("\n"), document?.projectPaths.join("\n")]);
 
-  if (error) return <div role="alert" className="spaces-error mt-6">{error}<button onClick={() => setAttempt((n) => n + 1)}>Retry</button></div>;
-  if (!document) return <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Opening Page…</p></div>;
+  if (error) return <div role="alert" className="spaces-error mt-6">{error}<button onClick={() => setAttempt((n) => n + 1)}>{tr("Retry")}</button></div>;
+  if (!document) return <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Opening Page…")}</p></div>;
   if (document.format === "opf") {
-    return <Suspense fallback={<div className="spaces-empty">Opening slide deck…</div>}>
+    return <Suspense fallback={<div className="spaces-empty">{tr("Opening slide deck…")}</div>}>
       <DeckDocument page={document} active={active && shown} snapshot={target.revision !== undefined}
         onTitle={onTitle} onFlushReady={onFlushReady}
         onOpenCurrent={() => onOpenCurrent({ id: document.id, server: document.server }, document.title)} />

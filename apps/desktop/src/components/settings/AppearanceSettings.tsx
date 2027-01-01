@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useRovingGroup } from "../ThemeSwatches";
@@ -30,13 +31,14 @@ function Preview({ colors }: { colors: Palette }) {
 }
 
 function Mode() {
+  const tr = useTranslate();
   const { theme, mode, setMode, copies, custom } = useTheme();
   const index = modes.indexOf(modeFor(theme, mode));
   const { refs, onKeyDown } = useRovingGroup(3, index, i => setMode(modes[i]));
   const darkOnly = !hasLightMode(theme);
   const sync = useSyncStatus();
   return <div className="settings-card settings-rows" data-setting="Appearance">
-    <SettingRow asGroup id="appearance-mode" label="Mode" description={darkOnly && "This theme is dark only."}>
+    <SettingRow asGroup id="appearance-mode" label="Mode" description={darkOnly && tr("This theme is dark only.")}>
       <div className="appearance-modes" role="radiogroup" aria-labelledby="appearance-mode" onKeyDown={darkOnly ? undefined : onKeyDown}>
         {modes.map((item, i) => {
           const label = item[0].toUpperCase() + item.slice(1);
@@ -54,15 +56,16 @@ function Mode() {
       </div>
     </SettingRow>
     <SettingRow asGroup id="appearance-sync" label="Appearance sync"
-      description={sync.error || (sync.enabled ? "Changes apply across your devices" : sync.owner ? "Changes apply only to this device" : "Sign in to sync changes across your devices")}>
-      <SelectField label="Appearance sync" disabled={!sync.owner} value={sync.enabled ? "synced" : "local"}
-        options={[{ value: "synced", label: "Synced" }, { value: "local", label: "This device" }]}
+      description={sync.error || (sync.enabled ? tr("Changes apply across your devices") : sync.owner ? tr("Changes apply only to this device") : tr("Sign in to sync changes across your devices"))}>
+      <SelectField label={tr("Appearance sync")} disabled={!sync.owner} value={sync.enabled ? "synced" : "local"}
+        options={[{ value: "synced", label: tr("Synced") }, { value: "local", label: tr("This device") }]}
         onChange={value => sync.enable(value === "synced")} />
     </SettingRow>
   </div>;
 }
 
 function Themes() {
+  const tr = useTranslate();
   const { theme, mode, copies, custom } = useTheme();
   const choices = [...THEMES.map(t => ({ ...t, custom: false })),
     ...THEMES.filter(t => copies[t.id]).map(t => ({ ...t, label: t.label + " copy", custom: true }))];
@@ -77,10 +80,10 @@ function Themes() {
   }
   return <section className="settings-section" data-setting="Theme">
     <header>
-      <h2 id="theme-list">Theme</h2>
+      <h2 id="theme-list">{tr("Theme")}</h2>
       <div className="flex items-center justify-between gap-2 text-muted-foreground">
-        <p>{custom ? "Editing " + label : copies[theme] ? "Edits apply to your copy of " + label : "Editing creates your own copy of " + label}</p>
-        {custom && <button className="hover:text-foreground" onClick={reset}>Reset</button>}
+        <p>{custom ? (tr("Editing") + " ") + label : copies[theme] ? (tr("Edits apply to your copy of") + " ") + label : (tr("Editing creates your own copy of") + " ") + label}</p>
+        {custom && <button className="hover:text-foreground" onClick={reset}>{tr("Reset")}</button>}
       </div>
     </header>
     <div role="radiogroup" aria-labelledby="theme-list" className="settings-card appearance-themes" onKeyDown={onKeyDown}>
@@ -107,7 +110,7 @@ function ColorRow({ field, value, edit }: { field: ColorField; value: string; ed
   return <SettingRow id={id} label={label}>
     <label className="appearance-swatch">
       <span style={{ background: value }}/>
-      <input type="color" aria-label={"Pick " + label.toLowerCase()} value={value}
+      <input type="color" aria-label={(translate("Pick") + " ") + label.toLowerCase()} value={value}
         onChange={event => edit(event.target.value)} />
     </label>
     <input id={id} className="appearance-hex" value={draft ?? value} spellCheck={false}
@@ -121,6 +124,7 @@ function ColorRow({ field, value, edit }: { field: ColorField; value: string; ed
 }
 
 function Colors() {
+  const tr = useTranslate();
   const { theme, resolvedMode, copies, custom } = useTheme();
   const [mode, setMode] = useState<ResolvedMode>(resolvedMode);
   const [expanded, setExpanded] = useState(false);
@@ -135,15 +139,15 @@ function Colors() {
     <ColorRow key={mode + field} field={field} value={colors[field]} edit={value => edit(field, value)} />);
   return <section className="settings-section" data-setting="Colors">
     <header className="flex items-center justify-between">
-      <h2>Colors</h2>
-      <div className="appearance-toggle" role="group" aria-label="Edit colors">
+      <h2>{tr("Colors")}</h2>
+      <div className="appearance-toggle" role="group" aria-label={tr("Edit colors")}>
         {(["light", "dark"] as const).map(item => <button key={item} aria-pressed={mode === item}
-          disabled={!hasLightMode(theme) && item === "light"} onClick={() => setMode(item)}>{item === "dark" ? "Dark" : "Light"}</button>)}
+          disabled={!hasLightMode(theme) && item === "light"} onClick={() => setMode(item)}>{item === "dark" ? tr("Dark") : tr("Light")}</button>)}
       </div>
     </header>
     <div className="settings-card settings-rows">{rows.slice(0, 3)}</div>
     <button className="appearance-advanced" data-setting="Advanced colors" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      Advanced colors {expanded ? <ChevronDown/> : <ChevronRight/>}
+      {tr("Advanced colors")} {expanded ? <ChevronDown/> : <ChevronRight/>}
     </button>
     {expanded && <div className="settings-card settings-rows">{rows.slice(3)}</div>}
   </section>;
@@ -159,11 +163,12 @@ export function Choice<T extends string | number>({ label, description, value, o
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section className="settings-section" data-setting={title}>
-    <h2>{title}</h2><div className="settings-card settings-rows">{children}</div>
+    <h2>{translate(title)}</h2><div className="settings-card settings-rows">{children}</div>
   </section>;
 }
 
 function Display() {
+  const tr = useTranslate();
   const [chat, setChat] = useChatSize();
   const { code } = useFontSizes();
   const [diff, setDiff] = useDiffView();
@@ -173,31 +178,31 @@ function Display() {
   return <>
     <Group title="Chat">
       <Choice label="Chat text size" value={chat} onChange={setChat}
-        description="Text size in conversations, their code blocks, and the message box"
+        description={tr("Text size in conversations, their code blocks, and the message box")}
         options={[[-2, "Small"], [0, "Default"], [2, "Large"], [4, "Larger"], [6, "Largest"]]} />
     </Group>
     <div className="grid min-w-0 gap-3">
       <Group title="Code">
         <Choice label="Code font size" value={code} onChange={value => setFontSize("code", value)}
-          description="Text size in diffs, files, the terminal, and chat code at the default chat text size"
+          description={tr("Text size in diffs, files, the terminal, and chat code at the default chat text size")}
           options={Array.from({ length: FONT_MAX - FONT_MIN + 1 }, (_, i) => {
             const size = FONT_MIN + i;
             return [size, size === DEFAULT_FONT_SIZES.code ? "Default" : size + " px"];
           })} />
-        <Choice label="Diff view" description="How code changes render in threads" value={diff} onChange={setDiff}
+        <Choice label="Diff view" description={tr("How code changes render in threads")} value={diff} onChange={setDiff}
           options={[["unified", "Unified"], ["split", "Split"]]} />
-        <Choice label="Diff colors" description="Blue/orange is the accessible alternative for red-green color blindness"
+        <Choice label="Diff colors" description={tr("Blue/orange is the accessible alternative for red-green color blindness")}
           value={colors} onChange={setColors} options={[["standard", "Red/green"], ["accessible", "Blue/orange"]]} />
-        <Choice label="Markdown view" description="How markdown files open in pull requests and thread diffs"
+        <Choice label="Markdown view" description={tr("How markdown files open in pull requests and thread diffs")}
           value={markdown} onChange={setMarkdown} options={[["preview", "Preview"], ["source", "Source"]]} />
       </Group>
       <Suspense fallback={null}><DiffView sides={diff === "split" ? splitExample : example} className="appearance-diff" /></Suspense>
     </div>
     <Group title="Hidden files">
-      <SettingRow asGroup id="hidden-files" label="Hidden in pull requests" description="Greyed out and left out of the line count">
+      <SettingRow asGroup id="hidden-files" label="Hidden in pull requests" description={tr("Greyed out and left out of the line count")}>
         <DropdownMenu>
           <DropdownMenuTrigger className="appearance-hidden" aria-labelledby="hidden-files">
-            <span className="truncate">{hidden.join(", ") || "None"}</span><ChevronDown/>
+            <span className="truncate">{hidden.join(", ") || tr("None")}</span><ChevronDown/>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {categories.map(category => <DropdownMenuCheckboxItem key={category} checked={hidden.includes(category)}
@@ -213,6 +218,7 @@ function Display() {
 }
 
 export default function AppearanceSettings() {
+  const tr = useTranslate();
   const { theme, resolvedMode } = useTheme();
   const [page, setPage] = useMarkdownView();
   return <>
@@ -222,7 +228,7 @@ export default function AppearanceSettings() {
     <BackgroundSettings />
     <Display />
     <Group title="Spaces">
-      <Choice label="Markdown pages" description="How Markdown pages open in Spaces" value={page} onChange={setPage}
+      <Choice label="Markdown pages" description={tr("How Markdown pages open in Spaces")} value={page} onChange={setPage}
         options={[["rich", "Editor"], ["source", "Source"], ["preview", "Preview"]]} />
     </Group>
   </>;

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 
 import CommandChip from "@/components/settings/CommandChip";
@@ -83,6 +84,7 @@ export function useRemoteAccess() {
 /// callers mount this only while it is open, which takes the code off the page
 /// the moment it closes, with no closing animation to outlive it.
 export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
+  const tr = useTranslate();
   const { remote, current, lost, unread, reread } = useRemoteAccess();
   const [turningOn, setTurningOn] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -159,9 +161,9 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <DialogHeader>
-          <DialogTitle>Pair an iPhone</DialogTitle>
+          <DialogTitle>{tr("Pair an iPhone")}</DialogTitle>
           <DialogDescription>
-            Follow and steer {LOCAL_MACHINE_LOWER}'s sessions from Carbon for iOS, while {LOCAL_MACHINE_LOWER} is awake.
+            {tr("Follow and steer")} {LOCAL_MACHINE_LOWER}{tr("'s sessions from Carbon for iOS, while")} {LOCAL_MACHINE_LOWER} {tr("is awake.")}
           </DialogDescription>
         </DialogHeader>
         <p role="status" className={quiet ? "sr-only" : "flex items-center gap-2 text-ui text-muted-foreground"}>
@@ -171,43 +173,42 @@ export default function PairPhoneDialog({ onClose }: { onClose: () => void }) {
         {standalone && !lost && !address ? (
           <>
             <p role="alert" className="text-ui">
-              {LOCAL_MACHINE} runs a standalone Carbon server, which shows its QR code in the terminal. Run this there:
+              {LOCAL_MACHINE} {tr("runs a standalone Carbon server, which shows its QR code in the terminal. Run this there:")}
             </p>
             <CommandChip command="carbon server pair" />
           </>
         ) : failure ? (
           <>
             <p role="alert" className="text-ui break-words text-destructive">{failure.why}</p>
-            <Button variant="secondary" className="justify-self-end" onClick={failure.retry}>Try again</Button>
+            <Button variant="secondary" className="justify-self-end" onClick={failure.retry}>{tr("Try again")}</Button>
           </>
         ) : off ? (
           <>
             <p className="text-ui">
-              This needs Remote access, which is off. It gives {LOCAL_MACHINE_LOWER} a public address that only devices with its
-              token can use. It stays on until you turn it off under {LOCAL_MACHINE} in Devices.
+              {tr("This needs Remote access, which is off. It gives")} {LOCAL_MACHINE_LOWER} {tr("a public address that only devices with its token can use. It stays on until you turn it off under")} {LOCAL_MACHINE} {tr("in Devices.")}
             </p>
-            <Button className="justify-self-end" onClick={turnOn}>Turn on Remote access</Button>
+            <Button className="justify-self-end" onClick={turnOn}>{tr("Turn on Remote access")}</Button>
           </>
         ) : address && (
           <>
             {/* White under the code whatever the theme: a scanner reads dark on light. */}
             <div className="flex aspect-square min-w-0 items-center justify-center rounded-lg bg-white p-3">
               {svg ? (
-                <img alt="Pairing QR code" className="size-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} />
+                <img alt={tr("Pairing QR code")} className="size-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} />
               ) : (
                 <Spinner className="size-4 text-black/40" />
               )}
             </div>
             <ol className="flex list-decimal flex-col gap-1 pl-4 text-ui">
               <li>
-                In Carbon on your iPhone, tap <b className="font-medium">Scan QR code</b>. If the app already has a server, it's in Settings.
+                {tr("In Carbon on your iPhone, tap")} <b className="font-medium">{tr("Scan QR code")}</b>{tr(". If the app already has a server, it's in Settings.")}
               </li>
               <li>
-                Scan this code, then tap <b className="font-medium">Add</b>.
+                {tr("Scan this code, then tap")} <b className="font-medium">{tr("Add")}</b>.
               </li>
             </ol>
             <p className="text-ui text-muted-foreground">
-              Anyone who scans this code can use {LOCAL_MACHINE_LOWER}. Keep it private.
+              {tr("Anyone who scans this code can use")} {LOCAL_MACHINE_LOWER}{tr(". Keep it private.")}
             </p>
           </>
         )}

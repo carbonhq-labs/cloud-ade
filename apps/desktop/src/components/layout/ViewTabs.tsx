@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { PANEL_LABELS, PANEL_TABS, type PanelTab } from "@/components/RightPanel";
 import { SessionToolIcon } from "@/components/layout/SessionToolTab";
 import {
@@ -239,6 +240,7 @@ export default function ViewTabs({
   tab: ViewTab | null;
   onChange: (tab: ViewTab) => void;
 }) {
+  const tr = useTranslate();
   const loadedPages = useBrowserTabs(sessionId);
   const designWorking = useCanvasActivity(designCanvas);
   const fullBrowser = fullTools.includes("browser");
@@ -302,7 +304,7 @@ export default function ViewTabs({
       key: "chat",
       icon:
         working && tab !== "chat" ? (
-          <Orb state="working" label="Working" size={16} />
+          <Orb state="working" label={tr("Working")} size={16} />
         ) : (
           chatIcon ?? <ChatBubbleOvalLeftIcon className={MARK} />
         ),
@@ -316,7 +318,7 @@ export default function ViewTabs({
     ...openNewTabs.map((view) => ({
       key: view,
       icon: <PlusOutline18 className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: "New tab",
+      label: tr("New tab"),
       active: tab === view,
       pick: () => onChange(view),
       close: () => {
@@ -329,7 +331,7 @@ export default function ViewTabs({
       icon: doc.deck
         ? <SlideshowOutline18 className="size-3.5 shrink-0 text-muted-foreground" />
         : <PageOutline18 className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: doc.title || (doc.deck ? "Untitled deck" : "Untitled"),
+      label: doc.title || (doc.deck ? tr("Untitled deck") : tr("Untitled")),
       active: tab === docView(doc),
       pick: () => onChange(docView(doc)),
       close: () => closeDocTab(sessionId, docView(doc)),
@@ -337,7 +339,7 @@ export default function ViewTabs({
     ...fullTools.filter((view) => view !== "browser").map((view) => ({
       key: view,
       icon: view === "design" && designWorking
-        ? <TabActivityOrb description="Agent is using this design" />
+        ? <TabActivityOrb description={tr("Agent is using this design")} />
         : <SessionToolIcon tab={view} />,
       overlay: view === "design" ? <TabActivityBeam active={designWorking} top /> : undefined,
       label: PANEL_LABELS[view],
@@ -358,7 +360,7 @@ export default function ViewTabs({
     ...pages.map((page) => ({
       key: `page:${page.id}`,
       icon: <Favicon tab={page} />,
-      label: page.error ? "Can't reach page" : page.title || hostOf(page.url),
+      label: page.error ? tr("Can't reach page") : page.title || hostOf(page.url),
       active: tab === "browser" && page.active && !pending,
       // On the top edge: the lit tab's foot runs into the URL row.
       overlay: <AgentBeam tab={page.id} top />,
@@ -379,7 +381,7 @@ export default function ViewTabs({
     ...(showPages ? blanks.ids : []).map((id) => ({
       key: `blank:${id}`,
       icon: parkedPages[id] ? <Favicon tab={parkedPages[id]} /> : <GlobeFilledIcon className={MARK} />,
-      label: parkedPages[id] ? parkedPages[id].title || hostOf(parkedPages[id].url) : "New tab",
+      label: parkedPages[id] ? parkedPages[id].title || hostOf(parkedPages[id].url) : tr("New tab"),
       active: tab === "browser" && blanks.active === id,
       pick: () => {
         onChange("browser");
@@ -392,7 +394,7 @@ export default function ViewTabs({
           {
             key: "files",
             icon: FOLDER,
-            label: "Files",
+            label: tr("Files"),
             active: tab === "files",
             pick: () => onChange("files"),
             close: () => setFilesShown(false),
@@ -541,7 +543,7 @@ export default function ViewTabs({
   return (
     // Aligned on every row, not a lone tab alone: aligned only when alone, the
     // row slid across on every switch between one tab and several.
-    <TabStrip listRef={drag.list} visible={active} alignX={alignX} railInset bare={bare} label={label ?? (bare ? "Task views" : undefined)}>
+    <TabStrip listRef={drag.list} visible={active} alignX={alignX} railInset bare={bare} label={label ?? (bare ? tr("Task views") : undefined)}>
       {drag.shown.map((item, i) => (
         <ItemTab
           // Per session, so a rename left open does not follow the reader.
@@ -567,12 +569,12 @@ export default function ViewTabs({
           the drag hook leaves it alone. */}
       <Tooltip delayDuration={TIP_DELAY}>
         <TooltipTrigger asChild>
-          <button type="button" aria-label="New tab" onClick={newTab} className={plusClass}>
+          <button type="button" aria-label={tr("New tab")} onClick={newTab} className={plusClass}>
             <PlusOutline18 className="size-3.5" />
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom">
-          New tab
+          {tr("New tab")}
           <ShortcutKeys ids={["browser.newTab"]} />
         </TooltipContent>
       </Tooltip>
@@ -628,6 +630,7 @@ export function ItemTab({
   /// Double-click, or Enter on the active tab, edits this in place of the label.
   rename?: Rename;
 }) {
+  const tr = useTranslate();
   const [renaming, setRenaming] = useState(false);
   const lastClick = useRef(-Infinity);
   // Closed by the tab going inactive, not only by blur: the drag hook cancels
@@ -724,7 +727,7 @@ export function ItemTab({
       {onClose && (
         <button
           type="button"
-          aria-label={`Close ${label}`}
+          aria-label={tr("Close {{0}}", label)}
           onClick={(e) => {
             // Or closing a background tab would pick it on the way out.
             e.stopPropagation();

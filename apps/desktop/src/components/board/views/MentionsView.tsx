@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useId, useMemo, useState } from "react";
 import { AtSign } from "lucide-react";
 import type { BoardChannel, BoardPost } from "@/lib/board/types";
@@ -14,6 +15,7 @@ type MentionsViewProps = {
 
 /// Reply mentions open their root thread while the list still shows the reply.
 export function MentionsView({ posts, channels, atomLooks, selectedThreadId, unreadCount, onOpenThread }: MentionsViewProps) {
+  const tr = useTranslate();
   const heading = useId();
   const [openedPostId, setOpenedPostId] = useState<string>();
   const newestFirst = useMemo(() => [...posts].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [posts]);
@@ -25,8 +27,8 @@ export function MentionsView({ posts, channels, atomLooks, selectedThreadId, unr
   return (
     <section className="board-view board-inbox" aria-labelledby={heading}>
       <div className="board-view-heading board-inbox-heading">
-        <h1 id={heading}>Mentions</h1>
-        {count > 0 && <span className="board-view-count" aria-label={`${count} unread`}>{count}</span>}
+        <h1 id={heading}>{tr("Mentions")}</h1>
+        {count > 0 && <span className="board-view-count" aria-label={tr("{{0}} unread", count)}>{count}</span>}
       </div>
       <div className="board-view-scroll">
         {newestFirst.length ? (
@@ -46,8 +48,8 @@ export function MentionsView({ posts, channels, atomLooks, selectedThreadId, unr
             ))}
           </ul>
         ) : (
-          <BoardViewEmpty Icon={AtSign} title="No mentions yet">
-            Posts that mention you will appear here.
+          <BoardViewEmpty Icon={AtSign} title={tr("No mentions yet")}>
+            {tr("Posts that mention you will appear here.")}
           </BoardViewEmpty>
         )}
       </div>

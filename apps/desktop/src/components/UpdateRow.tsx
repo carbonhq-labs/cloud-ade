@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check, RotateCw, TriangleAlert } from "lucide-react";
 
 import { type ManualCheck, updateFailure } from "@/hooks/useUpdater";
@@ -18,6 +19,7 @@ type UpdateRowProps = {
 /// footer, and a row that reads "up to date" is chrome for a fact nobody asked
 /// about.
 export default function UpdateRow({ status, manual }: UpdateRowProps) {
+  const tr = useTranslate();
   // Nothing found, and a hand-triggered check waiting on or reporting that.
   // Still nothing at all for the scheduled check, which is the common case and
   // asked no question.
@@ -29,19 +31,19 @@ export default function UpdateRow({ status, manual }: UpdateRowProps) {
           {manual === "checking" && (
             <>
               <RotateCw className="size-4 shrink-0 animate-spin" />
-              Checking for updates…
+              {tr("Checking for updates…")}
             </>
           )}
           {manual === "up_to_date" && (
             <>
               <Check className="size-4 shrink-0" />
-              Up to date
+              {tr("Up to date")}
             </>
           )}
           {manual === "failed" && (
             <>
               <TriangleAlert className="size-4 shrink-0" />
-              Couldn't check for updates
+              {tr("Couldn't check for updates")}
             </>
           )}
         </Note>

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Project } from "@/lib/workspaceCloud";
 import { Cloud, Settings2, Check, Plus, Search, X } from "lucide-react";
@@ -22,6 +23,7 @@ type Props<T extends Item> = {
 };
 
 export default function ProjectMenu<T extends Item>({ items, current, icon, onPick, onCreate, workspace, cloudProjectId, cloudProjects = [], onCloud, onManage }: Props<T>) {
+  const tr = useTranslate();
   const linked = new Set(items.map(item => item.cloudProject?.id));
   const id = useId();
   const activeRow = useRef<HTMLDivElement>(null);
@@ -46,7 +48,7 @@ export default function ProjectMenu<T extends Item>({ items, current, icon, onPi
 
   return (
     <Popover.Portal>
-      <Popover.Content side="top" align="start" sideOffset={workspace ? 4 : 0} data-workspace={workspace || undefined} collisionPadding={8} aria-label="Project"
+      <Popover.Content side="top" align="start" sideOffset={workspace ? 4 : 0} data-workspace={workspace || undefined} collisionPadding={8} aria-label={tr("Project")}
         onCloseAutoFocus={(event) => {
           // Switching menus already moved focus to the machine picker.
           if (document.activeElement !== document.body) event.preventDefault();
@@ -54,10 +56,10 @@ export default function ProjectMenu<T extends Item>({ items, current, icon, onPi
         className="z-50 flex max-h-(--radix-popover-content-available-height) w-[303px] max-w-(--radix-popover-content-available-width) flex-col overflow-auto rounded-2xl bg-popover px-1.5 pb-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
         <label className="mx-2 mb-1 flex h-[38px] shrink-0 items-center gap-1.5 border-b border-hairline px-px text-xs">
           <Search className="size-3.5 text-muted-foreground" strokeWidth={1.5} />
-          <input role="combobox" aria-label="Search projects" aria-autocomplete="list" aria-expanded
+          <input role="combobox" aria-label={tr("Search projects")} aria-autocomplete="list" aria-expanded
             aria-controls={id} aria-activedescendant={matches[active] ? `${id}-${active}` : undefined}
             className="min-w-0 flex-1 outline-none placeholder:text-muted-foreground/80"
-            placeholder="Search projects" value={query} onChange={(event) => {
+            placeholder={tr("Search projects")} value={query} onChange={(event) => {
               setQuery(event.target.value);
               setActive(0);
             }}
@@ -74,7 +76,7 @@ export default function ProjectMenu<T extends Item>({ items, current, icon, onPi
             }}
           />
         </label>
-        <div id={id} role="listbox" aria-label="Projects" className="max-h-[243px] min-h-[27px] overflow-y-auto">
+        <div id={id} role="listbox" aria-label={tr("Projects")} className="max-h-[243px] min-h-[27px] overflow-y-auto">
           {matches.map((item, index) => (
             <div key={item.key} id={`${id}-${index}`} role="option" aria-selected={item.selected}
               ref={index === active ? activeRow : undefined}
@@ -88,15 +90,15 @@ export default function ProjectMenu<T extends Item>({ items, current, icon, onPi
               {item.selected && <Check className={cn("size-3.5 shrink-0", !item.cloud && "ml-auto")} />}
             </div>
           ))}
-          {!matches.length && <p role="status" className="px-2.5 py-1 text-xs text-muted-foreground">No projects found</p>}
+          {!matches.length && <p role="status" className="px-2.5 py-1 text-xs text-muted-foreground">{tr("No projects found")}</p>}
         </div>
-        {onManage && <button type="button" className={action} onClick={onManage}><Settings2 className="size-3.5" />Manage projects</button>}
+        {onManage && <button type="button" className={action} onClick={onManage}><Settings2 className="size-3.5" />{tr("Manage projects")}</button>}
         <div className="mx-2 mt-[5px] mb-1 shrink-0 border-t border-hairline" />
         <button type="button" className={cn(action, "shrink-0")} onClick={() => onCreate(query.trim())}>
-          <Plus className="size-3.5" />New project
+          <Plus className="size-3.5" />{tr("New project")}
         </button>
         <button type="button" className={cn(action, "shrink-0")} aria-pressed={noProject} onClick={() => onPick(null)}>
-          <X className="size-3.5 text-muted-foreground" />Don't work in a project
+          <X className="size-3.5 text-muted-foreground" />{tr("Don't work in a project")}
           {noProject && <Check className="ml-auto size-3.5" />}
         </button>
       </Popover.Content>

@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { messageProperties } from "@/lib/messageEvent";
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
@@ -264,6 +265,7 @@ type UnsentPick = Partial<Pick<SessionIndexItem, "model" | "effort" | "permissio
 };
 
 export function useSessions() {
+  useLanguage();
     const { overview: cloudOverview, hasSession: cloudSignedIn } = useCloudAccount();
     const preferenceOwner = cloudOverview?.user.id;
 
@@ -935,7 +937,7 @@ const handleSendMsg = async (
   const cwd = isNewSession ? projectPath ?? "" : existing?.cwd ?? projectPath;
 
   if (cwd === null || (!cwd && (target || !isNewSession))) {
-    setError("Attach a project first.");
+    setError(tr("Attach a project first."));
     return false;
   }
   const typed = message;
@@ -1681,7 +1683,7 @@ const handleSelectSessionIndexItem = async (sessionId: string): Promise<boolean>
     setSelectedSessionId(restorable);
     // Not "deleted": all this knows is that the id resolved to nothing, and
     // deletion is the likely cause rather than the observed one.
-    setError("Session not found.");
+    setError(tr("Session not found."));
   } catch (e) {
     // An offline server has its own notice over the composer, and its
     // reconnect loads the transcript; the read's failure would say it twice.
@@ -1985,7 +1987,7 @@ const reportWorktreeFailure = (sessionId: string, title: string, reason: string)
     kind: "worktree-failed",
     // The news, not an action: there is nothing here for the reader to decide,
     // and a card that opened with a verb would be asking them to.
-    label: "Worktree cleanup failed",
+    label: tr("Worktree cleanup failed"),
     subject: title,
     detail: reason,
   });
@@ -2689,8 +2691,8 @@ useEffect(() => {
               const replyAsMessage = agentEvent.payload.type === "questions_asked" && agentEvent.payload.replyAsMessage;
               const asking =
                 agentEvent.payload.type === "questions_asked"
-                  ? "Needs an answer"
-                  : "Needs permission";
+                  ? tr("Needs an answer")
+                  : tr("Needs permission");
 
               setAsksBySession((prev) => {
                 const cur = prev[agentEvent.sessionId] ?? [];
@@ -2994,7 +2996,7 @@ useEffect(() => {
           if (found || selectionRequestRef.current !== id) return;
           selectionRequestRef.current = null;
           setSelectedSessionId(null);
-          setError("Session not found.");
+          setError(tr("Session not found."));
         })
         .catch((e) => console.error("failed to load a transcript", e));
     }
@@ -3161,7 +3163,7 @@ const loadTail = (sessionId: string, touch = true): Promise<boolean> => {
         if (selectionRequestRef.current !== sessionId) return;
         selectionRequestRef.current = null;
         setSelectedSessionId(null);
-        setError("Session not found.");
+        setError(tr("Session not found."));
       })
       .catch((e) => console.error("could not catch up", sessionId, e));
     evictSessionsRef.current();
@@ -3567,7 +3569,7 @@ useEffect(() => {
 
     // Finishing in front of the reader is read the moment it does; everything
     // else is announced.
-    if (status === "completed" && announce(sessionId, "completed", "Done")) {
+    if (status === "completed" && announce(sessionId, "completed", tr("Done"))) {
       markSessionRead(sessionId);
       return;
     }
@@ -3744,7 +3746,7 @@ const continueSession = async (path: string, prepared?: { server: string; branch
     restoreSessionControls(snapshot);
   } catch (error) {
     if (current()) setError(String(error).includes("unknown command")
-      ? "Update Carbon on both machines to move this conversation." : String(error));
+      ? tr("Update Carbon on both machines to move this conversation.") : String(error));
   } finally {
     if (prepared) discardCloud(prepared.server);
     transferring.current = false;
@@ -3804,7 +3806,7 @@ useEffect(() => {
     noteSession(payload.sessionId, server);
     const fresh = payload.requests.some((request) => request.state === "pending" && !seen.has(request.id));
     for (const request of payload.requests) seen.add(request.id);
-    if (fresh) announce(payload.sessionId, "asking", "Needs a secret");
+    if (fresh) announce(payload.sessionId, "asking", tr("Needs a secret"));
     if (!payload.requests.some((request) => request.state === "pending") && !asksBySessionRef.current[payload.sessionId]?.length) {
       dismissNotice(payload.sessionId, "asking");
     }

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Todo } from "@/lib/todos";
 
@@ -72,8 +73,9 @@ export default function TodoList({
   /// about now over what is only history.
   live?: boolean;
 }) {
+  const tr = useTranslate();
   return (
-    <ul aria-label="Tasks" className="flex flex-col gap-1.5">
+    <ul aria-label={tr("Tasks")} className="flex flex-col gap-1.5">
       {todos.map((todo, i) => (
         <li key={todo.id ?? i} className={cn("flex items-start leading-snug", dense ? "gap-2.5 text-xs" : "gap-2 text-chat")}>
           <TodoMark status={todo.status} dense={dense} />

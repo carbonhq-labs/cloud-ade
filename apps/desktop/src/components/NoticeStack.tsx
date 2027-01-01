@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 
 import { Check } from "lucide-react";
@@ -154,6 +155,7 @@ function NoticeCard({
   onTake: () => void;
   onDeleteWorktree: () => void;
 }) {
+  const tr = useTranslate();
   const [hovered, setHovered] = useState(false);
   const worktree = notice.kind === "worktree";
 
@@ -261,7 +263,7 @@ function NoticeCard({
               className="text-muted-foreground"
               onClick={() => dismissNotice(notice.sessionId, notice.kind)}
             >
-              Skip
+              {tr("Skip")}
             </Button>
           </WithShortcut>
         )}
@@ -290,7 +292,7 @@ function NoticeCard({
           {done ? (
             <>
               <Check className="size-3.5" />
-              Deleted
+              {tr("Deleted")}
             </>
           ) : (
             ACTION[notice.kind]

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Copy, Ellipsis, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import GitHubIcon from "@/components/GitHubIcon";
@@ -41,6 +42,7 @@ export default function ProjectsSettings(props: Props) {
 }
 
 function Projects({ overview, w, projects: attached = noProjects, projectSetup, actions }: Props & Pick<ReturnType<typeof useCloudAccount>, "overview" | "w">) {
+  const tr = useTranslate();
   const classic = overview && !overview.hosted && !overview.sandbox && w?.plan;
   const hosted = overview?.hosted && overview.privateTasks && w?.owner && w.plan;
   const [search, setSearch] = useState("");
@@ -102,22 +104,22 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <div className="relative w-[300px] min-w-32 flex-1 max-w-[300px]">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-8" aria-label="Search projects" placeholder="Search projects" value={search} onChange={e => setSearch(e.target.value)} />
+        <Input className="pl-8" aria-label={tr("Search projects")} placeholder={tr("Search projects")} value={search} onChange={e => setSearch(e.target.value)} />
       </div>
       <Button data-setting="New project" variant="outline" className="h-8 text-ui" disabled={!actions} onClick={() => {
         setNotice(""); setError(""); setHidden(false); setCreating(true);
-      }}><Plus />New project</Button>
+      }}><Plus />{tr("New project")}</Button>
     </div>
     {notice && <p role="status" className="mb-2 text-muted-foreground">{notice}</p>}
     {error && <p role="alert" className="mb-2 text-destructive">{error}</p>}
     <div className="project-grid h-8 text-xs text-muted-foreground" data-setting="Setup">
-      <span>Project</span><span className="project-repos">Repositories</span><span className="project-setup">Setup</span>
-      <span data-setting="Snapshot" className="project-snapshot">Snapshot</span>
+      <span>{tr("Project")}</span><span className="project-repos">{tr("Repositories")}</span><span className="project-setup">{tr("Setup")}</span>
+      <span data-setting="Snapshot" className="project-snapshot">{tr("Snapshot")}</span>
       <button className="flex items-center gap-1 justify-self-start hover:text-foreground" onClick={() => setDescending(!descending)}
-        aria-label={descending ? "Sort oldest first" : "Sort newest first"}>Updated{descending ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}</button>
+        aria-label={descending ? tr("Sort oldest first") : tr("Sort newest first")}>{tr("Updated")}{descending ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}</button>
     </div>
-    <Group label="Active" count={active.length} />
-    {!active.length && <p className="py-5 text-muted-foreground">{query ? "No active projects match your search." : "No projects yet."}</p>}
+    <Group label={tr("Active")} count={active.length} />
+    {!active.length && <p className="py-5 text-muted-foreground">{query ? tr("No active projects match your search.") : tr("No projects yet.")}</p>}
     {active.map(row => {
       const { name, local, cloud: project, repositories, snapshot } = row;
       const repos = repositories.join(", ") || "No repositories";
@@ -136,57 +138,57 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
             disabled={local ? !actions : !classic && !project?.repo}
             onClick={configure}>
             <span className="min-w-0 truncate" title={local?.path ?? name}>{name}</span>
-            {project?.audience === "private" && <Lock aria-label="Private" className="size-3 shrink-0 text-muted-foreground" />}
+            {project?.audience === "private" && <Lock aria-label={tr("Private")} className="size-3 shrink-0 text-muted-foreground" />}
           </button>
         </span>
         <span className="project-repos truncate" title={repos}>{repos}</span>
-        <span className="project-setup truncate">{version ? <>Configured <span className="opacity-70">at v{version}</span></> : "Default"}</span>
+        <span className="project-setup truncate">{version ? <>{tr("Configured")} <span className="opacity-70">{tr("at v")}{version}</span></> : tr("Default")}</span>
         <span className="project-snapshot flex items-center gap-2">
           <span className={`size-1.5 rounded-full ${snapshot === "Ready" ? "bg-accent-add" : "bg-muted-foreground/50"}`} />{snapshot}
         </span>
         <span>{age(row.updated, now)}</span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${name}`}><Ellipsis /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={tr("Actions for {{0}}", name)}><Ellipsis /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            {local && actions && <DropdownMenuItem onSelect={edit}><Pencil />Edit project</DropdownMenuItem>}
+            {local && actions && <DropdownMenuItem onSelect={edit}><Pencil />{tr("Edit project")}</DropdownMenuItem>}
             {local && <DropdownMenuItem onSelect={() => void run(async () => {
-              await navigator.clipboard.writeText(readablePath(local.path)); setNotice("Project path copied.");
-            })}><Copy />Copy path</DropdownMenuItem>}
+              await navigator.clipboard.writeText(readablePath(local.path)); setNotice(tr("Project path copied."));
+            })}><Copy />{tr("Copy path")}</DropdownMenuItem>}
             {repositories.map(repo => /^[\w.-]+\/[\w.-]+$/.test(repo) && <DropdownMenuItem key={repo}
               onSelect={() => void run(() => external("https://github.com/" + repo))}>
-              <GitHubIcon /><span className="truncate">Open {repo}</span>
+              <GitHubIcon /><span className="truncate">{tr("Open")} {repo}</span>
             </DropdownMenuItem>)}
             {project && (Object.keys(panels) as Panel[]).map(key => {
               const { label, icon: Icon } = panels[key];
               return <DropdownMenuItem key={key} disabled={!classic} onSelect={() => setPanel({ project, panel: key })}><Icon />{label}</DropdownMenuItem>;
             })}
             {local && actions && <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(row)}>
-              <Trash2 />{project ? "Remove local project" : "Remove project"}
+              <Trash2 />{project ? tr("Remove local project") : tr("Remove project")}
             </DropdownMenuItem>}
             {project && classic && project.creator === overview?.user.id &&
-              <DropdownMenuItem variant="destructive" onSelect={() => setRemoving({ ...row, local: undefined })}><Trash2 />Archive Cloud project</DropdownMenuItem>}
+              <DropdownMenuItem variant="destructive" onSelect={() => setRemoving({ ...row, local: undefined })}><Trash2 />{tr("Archive Cloud project")}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>;
     })}
     {!!deleted.length && <>
-      <Group label="Deleted" count={deleted.length} />
+      <Group label={tr("Deleted")} count={deleted.length} />
       {deleted.map(p => <div key={p.key} className="project-grid project-row project-deleted text-muted-foreground">
         <span className="flex min-w-0 items-center gap-2.5"><Mark project={p.local} /><span className="truncate" title={p.local?.path ?? p.name}>{p.name}</span></span>
-        <span className="text-xs">Deleted {age(p.updated, now)}</span>
+        <span className="text-xs">{tr("Deleted")} {age(p.updated, now)}</span>
         <Button size="sm" variant="ghost" className="justify-self-end" disabled={busy || !p.restore}
-          aria-label={`Restore ${p.name}`} onClick={() => void run(async () => { await p.restore!(); setSearch(""); })}>Restore</Button>
+          aria-label={tr("Restore {{0}}", p.name)} onClick={() => void run(async () => { await p.restore!(); setSearch(""); })}>{tr("Restore")}</Button>
       </div>)}
     </>}
     <button className="project-band mt-12 gap-2 text-left" data-setting="GitHub repository"
       onClick={() => void run(() => external("https://github.com/settings/installations"))}>
-      <GitHubIcon className="size-3.5 shrink-0" />Don’t see a repository? Manage the GitHub installation
+      <GitHubIcon className="size-3.5 shrink-0" />{tr("Don’t see a repository? Manage the GitHub installation")}
       <ChevronRight className="ml-auto size-3.5 shrink-0" />
     </button>
     {classic && <div className="mt-3 flex justify-end text-muted-foreground">
-      <Button variant="ghost" size="sm" data-setting="Issue sources" onClick={() => setWorkspaceOpen(true)}>Workspace projects</Button>
+      <Button variant="ghost" size="sm" data-setting="Issue sources" onClick={() => setWorkspaceOpen(true)}>{tr("Workspace projects")}</Button>
     </div>}
     {creating && actions && <NewProjectDialog initialQuery={search.trim()} initialServer={LOCAL}
       hidden={hidden} setHidden={setHidden} projects={attached.flatMap(machinesOf)}
@@ -196,19 +198,19 @@ function Projects({ overview, w, projects: attached = noProjects, projectSetup, 
       onRemove={() => setRemoving(rows.find(row => row.local?.path === editing.path))} />}
     {removing && <Dialog open onOpenChange={() => setRemoving(undefined)}>
       <DialogContent className="text-ui">
-        <DialogTitle>Remove {removing.name}?</DialogTitle>
-        <DialogDescription>{removing.local ? "Your folders and threads will stay on their machines." : "You can restore this Cloud project from Deleted."}</DialogDescription>
+        <DialogTitle>{tr("Remove")} {removing.name}?</DialogTitle>
+        <DialogDescription>{removing.local ? tr("Your folders and threads will stay on their machines.") : tr("You can restore this Cloud project from Deleted.")}</DialogDescription>
         {removing.local ? machinesOf(removing.local).map(p => <Button key={p.path} variant="destructive"
           onClick={() => { actions!.onRemove(p.path); setRemoving(undefined); }}>
-          Remove from {serverName(serverOfPath(p.path))}
+          {tr("Remove from")} {serverName(serverOfPath(p.path))}
         </Button>) : <Button variant="destructive" onClick={() => {
           void run(() => archive(removing.cloud!, true)); setRemoving(undefined);
-        }}>Archive Cloud project</Button>}
+        }}>{tr("Archive Cloud project")}</Button>}
       </DialogContent>
     </Dialog>}
     {classic && workspaceOpen && <Dialog open onOpenChange={setWorkspaceOpen}>
       <DialogContent className={`${drawer} content-start`} aria-describedby={undefined}>
-        <DialogTitle>Workspace projects</DialogTitle>
+        <DialogTitle>{tr("Workspace projects")}</DialogTitle>
         <WorkspaceSettings section="Projects" projectSetup={projectSetup} />
       </DialogContent>
     </Dialog>}
@@ -234,6 +236,7 @@ function Mark({ project }: { project?: Project }) {
 function EditableMark({ project, onSave, onError }: {
   project: Project; onSave: (mark: ProjectAppearance) => Promise<void>; onError: (message: string) => void;
 }) {
+  const tr = useTranslate();
   const [draft, setDraft] = useState<ProjectAppearance>();
   const [error, setError] = useState("");
   const save = useRef(onSave);
@@ -262,7 +265,7 @@ function EditableMark({ project, onSave, onError }: {
       setDraft(undefined);
     }
   };
-  return <ProjectAppearancePicker value={draft ?? projectAppearance(project)} label={`Change icon for ${project.name}`}
+  return <ProjectAppearancePicker value={draft ?? projectAppearance(project)} label={tr("Change icon for {{0}}", project.name)}
     onChange={mark => void change(mark)} error={error} className={`${tile} hover:bg-foreground/[.14] dark:hover:bg-foreground/[.14]`} />;
 }
 

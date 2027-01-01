@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import LinearIcon from "@/components/LinearIcon";
@@ -17,6 +18,7 @@ export default function LinearDocuments({ active, server, query, onOpened, onErr
   onOpened: (page: LocatedPage<Page>) => void;
   onError: (message: string) => void;
 }) {
+  const tr = useTranslate();
   const [documents, setDocuments] = useState<LinearDocumentSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -75,17 +77,17 @@ export default function LinearDocuments({ active, server, query, onOpened, onErr
   };
 
   if (failure) {
-    return <div className="spaces-empty"><LinearIcon className="size-8 text-muted-foreground/60" /><h3>Linear documents couldn’t load</h3><p>{failure}</p><Button size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>Try again</Button></div>;
+    return <div className="spaces-empty"><LinearIcon className="size-8 text-muted-foreground/60" /><h3>{tr("Linear documents couldn’t load")}</h3><p>{failure}</p><Button size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>{tr("Try again")}</Button></div>;
   }
   if (documents.length === 0) {
     return loading
-      ? <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Loading Linear documents…</p></div>
-      : <div className="spaces-empty"><LinearIcon className="size-8 text-muted-foreground/60" /><h3>{query.trim() ? "No documents found" : "No Linear documents"}</h3><p>{query.trim() ? "Try another title." : "Documents from your Linear workspace appear here."}</p></div>;
+      ? <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Loading Linear documents…")}</p></div>
+      : <div className="spaces-empty"><LinearIcon className="size-8 text-muted-foreground/60" /><h3>{query.trim() ? tr("No documents found") : tr("No Linear documents")}</h3><p>{query.trim() ? tr("Try another title.") : tr("Documents from your Linear workspace appear here.")}</p></div>;
   }
-  return <div className="spaces-table" role="grid" aria-label="Linear documents" aria-busy={loading}>
+  return <div className="spaces-table" role="grid" aria-label={tr("Linear documents")} aria-busy={loading}>
     <div className="spaces-row spaces-row-head" role="row">
       <span className="spaces-row-check" />
-      <span className="spaces-row-body"><span role="columnheader">Name</span><span role="columnheader">Source</span><span role="columnheader">Last activity</span></span>
+      <span className="spaces-row-body"><span role="columnheader">{tr("Name")}</span><span role="columnheader">{tr("Source")}</span><span role="columnheader">{tr("Last activity")}</span></span>
     </div>
     {documents.map((document) => <div key={document.id} className="spaces-row" role="row">
       <span className="spaces-row-check" />
@@ -98,6 +100,6 @@ export default function LinearDocuments({ active, server, query, onOpened, onErr
         <span role="gridcell" className="text-muted-foreground">{relativeTime(document.updatedAt)}</span>
       </span>
     </div>)}
-    {cursor && <div className="flex justify-center pt-4"><Button size="sm" variant="ghost" disabled={loading} onClick={() => void more()}>{loading && <Loader2 className="animate-spin" />}Load more</Button></div>}
+    {cursor && <div className="flex justify-center pt-4"><Button size="sm" variant="ghost" disabled={loading} onClick={() => void more()}>{loading && <Loader2 className="animate-spin" />}{tr("Load more")}</Button></div>}
   </div>;
 }

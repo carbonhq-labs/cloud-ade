@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ export function ServerNameField({
   onCommit: (value: string) => void;
   onCancel: () => void;
 }) {
+  const tr = useTranslate();
   const [value, setValue] = useState(initial);
   const field = useRef<HTMLInputElement>(null);
 
@@ -48,7 +50,7 @@ export function ServerNameField({
         className="flex-1 text-ui"
       />
       <Button variant="ghost" onClick={onCancel} className="text-ui">
-        Cancel
+        {tr("Cancel")}
       </Button>
       <Button onClick={() => onCommit(value)} className="text-ui">
         {action}

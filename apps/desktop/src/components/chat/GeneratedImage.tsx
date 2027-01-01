@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Component, lazy, Suspense, useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import ImageRow from "@/components/chat/ImageRow";
@@ -25,6 +26,7 @@ class EffectBoundary extends Component<{ fallback: ReactNode; children: ReactNod
 }
 
 export default function GeneratedImage({ result }: { result?: ToolResult }) {
+  const tr = useTranslate();
   const onServer = useSessionPath();
   const reduce = useSyncExternalStore(subscribeMotion, reducedMotion);
   // Only a row mounted during generation gets a reveal. History opens on the image.
@@ -34,7 +36,7 @@ export default function GeneratedImage({ result }: { result?: ToolResult }) {
   const src = image?.path ? fileSrc(onServer(image.path)) : image?.url;
   const fallback = result ? <ImageRow images={result.images} /> : (
     <div role="status" className="grid aspect-square w-80 max-w-full place-items-center rounded-md bg-muted text-chat text-muted-foreground">
-      Generating image…
+      {tr("Generating image…")}
     </div>
   );
 

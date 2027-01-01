@@ -1,3 +1,4 @@
+import { useTranslate, displayLocale, translate } from "@/lib/i18n";
 import { useMarkdownView } from "@/lib/viewPreferences";
 import { ShareCopy } from "@/components/cloud/SharedItems";
 import { folderNameOf } from "@/lib/projectFolders";
@@ -35,6 +36,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   onSaved: (page: LocatedPage<Page>) => void;
   onTrashed: () => void; onFlushReady: (flush: () => void) => void;
 }) {
+  const tr = useTranslate();
   const draft = usePageDocument(page, active);
   const { assets, error: assetError, refresh: refreshAssets } = usePageAssets(page, active);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -153,7 +155,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       if (makeDeck) startChatWithPages([current.base], "Create a slide deck from this Page. Write OpenPresentation JSON, then save it in Carbon Spaces with `carbon pages create-deck --title <title> --file <deck.json>`.");
       else referencePageInTask(current.base);
     }
-    else setActionError("Save or resolve this Page before referencing it in a task.");
+    else setActionError(translate("Save or resolve this Page before referencing it in a task."));
   };
 
   const trash = async () => {
@@ -184,7 +186,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       setCopied(true);
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopied(false), 2000);
-    } catch { setActionError("The link could not be copied. Try again."); }
+    } catch { setActionError(translate("The link could not be copied. Try again.")); }
   };
   const status = draft.saving ? "Saving…" : draft.conflict ? "Draft kept" : isDirty ? "Unsaved changes" : "Saved";
   const projectOptions = [...new Map([
@@ -197,55 +199,55 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
 
   return <div className="spaces-document" data-wide={wide}>
     <div className="spaces-document-tools">
-      <div className="spaces-document-crumb"><FileText aria-hidden="true" /><span>{draft.title || "Untitled"}</span></div>
-      <DocumentTool label={draft.favorite ? "Remove from favorites" : "Add to favorites"} Icon={Star} selected={draft.favorite} disabled={draft.base.trashed} onClick={() => editPageDraft(page, { favorite: !draft.favorite })} />
-      <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label="Document options"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent className="w-56">
-        <DropdownMenuLabel>Document</DropdownMenuLabel>
-        {!draft.base.trashed && <ShareCopy page={() => ({ title: draft.title || "Untitled", body: editor.current?.getMarkdown() ?? draft.markdown })} />}
-        <DropdownMenuItem onSelect={() => void copyLink()}><Link2 />Copy document link</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => { flush(); setOutlineOpen(false); setHistoryOpen((v) => !v); }}><History />Version history</DropdownMenuItem>
-        <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => setLinkPickerOpen(true)}><Link2 />Link another Page</DropdownMenuItem>
-        <DropdownMenuItem disabled={draft.base.trashed || uploading !== null} onSelect={() => fileInput.current?.click()}><Paperclip />Attach files…</DropdownMenuItem>
-        <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => void referenceInTask()}><MessageSquarePlus />Use in task</DropdownMenuItem>
-        <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => void referenceInTask(true)}><Presentation />Create slides with agent</DropdownMenuItem>
+      <div className="spaces-document-crumb"><FileText aria-hidden="true" /><span>{draft.title || tr("Untitled")}</span></div>
+      <DocumentTool label={draft.favorite ? tr("Remove from favorites") : tr("Add to favorites")} Icon={Star} selected={draft.favorite} disabled={draft.base.trashed} onClick={() => editPageDraft(page, { favorite: !draft.favorite })} />
+      <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={tr("Document options")}><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent className="w-56">
+        <DropdownMenuLabel>{tr("Document")}</DropdownMenuLabel>
+        {!draft.base.trashed && <ShareCopy page={() => ({ title: draft.title || tr("Untitled"), body: editor.current?.getMarkdown() ?? draft.markdown })} />}
+        <DropdownMenuItem onSelect={() => void copyLink()}><Link2 />{tr("Copy document link")}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => { flush(); setOutlineOpen(false); setHistoryOpen((v) => !v); }}><History />{tr("Version history")}</DropdownMenuItem>
+        <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => setLinkPickerOpen(true)}><Link2 />{tr("Link another Page")}</DropdownMenuItem>
+        <DropdownMenuItem disabled={draft.base.trashed || uploading !== null} onSelect={() => fileInput.current?.click()}><Paperclip />{tr("Attach files…")}</DropdownMenuItem>
+        <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => void referenceInTask()}><MessageSquarePlus />{tr("Use in task")}</DropdownMenuItem>
+        <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => void referenceInTask(true)}><Presentation />{tr("Create slides with agent")}</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuCheckboxItem checked={mode === "rich"} disabled={!!reason || draft.base.trashed} onCheckedChange={() => switchMode("rich")}>Edit document</DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem checked={mode === "source"} onCheckedChange={() => switchMode("source")}><Code2 />Markdown source</DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem checked={mode === "preview"} onCheckedChange={() => switchMode("preview")}><Eye />Preview</DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={mode === "rich"} disabled={!!reason || draft.base.trashed} onCheckedChange={() => switchMode("rich")}>{tr("Edit document")}</DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={mode === "source"} onCheckedChange={() => switchMode("source")}><Code2 />{tr("Markdown source")}</DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={mode === "preview"} onCheckedChange={() => switchMode("preview")}><Eye />{tr("Preview")}</DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant={draft.base.trashed ? "default" : "destructive"} onSelect={() => void trash()}>{draft.base.trashed ? <Undo2 /> : <Trash2 />}{draft.base.trashed ? "Restore document" : "Move to trash"}</DropdownMenuItem>
+        <DropdownMenuItem variant={draft.base.trashed ? "default" : "destructive"} onSelect={() => void trash()}>{draft.base.trashed ? <Undo2 /> : <Trash2 />}{draft.base.trashed ? tr("Restore document") : tr("Move to trash")}</DropdownMenuItem>
       </DropdownMenuContent></DropdownMenu>
       <div className="spaces-document-meta">
         <span role="status" className="spaces-document-status">{status}</span>
         {artifact && !draft.base.trashed && <Button size="sm" variant="ghost" onClick={() => switchMode(mode === "source" ? "preview" : "source")}>
-          {mode === "source" ? <><Eye />Preview</> : <><Code2 />Edit source</>}
+          {mode === "source" ? <><Eye />{tr("Preview")}</> : <><Code2 />{tr("Edit source")}</>}
         </Button>}
-        {isDirty && <Button size="sm" variant="ghost" onClick={() => void save()} disabled={draft.saving || draft.conflict}>Save</Button>}
-        <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" aria-label="Document display options and metadata"><SlidersHorizontal /><span className="spaces-document-edited">Edited {new Date(draft.base.modified).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuLabel>Display options</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem checked={wide} onCheckedChange={setWide}>Full width</DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem checked={formatting} disabled={mode !== "rich" || draft.base.trashed} onCheckedChange={setFormatting}><PanelTop />Formatting toolbar</DropdownMenuCheckboxItem>
+        {isDirty && <Button size="sm" variant="ghost" onClick={() => void save()} disabled={draft.saving || draft.conflict}>{tr("Save")}</Button>}
+        <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" aria-label={tr("Document display options and metadata")}><SlidersHorizontal /><span className="spaces-document-edited">{tr("Edited")} {new Date(draft.base.modified).toLocaleDateString(displayLocale(), { month: "short", day: "numeric" })}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuLabel>{tr("Display options")}</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem checked={wide} onCheckedChange={setWide}>{tr("Full width")}</DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem checked={formatting} disabled={mode !== "rich" || draft.base.trashed} onCheckedChange={setFormatting}><PanelTop />{tr("Formatting toolbar")}</DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>Linked projects</DropdownMenuLabel>
+          <DropdownMenuLabel>{tr("Linked projects")}</DropdownMenuLabel>
           {projectOptions.map((p) => <DropdownMenuCheckboxItem key={p.path} checked={draft.projectPaths.includes(p.path)} disabled={draft.base.trashed} onSelect={(e) => e.preventDefault()} onCheckedChange={(checked) => editPageDraft(page, { projectPaths: checked ? [...draft.projectPaths, p.path] : draft.projectPaths.filter((path) => path !== p.path) })}><Folder />{p.name}</DropdownMenuCheckboxItem>)}
-          {!projectOptions.length && <DropdownMenuItem disabled>No projects on this server</DropdownMenuItem>}
-          <DropdownMenuSeparator /><DropdownMenuLabel>{serverName(page.server)} · Revision {draft.base.revision}</DropdownMenuLabel>
+          {!projectOptions.length && <DropdownMenuItem disabled>{tr("No projects on this server")}</DropdownMenuItem>}
+          <DropdownMenuSeparator /><DropdownMenuLabel>{serverName(page.server)} {tr("· Revision")} {draft.base.revision}</DropdownMenuLabel>
         </DropdownMenuContent></DropdownMenu>
-        <DocumentTool label={copied ? "Link copied" : "Copy document link"} Icon={copied ? Check : Link2} onClick={() => void copyLink()} />
-        <DocumentTool label={outlineOpen ? "Close outline" : "Open outline"} Icon={ListTree} selected={outlineOpen} disabled={mode === "source"} onClick={() => { setHistoryOpen(false); setOutlineOpen((v) => !v); }} />
+        <DocumentTool label={copied ? tr("Link copied") : tr("Copy document link")} Icon={copied ? Check : Link2} onClick={() => void copyLink()} />
+        <DocumentTool label={outlineOpen ? tr("Close outline") : tr("Open outline")} Icon={ListTree} selected={outlineOpen} disabled={mode === "source"} onClick={() => { setHistoryOpen(false); setOutlineOpen((v) => !v); }} />
       </div>
     </div>
-    {(draft.error || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<button onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? "Review changes" : "Retry"}</button></div>}
-    <input ref={fileInput} type="file" multiple className="hidden" aria-label="Attach files to Page" onChange={(event) => void upload(event.target.files)} />
-    {uploading !== null && <div className="px-[5.5%] py-2 text-xs text-muted-foreground" role="status">Uploading attachment… {Math.round(uploading * 100)}%</div>}
+    {(draft.error || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<button onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? tr("Review changes") : tr("Retry")}</button></div>}
+    <input ref={fileInput} type="file" multiple className="hidden" aria-label={tr("Attach files to Page")} onChange={(event) => void upload(event.target.files)} />
+    {uploading !== null && <div className="px-[5.5%] py-2 text-xs text-muted-foreground" role="status">{tr("Uploading attachment…")} {Math.round(uploading * 100)}%</div>}
     <div className="spaces-document-body">
       <div ref={scroll} className="spaces-document-scroll"><article className="spaces-document-content">
         <div className="spaces-document-icon"><FileText aria-hidden="true" /></div>
-        <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder="Untitled" aria-label="Page title" readOnly={draft.base.trashed} />
+        <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder={tr("Untitled")} aria-label={tr("Page title")} readOnly={draft.base.trashed} />
         {mode === "source" && reason && <p className="mb-5 text-xs text-muted-foreground">{reason}</p>}
         {mode === "preview" || draft.base.trashed ? <PagePreview title={draft.title} markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
-          <textarea ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label="Page Markdown" placeholder="Start writing in Markdown…" spellCheck={false} /> :
-          <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Opening editor…</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
+          <textarea ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label={tr("Page Markdown")} placeholder={tr("Start writing in Markdown…")} spellCheck={false} /> :
+          <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{tr("Opening editor…")}</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
         <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />
         <PageBacklinks page={page} active={active} visibleProjects={visibleProjects} />
       </article></div>
@@ -256,7 +258,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       const label = linked.title.replace(/[\\[\]]/g, "\\$&");
       insert(`[${label}](${pageUrl({ id: linked.id, server: linked.server, relative: linked.server === page.server })})`);
     }} />
-    <Dialog open={conflictOpen} onOpenChange={setConflictOpen}><DialogContent className="max-w-4xl"><DialogHeader><DialogTitle>This Page changed elsewhere</DialogTitle><DialogDescription>Compare the saved document with your draft. Both versions remain available in history after you save.</DialogDescription></DialogHeader><div className="grid min-h-0 grid-cols-2 gap-4"><div><h3 className="mb-2 text-sm font-medium">Saved Page</h3><pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{remote ? `${remote.title}\n\n${remote.markdown}` : "Loading…"}</pre></div><div><h3 className="mb-2 text-sm font-medium">Your draft</h3><pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{draft.title}{"\n\n"}{draft.markdown}</pre></div></div><div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setConflictOpen(false)}>Keep editing</Button><Button variant="outline" disabled={!remote} onClick={() => void resolve("saved")}>Use saved version</Button><Button disabled={!remote} onClick={() => void resolve("draft")}>Save my version</Button></div></DialogContent></Dialog>
+    <Dialog open={conflictOpen} onOpenChange={setConflictOpen}><DialogContent className="max-w-4xl"><DialogHeader><DialogTitle>{tr("This Page changed elsewhere")}</DialogTitle><DialogDescription>{tr("Compare the saved document with your draft. Both versions remain available in history after you save.")}</DialogDescription></DialogHeader><div className="grid min-h-0 grid-cols-2 gap-4"><div><h3 className="mb-2 text-sm font-medium">{tr("Saved Page")}</h3><pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{remote ? `${remote.title}\n\n${remote.markdown}` : tr("Loading…")}</pre></div><div><h3 className="mb-2 text-sm font-medium">{tr("Your draft")}</h3><pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{draft.title}{"\n\n"}{draft.markdown}</pre></div></div><div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setConflictOpen(false)}>{tr("Keep editing")}</Button><Button variant="outline" disabled={!remote} onClick={() => void resolve("saved")}>{tr("Use saved version")}</Button><Button disabled={!remote} onClick={() => void resolve("draft")}>{tr("Save my version")}</Button></div></DialogContent></Dialog>
   </div>;
 }
 

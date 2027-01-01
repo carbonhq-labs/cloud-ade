@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage, displayLocale } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { providers } from "@/components/cloud/Connections";
 import { Button } from "@/components/ui/button";
@@ -27,10 +28,11 @@ function agentLabel(harness: string, provider: Provider) {
 }
 
 export function CloudApiKeys({ w, overview, revokeOnly }: Props & { revokeOnly?: boolean }) {
+  useLanguage();
   if (!overview.apiAccess || overview.preview) return null;
   const id = JSON.stringify([overview.user.id, w.id, !!w.plan]);
   return <section className="settings-section min-w-0 text-ui wrap-anywhere" data-setting="API keys">
-    <h2>API keys</h2>
+    <h2>{tr("API keys")}</h2>
     {revokeOnly ? <KeyList key={id} w={w} overview={overview} /> : <Keys key={id} w={w} overview={overview} />}
   </section>;
 }
@@ -44,35 +46,37 @@ function Keys({ w, overview }: Props) {
 }
 
 function CopyOnce({ created, close }: { created: Created; close: () => void }) {
+  useLanguage();
   const [status, setStatus] = useState("");
   async function copy() {
     try {
       await navigator.clipboard.writeText(created.token);
-      setStatus("Copied");
+      setStatus(tr("Copied"));
     } catch {
-      setStatus("Couldn’t copy. Allow clipboard access and try again.");
+      setStatus(tr("Couldn’t copy. Allow clipboard access and try again."));
     }
   }
   return <div className="settings-card grid gap-3 p-4">
-    <p role="status">Save <strong>{created.key.name}</strong> in a secret manager now. You can’t copy this key again after you leave.</p>
+    <p role="status">{tr("Save")} <strong>{created.key.name}</strong> {tr("in a secret manager now. You can’t copy this key again after you leave.")}</p>
     <div className="flex flex-wrap items-center gap-2">
       <span aria-hidden className="mr-auto font-mono text-muted-foreground">••••••••••••</span>
-      <Button size="sm" variant="ghost" onClick={close}>Dismiss</Button>
-      <Button size="sm" autoFocus onClick={copy}>Copy key</Button>
+      <Button size="sm" variant="ghost" onClick={close}>{tr("Dismiss")}</Button>
+      <Button size="sm" autoFocus onClick={copy}>{tr("Copy key")}</Button>
     </div>
     {status && <p role="status">{status}</p>}
     <details>
-      <summary className="cursor-pointer">Use this key</summary>
-      <p className="my-2 text-muted-foreground">Send it as a Bearer token in the Authorization header on your Carbon Cloud server.</p>
+      <summary className="cursor-pointer">{tr("Use this key")}</summary>
+      <p className="my-2 text-muted-foreground">{tr("Send it as a Bearer token in the Authorization header on your Carbon Cloud server.")}</p>
       {permissions.map(([scope, , , path]) => created.key.scopes.includes(scope) &&
         <code key={scope} className="block select-text text-xs">{path}</code>)}
     </details>
   </div>;
 }
 
-const date = (time: number) => new Date(time * 1000).toLocaleDateString();
+const date = (time: number) => new Date(time * 1000).toLocaleDateString(displayLocale());
 
 function KeyList({ w, overview, create }: Props & { create?: () => void }) {
+  useLanguage();
   const [keys, setKeys] = useState<Key[]>();
   const [retry, setRetry] = useState(0);
   const [confirm, setConfirm] = useState("");
@@ -83,7 +87,7 @@ function KeyList({ w, overview, create }: Props & { create?: () => void }) {
     setError("");
     request<{ keys: Key[] }>("apiKeyList", { workspace: w.id }).then(result => {
       if (live) setKeys(result.keys);
-    }).catch(() => { if (live) setError("Couldn’t load API keys."); });
+    }).catch(() => { if (live) setError(tr("Couldn’t load API keys.")); });
     return () => { live = false; };
   }, [w.id, retry]);
 
@@ -95,22 +99,22 @@ function KeyList({ w, overview, create }: Props & { create?: () => void }) {
       setKeys(rows => rows?.filter(row => row.id !== id));
       setConfirm("");
     } catch {
-      setError("Couldn’t revoke the key. Check your connection and try again.");
+      setError(tr("Couldn’t revoke the key. Check your connection and try again."));
     } finally { setBusy(false); }
   }
 
   return <fieldset className="settings-card settings-rows min-w-0" disabled={busy}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0 flex-1 basis-48">
-        <p>Personal keys run as {overview.user.email || overview.user.name} in {w.name}.</p>
-        {create && !w.plan && <p className="text-muted-foreground">An active plan is required to create keys.</p>}
+        <p>{tr("Personal keys run as")} {overview.user.email || overview.user.name} {tr("in")} {w.name}.</p>
+        {create && !w.plan && <p className="text-muted-foreground">{tr("An active plan is required to create keys.")}</p>}
       </div>
-      {create && <Button size="sm" variant="outline" disabled={!w.plan || !keys} onClick={create}>New key</Button>}
+      {create && <Button size="sm" variant="outline" disabled={!w.plan || !keys} onClick={create}>{tr("New key")}</Button>}
     </div>
-    {!create && keys?.length === 0 && <p className="text-muted-foreground">No API keys</p>}
+    {!create && keys?.length === 0 && <p className="text-muted-foreground">{tr("No API keys")}</p>}
     {!keys && (error ? <div className="flex items-center justify-between gap-2" role="alert">
-      {error}<Button size="sm" variant="outline" onClick={() => setRetry(n => n + 1)}>Retry</Button>
-    </div> : <p role="status" className="text-muted-foreground">Loading keys…</p>)}
+      {error}<Button size="sm" variant="outline" onClick={() => setRetry(n => n + 1)}>{tr("Retry")}</Button>
+    </div> : <p role="status" className="text-muted-foreground">{tr("Loading keys…")}</p>)}
     {keys?.map(key => {
       const project = w.projects.find(p => p.id === key.project);
       const details = [project?.name || project?.repo || key.project,
@@ -121,22 +125,23 @@ function KeyList({ w, overview, create }: Props & { create?: () => void }) {
           <p className="font-medium">{key.name}</p>
           <p>{key.scopes.map(s => permissions.find(([scope]) => s === scope)?.[1] ?? s).join(" · ")}</p>
           {key.project && <p className="text-muted-foreground">{details.filter(Boolean).join(" · ")}</p>}
-          <p className="text-xs text-muted-foreground">Created {date(key.created)} · {key.lastUsed === null ? "Never used" : `Last used ${date(key.lastUsed)}`} · {key.expires * 1000 <= Date.now() ? "Expired" : "Expires"} {date(key.expires)}</p>
+          <p className="text-xs text-muted-foreground">{tr("Created")} {date(key.created)} · {key.lastUsed === null ? tr("Never used") : tr("Last used {{0}}", date(key.lastUsed))} · {key.expires * 1000 <= Date.now() ? tr("Expired") : tr("Expires")} {date(key.expires)}</p>
         </div>
         {confirm === key.id ? <div className="flex w-full flex-wrap items-center gap-2">
-          <p className="mr-auto">Revoke this key immediately?</p>
-          <Button size="sm" variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
-          <Button size="sm" variant="destructive" onClick={() => revoke(key.id)}>Confirm revoke</Button>
+          <p className="mr-auto">{tr("Revoke this key immediately?")}</p>
+          <Button size="sm" variant="ghost" onClick={() => setConfirm("")}>{tr("Cancel")}</Button>
+          <Button size="sm" variant="destructive" onClick={() => revoke(key.id)}>{tr("Confirm revoke")}</Button>
           {error && <p className="w-full text-destructive" role="alert">{error}</p>}
-        </div> : <Button size="sm" variant="outline" aria-label={`Revoke ${key.name}`} onClick={() => {
+        </div> : <Button size="sm" variant="outline" aria-label={tr("Revoke {{0}}", key.name)} onClick={() => {
           setError(""); setConfirm(key.id);
-        }}>Revoke</Button>}
+        }}>{tr("Revoke")}</Button>}
       </div>;
     })}
   </fieldset>;
 }
 
 function NewKey({ w, overview, created, cancel }: Props & { created: (result: Created) => void; cancel: () => void }) {
+  useLanguage();
   const projects = w.projects.filter(p => !p.archived);
   const sizes = overview.sizes.filter(s => sizeAllowed(w, s));
   const agents = Object.entries(overview.agents).flatMap(([harness, ids]) => ids
@@ -181,22 +186,22 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
     setError("");
     try { created(await request<Created>("apiKeyCreate", data)); }
     catch {
-      setError("Couldn’t confirm creation. Check your key list before trying again.");
+      setError(tr("Couldn’t confirm creation. Check your key list before trying again."));
       setAccepted("");
       setBusy(false);
     }
   }}>
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-3">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid min-w-0 flex-1 basis-44 gap-1">Key name
-          <Input name="name" autoFocus required maxLength={60} placeholder="Nightly checks" value={name} onChange={e => setName(e.target.value)} />
+        <label className="grid min-w-0 flex-1 basis-44 gap-1">{tr("Key name")}
+          <Input name="name" autoFocus required maxLength={60} placeholder={tr("Nightly checks")} value={name} onChange={e => setName(e.target.value)} />
         </label>
-        <div className="grid gap-1">Expires in
-          <SelectField label="Expires in" value={days} onChange={setDays} options={[1, 7, 30, 90].map(value => ({ value, label: value === 1 ? "1 day" : `${value} days` }))} />
+        <div className="grid gap-1">{tr("Expires in")}
+          <SelectField label={tr("Expires in")} value={days} onChange={setDays} options={[1, 7, 30, 90].map(value => ({ value, label: value === 1 ? "1 day" : tr("{{0}} days", value) }))} />
         </div>
       </div>
       <fieldset className="grid min-w-0 gap-2">
-        <legend className="mb-1">Permissions</legend>
+        <legend className="mb-1">{tr("Permissions")}</legend>
         {permissions.map(([scope, label, detail]) => <label key={scope} className="flex items-start gap-2">
           <input type="checkbox" name={scope} className="mt-1 shrink-0" checked={scopes.includes(scope)}
             onChange={e => setScopes(e.target.checked ? [...scopes, scope] : scopes.filter(s => s !== scope))} />
@@ -204,44 +209,44 @@ function NewKey({ w, overview, created, cancel }: Props & { created: (result: Cr
         </label>)}
       </fieldset>
       {tasks && <div className="flex flex-wrap items-center justify-between gap-2">
-        Project
-        {projects.length ? <SelectField label="Project" className="max-w-full" size="sm" value={projectId} onChange={setProject}
+        {tr("Project")}
+        {projects.length ? <SelectField label={tr("Project")} className="max-w-full" size="sm" value={projectId} onChange={setProject}
           options={projects.map(p => ({ value: p.id, label: p.name || p.repo }))} /> :
-          <span className="text-muted-foreground">Add an active project first.</span>}
+          <span className="text-muted-foreground">{tr("Add an active project first.")}</span>}
       </div>}
       {write && <>
-        {needsGitHub && <p role="alert">Connect GitHub in Models to use this project.</p>}
+        {needsGitHub && <p role="alert">{tr("Connect GitHub in Models to use this project.")}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          Agent and connection
-          {agents.length ? <SelectField label="Agent and connection" className="max-w-full" size="sm" value={agentId} onChange={setAgent} options={agents} /> :
-            <span className="text-muted-foreground">Connect a model in Models first.</span>}
+          {tr("Agent and connection")}
+          {agents.length ? <SelectField label={tr("Agent and connection")} className="max-w-full" size="sm" value={agentId} onChange={setAgent} options={agents} /> :
+            <span className="text-muted-foreground">{tr("Connect a model in Models first.")}</span>}
         </div>
         {create && <div className="flex flex-wrap items-center justify-between gap-2">
-          Machine size for new threads
-          {sizes.length ? <SelectField label="Machine size for new threads" className="max-w-full" size="sm" value={sizeId} onChange={setSize}
-            options={sizes.map(s => ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}× minutes` }))} /> :
-            <span className="text-muted-foreground">No machine size is available on this plan.</span>}
+          {tr("Machine size for new threads")}
+          {sizes.length ? <SelectField label={tr("Machine size for new threads")} className="max-w-full" size="sm" value={sizeId} onChange={setSize}
+            options={sizes.map(s => ({ value: s.id, label: tr("{{0}} CPU / {{1}} GB · {{2}}× minutes", s.cpu, s.ram, s.weight) }))} /> :
+            <span className="text-muted-foreground">{tr("No machine size is available on this plan.")}</span>}
         </div>}
         <label className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 flex-1 basis-40">Daily write limit (UTC) <span className="block text-xs text-muted-foreground">1–100 new threads and replies combined per key.</span></span>
+          <span className="min-w-0 flex-1 basis-40">{tr("Daily write limit (UTC)")} <span className="block text-xs text-muted-foreground">{tr("1–100 new threads and replies combined per key.")}</span></span>
           <Input type="number" name="dailyLimit" required min={1} max={100} value={limit} onChange={e => setLimit(e.target.value)} className="w-20" />
         </label>
       </>}
       <div className="grid gap-2 rounded-lg bg-muted p-3">
-        <p>Anyone with this key acts as {overview.user.email || overview.user.name} in {w.name}.</p>
-        {write && <p>{overview.local ? "Simulated runs only. No charges." :
-          "Runs use workspace minutes and your model provider may bill separately."} Agents can run code and access project variables{overview.versions.github ? " and your GitHub connection" : ""}.</p>}
-        {write && project && <p className="text-xs text-muted-foreground">{project.repo || project.name} · {project.branch || "Default branch"} · Setup v{project.setupVersion ?? 0}</p>}
+        <p>{tr("Anyone with this key acts as")} {overview.user.email || overview.user.name} {tr("in")} {w.name}.</p>
+        {write && <p>{overview.local ? tr("Simulated runs only. No charges.") :
+          tr("Runs use workspace minutes and your model provider may bill separately.")} {tr("Agents can run code and access project variables")}{overview.versions.github ? tr(" and your GitHub connection") : ""}.</p>}
+        {write && project && <p className="text-xs text-muted-foreground">{project.repo || project.name} · {project.branch || tr("Default branch")} {tr("· Setup v")}{project.setupVersion ?? 0}</p>}
         <label className="flex items-start gap-2">
           <input type="checkbox" name="confirm" className="mt-1 shrink-0" required disabled={!valid} checked={confirmed}
             onChange={e => setAccepted(e.target.checked ? permission : "")} />
-          I authorize these permissions{write ? " and the use of my connections" : ""}.
+          {tr("I authorize these permissions")}{write ? tr(" and the use of my connections") : ""}.
         </label>
       </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" type="button" onClick={cancel}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={!confirmed || busy}>{busy ? "Creating…" : "Create key"}</Button>
+        <Button size="sm" variant="ghost" type="button" onClick={cancel}>{tr("Cancel")}</Button>
+        <Button type="submit" size="sm" disabled={!confirmed || busy}>{busy ? tr("Creating…") : tr("Create key")}</Button>
       </div>
     </fieldset>
   </form>;

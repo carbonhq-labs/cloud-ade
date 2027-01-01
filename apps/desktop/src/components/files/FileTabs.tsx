@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
@@ -98,6 +99,7 @@ function Tab({
   /// A tab sliding aside for the one in hand.
   gliding: boolean;
 }) {
+  const tr = useTranslate();
   const ref = useRef<HTMLDivElement>(null);
 
   // The strip scrolls, so a tab opened or stepped onto can be off the end of
@@ -150,7 +152,7 @@ function Tab({
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={`Close ${label}`}
+            aria-label={tr("Close {{0}}", label)}
             onClick={(e) => {
               // Or closing a background tab would select it on the way out.
               e.stopPropagation();
@@ -171,7 +173,7 @@ function Tab({
             cross names no key — it would promise one that closes a different
             file. */}
         <TooltipContent>
-          Close
+          {tr("Close")}
           {active && <ShortcutKeys ids={["tab.close"]} />}
         </TooltipContent>
       </Tooltip>

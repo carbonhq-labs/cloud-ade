@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import SettingRow from "@/components/settings/SettingRow";
@@ -15,6 +16,7 @@ type Answer = boolean | null | "old" | "unread";
 /// and keeps its own answer, so a flip writes to all of them. On only where
 /// every server that answered says yes.
 export default function AgentRecordsRow() {
+  const tr = useTranslate();
   const servers = useServers();
   const ids = useMemo<ServerId[]>(
     () => [LOCAL, ...servers.filter((s) => s.status === "connected").map((s) => s.id)],
@@ -60,21 +62,20 @@ export default function AgentRecordsRow() {
       label="Count Claude Code and Codex runs outside Carbon"
       description={
         <>
-          Token counts on Home and your profile read Claude Code’s and Codex’s own session folders on
-          each machine. Nothing there is read until you turn this on; turning it off deletes what was counted.
-          {on || off.length === answered.length ? null : ` Off on ${names(off)}.`}
-          {old.length > 0 && ` ${names(old)} needs an update to ask.`}
+          {tr("Token counts on Home and your profile read Claude Code’s and Codex’s own session folders on each machine. Nothing there is read until you turn this on; turning it off deletes what was counted.")}
+          {on || off.length === answered.length ? null : tr(" Off on {{0}}.", names(off))}
+          {old.length > 0 && tr(" {{0}} needs an update to ask.", names(old))}
           {unread.length > 0 && <>
-            {` Couldn’t reach ${names(unread)}. `}
+            {tr(" Couldn’t reach {{0}}. ", names(unread))}
             <button
               type="button"
               onClick={() => setAttempt((n) => n + 1)}
               className="rounded-sm text-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
             >
-              Try again
+              {tr("Try again")}
             </button>
           </>}
-          {failed.length > 0 && <span className="text-destructive"> Couldn’t save on {names(failed)}.</span>}
+          {failed.length > 0 && <span className="text-destructive"> {tr("Couldn’t save on")} {names(failed)}.</span>}
         </>
       }
     >

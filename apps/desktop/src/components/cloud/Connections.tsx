@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
@@ -8,25 +9,26 @@ import { checkDevice, external, githubApp, githubDevice, type DeviceLogin, macCo
 import { useCloud, type Run } from "./useCloud";
 
 export const providers = {
-  anthropic: { label: "Anthropic", agents: "Claude Code and pi", icon: "claude_code" },
+  anthropic: { get label() { return tr("Anthropic"); }, agents: "Claude Code and pi", icon: "claude_code" },
   openai: { label: "OpenAI", agents: "Codex and pi", icon: "codex" },
   xai: { label: "xAI", agents: "Grok Build", icon: "grok" },
-  mistral: { label: "Mistral", agents: "Mistral Vibe", icon: "vibe" },
-  vercel: { label: "Vercel AI Gateway", agents: "fx", icon: "fx" },
+  mistral: { get label() { return tr("Mistral"); }, agents: "Mistral Vibe", icon: "vibe" },
+  vercel: { get label() { return tr("Vercel AI Gateway"); }, agents: "fx", icon: "fx" },
   github: { label: "GitHub", agents: "Repository access", icon: "github" },
 } as const;
 
 export const machineProviders: Record<string, { label: string }> = {
   ...providers,
-  chatgpt: { label: "ChatGPT subscription" },
-  claude_subscription: { label: "Claude subscription" },
+  chatgpt: { get label() { return tr("ChatGPT subscription"); } },
+  claude_subscription: { get label() { return tr("Claude subscription"); } },
 };
 
 export function ProviderSettings() {
+  useLanguage();
   const { overview, busy, run, refresh, error } = useCloud();
   if (!overview || !overview.workspaces.some(w => w.plan)) return null;
   return <fieldset disabled={busy} data-setting="Cloud API keys" className="min-w-0 text-ui">
-    <Connections title="Cloud API keys" overview={overview} run={run} refresh={refresh} />
+    <Connections title={tr("Cloud API keys")} overview={overview} run={run} refresh={refresh} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </fieldset>;
 }
@@ -35,6 +37,7 @@ export default function Connections({ title = "Your connections", overview, run,
   title?: string;
   overview: Overview; run: Run; refresh: () => Promise<void>;
 }) {
+  useLanguage();
   const [editing, setEditing] = useState<Provider>();
   const [removing, setRemoving] = useState(false);
   const [device, setDevice] = useState<DeviceLogin>();
@@ -56,7 +59,7 @@ export default function Connections({ title = "Your connections", overview, run,
         timer = setTimeout(poll, interval);
       } else {
         setDevice(undefined);
-        setFailure("GitHub sign-in didn’t finish. Try again.");
+        setFailure(tr("GitHub sign-in didn’t finish. Try again."));
       }
     }
     return () => { live = false; clearTimeout(timer); };
@@ -71,12 +74,12 @@ export default function Connections({ title = "Your connections", overview, run,
       } finally { await refresh(); }
     });
   }
-  if (overview.compute === false) return <p className="py-4 text-muted-foreground">This preview keeps provider connections on your Mac. Cloud machines are unavailable.</p>;
+  if (overview.compute === false) return <p className="py-4 text-muted-foreground">{tr("This preview keeps provider connections on your Mac. Cloud machines are unavailable.")}</p>;
   return <section className="mx-auto max-w-xl py-2">
     <h2 className="text-lg font-medium">{title}</h2>
-    <p className="mt-1 mb-4 text-muted-foreground">{overview.local ? "Local test. Connect Anthropic to try the sample agent. No credentials needed." :
-      nativeMac ? "Connect once for this Mac and all your Carbon Cloud machines. Other servers stay separate." :
-        "Connect once for all your Carbon Cloud machines."}</p>
+    <p className="mt-1 mb-4 text-muted-foreground">{overview.local ? tr("Local test. Connect Anthropic to try the sample agent. No credentials needed.") :
+      nativeMac ? tr("Connect once for this Mac and all your Carbon Cloud machines. Other servers stay separate.") :
+        tr("Connect once for all your Carbon Cloud machines.")}</p>
     <div className="divide-y divide-border rounded-xl border border-border">
       {(Object.keys(providers) as Provider[]).map(id => {
         const { label, agents, icon } = providers[id];
@@ -88,21 +91,21 @@ export default function Connections({ title = "Your connections", overview, run,
               {icon === "github" ? <GitHubIcon className="size-4" /> : <AgentIcon harness={icon} brand className="size-4" />}
             </div>
             <div className="mr-auto"><div className="font-medium">{label}</div><span className="text-xs text-muted-foreground">{agents}</span></div>
-            {connected && <span className="flex items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" />{overview.mac && !overview.mac.includes(id) ? "Cloud only" : "Connected"}</span>}
-            <Button size="xs" variant="outline" aria-expanded={open} aria-label={(connected ? "Manage " : "Connect ") + label}
-              onClick={() => { setDevice(undefined); setFailure(""); setEditing(open ? undefined : id); setRemoving(false); }}>{open ? "Close" : connected ? "Manage" : "Connect"}</Button>
+            {connected && <span className="flex items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" />{overview.mac && !overview.mac.includes(id) ? tr("Cloud only") : tr("Connected")}</span>}
+            <Button size="xs" variant="outline" aria-expanded={open} aria-label={(connected ? (tr("Manage") + " ") : (tr("Connect") + " ")) + label}
+              onClick={() => { setDevice(undefined); setFailure(""); setEditing(open ? undefined : id); setRemoving(false); }}>{open ? tr("Close") : connected ? tr("Manage") : tr("Connect")}</Button>
           </div>
           {open && (device ? <div className="grid gap-2">
-            <p>Enter <strong className="select-all font-mono">{device.user_code}</strong> on GitHub to allow read access to selected repositories.</p>
+            <p>{tr("Enter")} <strong className="select-all font-mono">{device.user_code}</strong> {tr("on GitHub to allow read access to selected repositories.")}</p>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="xs" onClick={() => setDevice(undefined)}>Cancel</Button>
-              <Button size="xs" onClick={() => void external("https://github.com/login/device")}>Open GitHub</Button>
+              <Button variant="ghost" size="xs" onClick={() => setDevice(undefined)}>{tr("Cancel")}</Button>
+              <Button size="xs" onClick={() => void external("https://github.com/login/device")}>{tr("Open GitHub")}</Button>
             </div>
           </div> : removing ? <div className="grid gap-2">
-            <p>Disconnect {label}? {id === "github" ? "Existing checkouts will stay on their machines." : "This stops your Cloud machines using this connection. Restart local agents to apply the change."}</p>
+            <p>{tr("Disconnect")} {label}? {id === "github" ? tr("Existing checkouts will stay on their machines.") : tr("This stops your Cloud machines using this connection. Restart local agents to apply the change.")}</p>
             <div className="flex justify-end gap-2">
-              <Button size="xs" variant="ghost" onClick={() => setRemoving(false)}>Cancel</Button>
-              <Button size="xs" variant="destructive" onClick={() => change(id)}>Confirm disconnect</Button>
+              <Button size="xs" variant="ghost" onClick={() => setRemoving(false)}>{tr("Cancel")}</Button>
+              <Button size="xs" variant="destructive" onClick={() => change(id)}>{tr("Confirm disconnect")}</Button>
             </div>
           </div> : <form className="grid gap-2" onSubmit={e => {
             e.preventDefault();
@@ -116,22 +119,22 @@ export default function Connections({ title = "Your connections", overview, run,
               <Button type="button" variant="outline" size="sm" onClick={() => run(async () => {
                 setFailure("");
                 setDevice(await githubDevice());
-              })}>Sign in with GitHub</Button>
+              })}>{tr("Sign in with GitHub")}</Button>
             </>}
-            {!overview.local && id === "github" && <p className="text-xs text-muted-foreground">For automatic reviews, grant write access to pull requests on the selected repositories.</p>}
-            {!overview.local && id !== "github" && <p className="text-xs text-muted-foreground">Use a provider API key. Device-bound subscriptions stay on this Mac.</p>}
+            {!overview.local && id === "github" && <p className="text-xs text-muted-foreground">{tr("For automatic reviews, grant write access to pull requests on the selected repositories.")}</p>}
+            {!overview.local && id !== "github" && <p className="text-xs text-muted-foreground">{tr("Use a provider API key. Device-bound subscriptions stay on this Mac.")}</p>}
             {!overview.local && <Input autoFocus required autoComplete="new-password" spellCheck={false} type="password" name="key"
-              aria-label={label + " key"} placeholder={id === "github" ? "Fine-grained token with read access to selected repositories" : label + " API key"} />}
+              aria-label={label + (" " + tr("key"))} placeholder={id === "github" ? tr("Fine-grained token with read access to selected repositories") : label + (" " + tr("API key"))} />}
             <div className="flex items-center justify-end gap-2">
-              {connected && <Button type="button" className="mr-auto" variant="ghost" size="xs" onClick={() => setRemoving(true)}>Disconnect</Button>}
-              <Button size="xs">{overview.local ? "Use test connection" : connected ? "Replace key" : "Save connection"}</Button>
+              {connected && <Button type="button" className="mr-auto" variant="ghost" size="xs" onClick={() => setRemoving(true)}>{tr("Disconnect")}</Button>}
+              <Button size="xs">{overview.local ? tr("Use test connection") : connected ? tr("Replace key") : tr("Save connection")}</Button>
             </div>
           </form>)}
         </div>;
       })}
     </div>
     {!overview.local && <p className="mt-3 text-xs text-muted-foreground">
-      Carbon encrypts your keys{nativeMac ? " and saves a copy in Mac Keychain" : ""}. Shared Atoms use their creator’s model budget. Anyone with access can read their checkout.
+      {tr("Carbon encrypts your keys")}{nativeMac ? tr(" and saves a copy in Mac Keychain") : ""}{tr(". Shared Atoms use their creator’s model budget. Anyone with access can read their checkout.")}
     </p>}
   </section>;
 }

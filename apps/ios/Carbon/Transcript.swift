@@ -366,7 +366,7 @@ func buildTurns(_ events: [AgentEvent], busy: Bool, asks: [AgentEvent] = []) -> 
         case .turnCompleted(let failed, let finalText):
             if current == nil { current = Turn(id: "head-\(e.id)") }
             current?.completed = true
-            if failed { current?.failure = finalText ?? "Turn failed" }
+            if failed { current?.failure = finalText ?? localized("Turn failed") }
             close()
         default:
             break

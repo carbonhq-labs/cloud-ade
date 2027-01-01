@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleDashed, Eye } from "lucide-react";
 
@@ -47,6 +48,7 @@ export default function Crew({
   rows, open, selectedId, paneState, prFor, onToggle, onFocus,
   onOpenInMain, onShowInSidebar, composing, active, chat,
 }: CrewProps) {
+  const tr = useTranslate();
   const running = rows.filter((row) => row.busy || row.asking);
   const done = rows.filter((row) => !row.busy && !row.asking);
   const [doneExpanded, setDoneExpanded] = useState(false);
@@ -81,7 +83,7 @@ export default function Crew({
       {running.map(renderRow)}
       {done.length > 0 && <>
         <button type="button" aria-expanded={expanded}
-          aria-label={`${expanded ? "Hide" : "Show"} ${done.length} completed crew ${done.length === 1 ? "member" : "members"}`}
+          aria-label={tr("{{0}} {{1}} completed crew {{2}}", expanded ? "Hide" : "Show", done.length, done.length === 1 ? "member" : "members")}
           className="flex min-h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-xs text-foreground/80 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={() => {
             if (expanded) done.filter((row) => open.has(row.item.sessionId)).forEach((row) => onToggle(row.item.sessionId));
@@ -90,7 +92,7 @@ export default function Crew({
           <span className="flex shrink-0 -space-x-1">
             {done.slice(0, 3).map((row) => <CrewAvatar key={row.item.sessionId} sessionId={row.item.sessionId} state={crewAvatarState(row)} />)}
           </span>
-          <span className="flex-1">{done.length} done</span>
+          <span className="flex-1">{done.length} {tr("done")}</span>
         </button>
         {expanded && done.map(renderRow)}
       </>}
@@ -122,6 +124,7 @@ function PendingCard({
     "onRespondPermission" | "onAnswerQuestions"
   >;
 }) {
+  const tr = useTranslate();
   const events = usePaneSession(session)?.events;
   // `buildTranscript`'s own pairing rather than a walk of our own: it is what
   // matches a request to its decision, drops one the CLI took back, and knows
@@ -153,9 +156,9 @@ function PendingCard({
     if (events) return null;
     return (
       <div className="flex items-center justify-between gap-2 px-3 pb-3 text-ui text-muted-foreground">
-        Loading the request…
+        {tr("Loading the request…")}
         <Button variant="outline" size="xs" onClick={onOpenInMain}>
-          Open
+          {tr("Open")}
         </Button>
       </div>
     );
@@ -209,6 +212,7 @@ function CrewHeader({
   onOpenInMain: () => void;
   onShowInSidebar: () => void;
 }) {
+  const tr = useTranslate();
   // The avatar cannot carry the two states on its own: its hue is seeded from
   // the session id, so yellow and green have nowhere to live on it — it says
   // *which* session, never what that session wants. So the title takes the
@@ -257,7 +261,7 @@ function CrewHeader({
               reader. The sidebar's own words, since the pair means the same
               thing there. */}
           {(row.asking || row.unread) && (
-            <span className="sr-only">{row.asking ? "Waiting for you" : "Unread"}</span>
+            <span className="sr-only">{row.asking ? tr("Waiting for you") : tr("Unread")}</span>
           )}
       {/* One slot, three tenants, and the order is the sidebar's own — so a
           reader who has learnt it over there already knows it here.
@@ -274,16 +278,16 @@ function CrewHeader({
             // takes no accessible name, so the PR state was stated to nobody.
             role={pr ? "img" : undefined}
             className="ml-auto flex size-5 shrink-0 items-center justify-center"
-            aria-label={pr ? `Pull request #${pr.number}, ${prStateLabel(pr).toLowerCase()}` : undefined}
+            aria-label={pr ? tr("Pull request #{{0}}, {{1}}", pr.number, prStateLabel(pr).toLowerCase()) : undefined}
           >
             {pr?.checksState === "RUNNING" ? (
               <CircleDashed
                 className="size-3.5 animate-spin text-accent-command [animation-duration:3s]"
                 strokeWidth={1.5}
-                aria-label="Checks running"
+                aria-label={tr("Checks running")}
               />
             ) : row.busy ? (
-              <Orb state="working" label="Working" size={16} />
+              <Orb state="working" label={tr("Working")} size={16} />
             ) : (
               pr && <PrStateIcon pr={pr} strokeWidth={1.5} />
             )}
@@ -291,12 +295,12 @@ function CrewHeader({
         </button>
         </ContextMenuTrigger>
       </TooltipTrigger>
-      <TooltipContent side="left">Open conversation</TooltipContent>
+      <TooltipContent side="left">{tr("Open conversation")}</TooltipContent>
     </Tooltip>
       <ContextMenuContent className="w-40">
         <ContextMenuItem className="text-ui" onSelect={onShowInSidebar}>
           <Eye />
-          Show in sidebar
+          {tr("Show in sidebar")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

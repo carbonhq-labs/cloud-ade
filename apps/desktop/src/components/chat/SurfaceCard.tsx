@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { AppWindow, ChevronRight } from "lucide-react";
 
@@ -37,6 +38,7 @@ export default function SurfaceCard({
   resultByCallId: Map<string, ToolResult>;
   editsByCallId?: Map<string, FileEdit[]>;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const { sessionId } = useChatSession();
   const onServer = useSessionPath();
@@ -61,7 +63,7 @@ export default function SurfaceCard({
     view.frame ? (
       <img
         src={fileSrc(onServer(view.frame.path))}
-        alt={view.frame.title ?? view.frame.url ?? "The agent's tab"}
+        alt={view.frame.title ?? view.frame.url ?? tr("The agent's tab")}
         draggable={false}
         className={cn("w-full object-cover object-top", folded ? "h-full" : "max-h-[307px] rounded-lg border border-hairline")}
       />
@@ -117,7 +119,7 @@ export default function SurfaceCard({
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
-            aria-label={open ? `Hide the ${steps}` : `Show the ${steps}`}
+            aria-label={open ? tr("Hide the {{0}}", steps) : tr("Show the {{0}}", steps)}
             className="group/chevron mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <ChevronRight

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { KeyRound } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
@@ -20,6 +21,7 @@ function originOf(url: string) {
 
 /// The key in the browser's toolbar, and the vault under it. A Mac's alone.
 export default function VaultButton({ sessionId, tab, className }: { sessionId: string; tab?: BrowserTab; className?: string }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const signin = useSignin(tab?.id);
   if (!IS_MAC) return null;
@@ -28,13 +30,13 @@ export default function VaultButton({ sessionId, tab, className }: { sessionId: 
       <Tooltip>
         <TooltipTrigger asChild>
           <Popover.Trigger asChild>
-            <Button type="button" variant="ghost" size="icon" className={className} aria-label="Passwords"><KeyRound className="size-4" /></Button>
+            <Button type="button" variant="ghost" size="icon" className={className} aria-label={tr("Passwords")}><KeyRound className="size-4" /></Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent side="top">Passwords</TooltipContent>
+        <TooltipContent side="top">{tr("Passwords")}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content align="end" alignOffset={-40} sideOffset={0} collisionPadding={8} aria-label="Passwords"
+        <Popover.Content align="end" alignOffset={-40} sideOffset={0} collisionPadding={8} aria-label={tr("Passwords")}
           className="z-[60] h-[min(27.5rem,var(--radix-popover-content-available-height))] w-[37.5rem] max-w-[calc(100vw-16px)] rounded-2xl bg-popover border border-foreground/15 shadow-(--shadow-surface) outline-none backdrop-blur-xl">
           <VaultPanel
             className="h-full overflow-hidden rounded-[calc(var(--radius-2xl)-1px)]"

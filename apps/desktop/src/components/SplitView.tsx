@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 
@@ -250,6 +251,7 @@ function PaneHeader({
   /// Starts the drag that swaps or moves this pane.
   onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
 }) {
+  const tr = useTranslate();
   const branch = sessionBranch(item);
   const projectName = folderNameOf(item.projectPath);
   return (
@@ -299,7 +301,7 @@ function PaneHeader({
                 "ml-auto shrink-0",
                 focused && "hover:bg-foreground/10 dark:hover:bg-foreground/15",
               )}
-              aria-label="Close pane"
+              aria-label={tr("Close pane")}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={onClose}
             >

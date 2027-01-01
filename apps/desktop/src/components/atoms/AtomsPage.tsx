@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { cloudDialog, useCloudAccount } from "@/lib/workspaceCloud";
 import { FILE_MANAGER } from "@/lib/platform";
@@ -98,13 +99,14 @@ export default function AtomsPage({ active = true, fullView = false, mainHost, b
   boardBody?: ReactNode;
   boardActive?: boolean;
 }) {
+  const tr = useTranslate();
   const workspace = useWorkspacePreview();
   const preview = workspace && !!props.boardSections && (workspace.demo || boardActive);
   const { inventory, error, selectedId } = props;
   const selected = rosterOf(props).find((row) => row.atom.id === selectedId);
   const [creating, setCreating] = useState(false);
   return (
-    <main aria-label={preview ? "Board" : "Atoms"} className="flex min-w-0 flex-1">
+    <main aria-label={preview ? tr("Board") : tr("Atoms")} className="flex min-w-0 flex-1">
       <SlidingSidebar open={!props.sidebarCollapsed} ready>
         <SidebarFrame>
           {preview ? <BoardList>{props.boardSections}</BoardList> :
@@ -122,9 +124,9 @@ export default function AtomsPage({ active = true, fullView = false, mainHost, b
         ) : inventory && !inventory.atoms.length ? (
           <div className="m-auto flex max-w-sm flex-col items-center gap-3 text-center">
             <p className="text-ui text-muted-foreground">
-              Atoms are always-on assistants. They answer questions, run work in your projects, and keep watch on it.
+              {tr("Atoms are always-on assistants. They answer questions, run work in your projects, and keep watch on it.")}
             </p>
-            <Button size="sm" onClick={() => setCreating(true)}><Plus />New Atom</Button>
+            <Button size="sm" onClick={() => setCreating(true)}><Plus />{tr("New Atom")}</Button>
           </div>
         ) : null)}
       </div>
@@ -143,8 +145,9 @@ export default function AtomsPage({ active = true, fullView = false, mainHost, b
 }
 
 function BoardList({ children }: { children: ReactNode }) {
+  const tr = useTranslate();
   const { style, handle } = useSidebarResize({ reserveChatSpace: true });
-  return <nav aria-label="Board" className="relative flex shrink-0 flex-col" style={style}>
+  return <nav data-board-nav aria-label={tr("Board")} className="relative flex shrink-0 flex-col" style={style}>
     <div className="min-h-0 overflow-y-auto px-2">{children}</div>
     {handle}
   </nav>;
@@ -159,6 +162,7 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
   currentId: string | null;
   active?: boolean;
 }) {
+  const tr = useTranslate();
   const { inventory, error, onSelect, currentId, onMoveAtom } = props;
   const sharedFolder = inventory?.sharedFolder;
   const { style, handle } = useSidebarResize({ reserveChatSpace: active && !props.sidebarCollapsed });
@@ -261,19 +265,19 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
               return would aim at the button a cross-side move unmounted. */}
           <ContextMenuContent className="w-max min-w-56 whitespace-nowrap" onCloseAutoFocus={(e) => e.preventDefault()}>
             <ContextMenuItem disabled={!up} onSelect={() => up && void commit(up, true)}>
-              <ArrowUpOutline18 />Move up<ShortcutKeys ids={["atom.moveUp"]} className="ml-auto pl-4" />
+              <ArrowUpOutline18 />{tr("Move up")}<ShortcutKeys ids={["atom.moveUp"]} className="ml-auto pl-4" />
             </ContextMenuItem>
             <ContextMenuItem disabled={!down} onSelect={() => down && void commit(down, true)}>
-              <ArrowDownOutline18 />Move down<ShortcutKeys ids={["atom.moveDown"]} className="ml-auto pl-4" />
+              <ArrowDownOutline18 />{tr("Move down")}<ShortcutKeys ids={["atom.moveDown"]} className="ml-auto pl-4" />
             </ContextMenuItem>
             <div role="separator" className="-mx-1 my-1 h-px bg-border" />
             {item.favorite ? (
               <ContextMenuItem onSelect={() => toggleFavorite(item)}>
-                <StarOutline18 />Remove from favorites<ShortcutKeys ids={["atom.favorite"]} className="ml-auto pl-4" />
+                <StarOutline18 />{tr("Remove from favorites")}<ShortcutKeys ids={["atom.favorite"]} className="ml-auto pl-4" />
               </ContextMenuItem>
             ) : (
               <ContextMenuItem disabled={full} onSelect={() => toggleFavorite(item)} className={cn(full && "flex-wrap")}>
-                <StarGlyph18 />Add to favorites<ShortcutKeys ids={["atom.favorite"]} className="ml-auto pl-4" />
+                <StarGlyph18 />{tr("Add to favorites")}<ShortcutKeys ids={["atom.favorite"]} className="ml-auto pl-4" />
                 {full && <span className="basis-full pl-5 text-xs">{FAVORITES_FULL}</span>}
               </ContextMenuItem>
             )}
@@ -282,11 +286,11 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
         {!pinned && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-xs" type="button" aria-label={`Add ${item.name} to favorites`} aria-disabled={full || undefined}
+              <Button variant="ghost" size="icon-xs" type="button" aria-label={tr("Add {{0}} to favorites", item.name)} aria-disabled={full || undefined}
                 className="absolute right-1 top-1/2 -translate-y-1/2 bg-background text-muted-foreground transition-none active:not-aria-[haspopup]:-translate-y-1/2 opacity-0 group-hover/atom:opacity-100 focus-visible:opacity-100 aria-disabled:text-muted-foreground/50"
                 onClick={() => toggleFavorite(item)}><Star /></Button>
             </TooltipTrigger>
-            <TooltipContent side="right">{full ? FAVORITES_FULL : <>Add to favorites<ShortcutKeys ids={["atom.favorite"]} /></>}</TooltipContent>
+            <TooltipContent side="right">{full ? FAVORITES_FULL : <>{tr("Add to favorites")}<ShortcutKeys ids={["atom.favorite"]} /></>}</TooltipContent>
           </Tooltip>
         )}
       </li>
@@ -302,20 +306,20 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
     "data-over": target && target.move.favorite === favorite ? "" : undefined,
   });
   return (
-    <nav ref={nav} aria-label="Atoms list" style={style} className="relative flex min-w-0 shrink-0 flex-col"
+    <nav ref={nav} aria-label={tr("Atoms list")} style={style} className="relative flex min-w-0 shrink-0 flex-col"
       onFocus={(e) => setFocusedId((e.target as HTMLElement).dataset.atomId ?? null)}
       onBlur={(e) => { if (!nav.current?.contains(e.relatedTarget as Node)) setFocusedId(null); }}>
       <div className="flex h-12 shrink-0 items-center gap-1 px-3">
         {searching ? <>
-          <Input autoFocus aria-label="Search Atoms" placeholder="Search Atoms" value={query}
+          <Input autoFocus aria-label={tr("Search Atoms")} placeholder={tr("Search Atoms")} value={query}
             onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === "Escape") closeSearch(); }}
             className="h-7 min-w-0 flex-1" />
-          <HeaderIconButton label="Close search" onClick={closeSearch}><X /></HeaderIconButton>
+          <HeaderIconButton label={tr("Close search")} onClick={closeSearch}><X /></HeaderIconButton>
         </> : <>
-          <h1 className="mr-auto text-sm font-medium">Atoms</h1>
-          {sharedFolder && <HeaderIconButton label="Open shared folder" onClick={() => void openSharedFolder(sharedFolder)}><FolderOpen /></HeaderIconButton>}
-          <Button ref={searchButton} variant="ghost" size="icon-sm" aria-label="Search Atoms" onClick={() => setSearching(true)}><Search /></Button>
-          <HeaderIconButton label="New Atom" onClick={() => setCreating(true)}><Plus /></HeaderIconButton>
+          <h1 className="mr-auto text-sm font-medium">{tr("Atoms")}</h1>
+          {sharedFolder && <HeaderIconButton label={tr("Open shared folder")} onClick={() => void openSharedFolder(sharedFolder)}><FolderOpen /></HeaderIconButton>}
+          <Button ref={searchButton} variant="ghost" size="icon-sm" aria-label={tr("Search Atoms")} onClick={() => setSearching(true)}><Search /></Button>
+          <HeaderIconButton label={tr("New Atom")} onClick={() => setCreating(true)}><Plus /></HeaderIconButton>
         </>}
       </div>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -331,20 +335,20 @@ export function AtomList({ active = true, ...props }: AtomsPageProps & {
           </Button>)}
         </section>}
         {(pinned.length > 0 || (drag && !drag.atom.favorite)) && (
-          <ul aria-label="Favorite Atoms" className={cn("atom-favorites", !pinned.length && "atom-zone-empty")} {...zone(true)}>
+          <ul aria-label={tr("Favorite Atoms")} className={cn("atom-favorites", !pinned.length && "atom-zone-empty")} {...zone(true)}>
             {pinned.map(row => entry(row, true))}
-            {!pinned.length && <li className="atom-zone-hint">Drop here to add to favorites</li>}
+            {!pinned.length && <li className="atom-zone-hint">{tr("Drop here to add to favorites")}</li>}
             {target?.refused && <li aria-hidden className="atom-zone-refusal"><span>{FAVORITES_FULL}</span></li>}
           </ul>
         )}
         {(others.length > 0 || drag?.atom.favorite) && (
-          <ul aria-label="Other Atoms" className={cn("atom-list grid gap-0.5", !others.length && "atom-zone-empty")} {...zone(false)}>
+          <ul aria-label={tr("Other Atoms")} className={cn("atom-list grid gap-0.5", !others.length && "atom-zone-empty")} {...zone(false)}>
             {others.map(row => entry(row, false))}
-            {!others.length && <li className="atom-zone-hint">Drop here to remove from favorites</li>}
+            {!others.length && <li className="atom-zone-hint">{tr("Drop here to remove from favorites")}</li>}
           </ul>
         )}
-        {filter && !matches.length && !cloudAtoms.length && <p role="status" className="px-2 py-2 text-ui text-muted-foreground">No matching Atoms</p>}
-        {!inventory && !error && <p className="px-2 py-2 text-ui text-muted-foreground">Loading…</p>}
+        {filter && !matches.length && !cloudAtoms.length && <p role="status" className="px-2 py-2 text-ui text-muted-foreground">{tr("No matching Atoms")}</p>}
+        {!inventory && !error && <p className="px-2 py-2 text-ui text-muted-foreground">{tr("Loading…")}</p>}
       </div>
       <p className="sr-only" aria-live="polite" aria-atomic="true">{said}</p>
       {drag && createPortal(<>
@@ -394,6 +398,7 @@ function titleIfTruncated(event: React.PointerEvent<HTMLElement>) {
 function AtomView({ atom, act, childTasks: tasks, presence, visible, suspended, ...props }: AtomsPageProps & {
   atom: Atom; childTasks: AtomTask[]; presence: AtomPresence; visible: boolean; suspended: boolean;
 }) {
+  const tr = useTranslate();
   const conversation = useAtomConversation(atom, presence, act);
   // A task whose every wait is a card in the chat needs no row here. One still
   // waiting on something else — a secret request, or a card in a session the
@@ -404,7 +409,7 @@ function AtomView({ atom, act, childTasks: tasks, presence, visible, suspended, 
       <section aria-label={atom.name} className={cn("atom-conversation min-h-0 min-w-0 flex-1 flex-col", visible ? "flex" : "hidden")}>
         <header className="flex shrink-0 justify-center px-4 py-2">
           <Button type="button" variant="ghost" size="sm" className="atom-identity" aria-expanded={props.detailsOpen}
-            aria-controls="atom-details" aria-label={`Toggle details for ${atom.name}`} onClick={props.onToggleDetails}>
+            aria-controls="atom-details" aria-label={tr("Toggle details for {{0}}", atom.name)} onClick={props.onToggleDetails}>
             <AtomAvatar look={atom.look} size={24} presence={presence} />
             <span className="truncate">{atom.name}</span>
           </Button>
@@ -413,7 +418,7 @@ function AtomView({ atom, act, childTasks: tasks, presence, visible, suspended, 
         {waiting.length > 0 && (
           <div role="status" className="mx-auto mb-2 w-full max-w-3xl px-4">
             <div className="rounded-xl border border-border bg-card px-3 py-2 shadow-(--shadow-card)">
-              <p className="mb-1 text-ui font-medium">Waiting on you</p>
+              <p className="mb-1 text-ui font-medium">{tr("Waiting on you")}</p>
               {/* `minmax(0, 1fr)`, not the implicit `auto` track: a nowrap title
                   gives the row a min-content of its full length, and an `auto`
                   track grows to it past the card whatever `truncate` says. */}
@@ -428,7 +433,7 @@ function AtomView({ atom, act, childTasks: tasks, presence, visible, suspended, 
                     >
                       <span className="size-1.5 shrink-0 rounded-full bg-accent-command" />
                       <span className="min-w-0 flex-1 truncate" onPointerEnter={titleIfTruncated}>{t.item.title}</span>
-                      <span className="shrink-0 text-muted-foreground">Open</span>
+                      <span className="shrink-0 text-muted-foreground">{tr("Open")}</span>
                     </button>
                   </li>
                 ))}

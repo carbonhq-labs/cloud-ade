@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { SparklesIcon } from "@heroicons/react/16/solid";
 
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ export default function WhatsNewCard({
   onDismiss: () => void;
   onView: () => void;
 }) {
+  const tr = useTranslate();
   const items = release.sections.flatMap((s) => s.items);
   if (items.length === 0) return null;
   const media = items.find((i) => i.media.length > 0)?.media[0];
@@ -33,7 +35,7 @@ export default function WhatsNewCard({
   return (
     <div
       role="region"
-      aria-label="What's new"
+      aria-label={tr("What's new")}
       className="fixed bottom-3 left-3 z-50 flex w-64 flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-(--shadow-ring) backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2"
     >
       {media && (
@@ -58,7 +60,7 @@ export default function WhatsNewCard({
       <div className="flex flex-col gap-1.5 px-3 pt-2.5">
         <span className="mb-1 flex items-center gap-1.5 text-ui font-medium text-foreground">
           <SparklesIcon className="size-3.5 text-accent-add" aria-hidden />
-          What's new in Carbon {release.version}
+          {tr("What's new in Carbon")} {release.version}
         </span>
         <ul className="flex flex-col gap-1 text-ui">
           {items.slice(0, SHOWN).map((item, i) => (
@@ -72,16 +74,16 @@ export default function WhatsNewCard({
         </ul>
         {more > 0 && (
           <span className="text-xs text-muted-foreground">
-            +{more} more {more === 1 ? "change" : "changes"}
+            +{more} {tr("more")} {more === 1 ? tr("change") : tr("changes")}
           </span>
         )}
       </div>
       <div className="grid grid-cols-2 gap-1.5 p-2.5">
         <Button variant="ghost" size="sm" onClick={onDismiss}>
-          Dismiss
+          {tr("Dismiss")}
         </Button>
         <Button size="sm" onClick={onView}>
-          View all
+          {tr("View all")}
         </Button>
       </div>
     </div>

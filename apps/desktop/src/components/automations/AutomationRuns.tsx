@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { openLink } from "@/lib/openLink";
@@ -12,7 +13,8 @@ const labels = {
   interrupted: "Interrupted",
 };
 export function ResultLabel({ run }: { run?: Run }) {
-  if (!run) return <span className="text-muted-foreground">No runs yet</span>;
+  const tr = useTranslate();
+  if (!run) return <span className="text-muted-foreground">{tr("No runs yet")}</span>;
   return (
     <span
       className={
@@ -30,17 +32,18 @@ export function ResultLabel({ run }: { run?: Run }) {
 
 /// A run's Board message: who wrote it and where, with the way back to it.
 function BoardSource({ run }: { run: Run }) {
+  const tr = useTranslate();
   const b = run.board!;
   const web = /^https?:\/\//.test(b.link);
   return (
     <>
       <p className="text-muted-foreground">
-        {b.task ? "Task" : "Message"} #{b.messageId} in {b.channel} · {b.author}
+        {b.task ? tr("Task") : tr("Message")} #{b.messageId} {tr("in")} {b.channel} · {b.author}
         {web && (
           <>
             {" · "}
             <button type="button" className="cursor-pointer underline" onClick={(e) => openLink(b.link, e)}>
-              Open on Board
+              {tr("Open on Board")}
             </button>
           </>
         )}
@@ -58,22 +61,23 @@ export function AutomationRuns({ runs, timezone, busy, onRetry, onSession }: {
   onRetry: (id: string) => void;
   onSession: (id: string) => void;
 }) {
+  const tr = useTranslate();
   return (
     <section className="grid min-w-0 gap-2">
-      <h2>Runs <span>{timezone}</span></h2>
+      <h2>{tr("Runs")} <span>{timezone}</span></h2>
       <div className="auto-surface overflow-x-auto px-4">
-        <table aria-label="Runs" className="auto-runs w-full text-left">
+        <table aria-label={tr("Runs")} className="auto-runs w-full text-left">
           <thead>
             <tr>
-              <th scope="col">Status</th>
-              <th scope="col">Trigger</th>
-              <th scope="col">Time</th>
-              <th scope="col"><span className="sr-only">Actions</span></th>
+              <th scope="col">{tr("Status")}</th>
+              <th scope="col">{tr("Trigger")}</th>
+              <th scope="col">{tr("Time")}</th>
+              <th scope="col"><span className="sr-only">{tr("Actions")}</span></th>
             </tr>
           </thead>
           <tbody>
             {!runs.length && (
-              <tr><td colSpan={4} className="text-center text-muted-foreground">No runs yet</td></tr>
+              <tr><td colSpan={4} className="text-center text-muted-foreground">{tr("No runs yet")}</td></tr>
             )}
             {runs.map((run) => (
               <tr key={run.id}>
@@ -82,18 +86,18 @@ export function AutomationRuns({ runs, timezone, busy, onRetry, onSession }: {
                   {run.board && <BoardSource run={run} />}
                   {run.detail && <p className="text-muted-foreground">{run.detail}</p>}
                 </td>
-                <td>{run.board ? "Board" : run.scheduledFor ? "Scheduled" : "Manual"}</td>
+                <td>{run.board ? tr("Board") : run.scheduledFor ? tr("Scheduled") : tr("Manual")}</td>
                 <td className="tabular-nums">{stamp(run.scheduledFor ?? run.at, timezone)}</td>
                 <td>
                   <div className="flex flex-col items-end">
                     {run.board?.held && (
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRetry(run.id)}>
-                        Retry task
+                        {tr("Retry task")}
                       </Button>
                     )}
                     {run.sessionId && (
                       <Button size="sm" variant="ghost" onClick={() => onSession(run.sessionId!)}>
-                        Open thread
+                        {tr("Open thread")}
                         <ArrowUpRight />
                       </Button>
                     )}

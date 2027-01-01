@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { dismissNotice, pushNotice } from "@/hooks/useNotices";
 import { cloudSession } from "@/lib/cloudThreads";
@@ -52,14 +53,14 @@ export function useCloudNotifications(navGen: RefObject<number>, visibleTask?: s
     const item = fresh[0];
     if (!item) return;
     const kind = item.alert === "asking" ? "asking" : "completed";
-    const label = item.label + (fresh.length > 1 ? ` and ${fresh.length - 1} more` : "");
+    const label = fresh.length > 1 ? translate("{{0}} and {{1}} more", item.label, fresh.length - 1) : item.label;
     const sessionId = prefix + crypto.randomUUID();
     pending.set(sessionId, { item, expires: Date.now() + 120_000 });
     if (focused) {
       if (prefs.sound) playNotification();
       pushNotice({ sessionId, kind, label: `Cloud · ${label}` });
     } else {
-      const title = updateMachine(w, item)?.kind === "atom" ? "Cloud Atom" : "Cloud task";
+      const title = updateMachine(w, item)?.kind === "atom" ? translate("Cloud Atom") : translate("Cloud task");
       notifyOS(sessionId, kind, label, prefs.preview ? title : "");
     }
   }, [user, w, feed, visibleTask]);

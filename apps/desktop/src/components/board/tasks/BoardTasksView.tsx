@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import { useBoardTasks } from "@/hooks/useBoard";
@@ -23,6 +24,7 @@ type DetailResult =
 
 /// Opens task history on demand and reloads it when the live task list updates.
 export default function BoardTasksView({ looks, onOpenRun, onOpenSession, onOpenLink }: Props) {
+  const tr = useTranslate();
     const { data, error, loading, refresh } = useBoardTasks();
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [result, setResult] = useState<DetailResult>();
@@ -63,7 +65,7 @@ export default function BoardTasksView({ looks, onOpenRun, onOpenSession, onOpen
             await invoke(command, { id: task.id }, LOCAL);
         } else {
             const id = action === "unblock" ? task.id : task.runId;
-            if (!id) throw new Error("The stopped run is unavailable.");
+            if (!id) throw new Error(tr("The stopped run is unavailable."));
             await invoke("board_retry_task", { id }, LOCAL);
         }
         refresh();

@@ -148,7 +148,7 @@
 .ce-composer :is([data-composer-toolbar], [data-composer-actions]) button.text-muted-foreground { color: var(--foreground); }
 .ce-composer :is([data-composer-toolbar], [data-composer-actions]) button[data-size="icon-sm"] { width: 36px; }
 .ce-composer [data-composer-actions] { gap: 2px; }
-.ce-composer [data-composer-actions] button:is([aria-label^="Send"], [aria-label="Stop"]) {
+.ce-composer [data-composer-actions] button:is([data-composer-action^="send"], [data-composer-action="stop"]) {
   color: var(--button-primary-foreground);
   background: var(--ce-gloss);
   box-shadow: var(--ce-gloss-edge);

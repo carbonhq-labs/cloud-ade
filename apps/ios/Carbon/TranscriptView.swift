@@ -21,7 +21,7 @@ struct TranscriptView: View {
                         placeholder
                     } else if turns.isEmpty && !busy && (store.queued[key] ?? []).isEmpty {
                         // A session made elsewhere can have no turns yet; blank would read as still loading.
-                        EmptyState(title: "No messages yet", message: "Send one to start this session.") {
+                        EmptyState(title: localized("No messages yet"), message: localized("Send one to start this session.")) {
                             Image(systemName: "bubble.left").font(.largeTitle).foregroundStyle(Theme.tertiary)
                         }
                         .frame(minHeight: 420)
@@ -34,9 +34,9 @@ struct TranscriptView: View {
                     if transcript != nil, let error = store.transcriptErrors[key] {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.destructive)
-                            Text("Couldn't load new messages. \(sentence(error))").foregroundStyle(Theme.secondary)
+                            Text(localized("Couldn't load new messages. {{0}}", sentence(error))).foregroundStyle(Theme.secondary)
                             Spacer(minLength: Theme.Space.s)
-                            Button("Retry") { Task { await store.retryLoad(key) } }
+                            Button(localized("Retry")) { Task { await store.retryLoad(key) } }
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Theme.text)
                         }
@@ -45,7 +45,7 @@ struct TranscriptView: View {
                     if busy {
                         WorkingLine()
                     } else if let n = store.tasks[key], n > 0 {
-                        OrbLine(activity: .background, label: n == 1 ? "1 background task running" : "\(n) background tasks running")
+                        OrbLine(activity: .background, label: n == 1 ? localized("1 background task running") : localized("{{0}} background tasks running", n))
                     }
                     ForEach(asks) { ask in
                         switch ask.payload {
@@ -94,7 +94,7 @@ struct TranscriptView: View {
     /// The session's title over where it runs, in place of a bare title.
     private var title: some View {
         VStack(spacing: 1) {
-            Text(item?.title.isEmpty == false ? item!.title : "Untitled")
+            Text(item?.title.isEmpty == false ? item!.title : localized("Untitled"))
                 .font(Theme.Font.headline)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
@@ -112,15 +112,15 @@ struct TranscriptView: View {
     /// Nothing held yet: the read under way, or why it failed.
     @ViewBuilder private var placeholder: some View {
         if let error = store.transcriptErrors[key] {
-            EmptyState(title: "Couldn't load this session", message: sentence(error)) {
+            EmptyState(title: localized("Couldn't load this session"), message: sentence(error)) {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(Theme.tertiary)
             } actions: {
-                Button { Task { await store.retryLoad(key) } } label: { Text("Try again").frame(maxWidth: .infinity) }
+                Button { Task { await store.retryLoad(key) } } label: { Text(localized("Try again")).frame(maxWidth: .infinity) }
                     .buttonStyle(SecondaryButtonStyle())
             }
             .frame(minHeight: 420)
         } else {
-            Orb(.loading, size: 32, label: "Loading")
+            Orb(.loading, size: 32, label: localized("Loading"))
                 .frame(maxWidth: .infinity, minHeight: 320)
         }
     }
@@ -129,11 +129,11 @@ struct TranscriptView: View {
     @ViewBuilder private var older: some View {
         HStack {
             if let error = store.olderErrors[key] {
-                Text("Couldn't load earlier messages. \(sentence(error))")
+                Text(localized("Couldn't load earlier messages. {{0}}", sentence(error)))
                     .font(Theme.Font.meta).foregroundStyle(Theme.secondary)
                 Spacer(minLength: Theme.Space.s)
             }
-            Button(store.olderErrors[key] == nil ? "Load earlier" : "Retry") { Task { await store.loadOlder(key) } }
+            Button(store.olderErrors[key] == nil ? localized("Load earlier") : localized("Retry")) { Task { await store.loadOlder(key) } }
                 .font(Theme.Font.meta.weight(.semibold))
                 .foregroundStyle(Theme.secondary)
                 .padding(.horizontal, Theme.Space.m)
@@ -366,7 +366,7 @@ struct UserBubble: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: Theme.Space.xs) {
             if let from {
-                Label("From \(from)", systemImage: "arrow.turn.down.right")
+                Label(localized("From {{0}}", from), systemImage: "arrow.turn.down.right")
                     .font(Theme.Font.micro).foregroundStyle(Theme.tertiary)
             }
             if !images.isEmpty { Thumbnails(images: images) }
@@ -380,7 +380,7 @@ struct UserBubble: View {
                     .background(Theme.raised, in: .rect(cornerRadius: Theme.Radius.xl, style: .continuous))
             }
             if queued {
-                Text("Queued").font(Theme.Font.micro).foregroundStyle(Theme.tertiary)
+                Text(localized("Queued")).font(Theme.Font.micro).foregroundStyle(Theme.tertiary)
             }
         }
         .opacity(queued ? 0.55 : 1)
@@ -436,7 +436,7 @@ struct ZoomableImage<Content: View>: View {
                     .onTapGesture { open = false }
                     .environment(\.imageServer, server)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("Close image")
+                    .accessibilityLabel(localized("Close image"))
             }
     }
 }
@@ -527,7 +527,7 @@ struct GroupRow: View {
                         .shimmer(pending)
                         .layoutPriority(1)
                     if let target { Text(target).font(Theme.Font.mono).foregroundStyle(Theme.tertiary).lineLimit(1) }
-                    if calls.count > targets { Text("\(calls.count) calls").foregroundStyle(Theme.tertiary).layoutPriority(1) }
+                    if calls.count > targets { Text(localized("{{0}} calls", calls.count)).foregroundStyle(Theme.tertiary).layoutPriority(1) }
                     if added + removed > 0 { ChangeCount(added: added, removed: removed) }
                     Chevron(open: open)
                 }
@@ -625,10 +625,10 @@ struct Composer: View {
                 if let failed {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                         Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.destructive)
-                        Text("Couldn't send. \(sentence(failed))").foregroundStyle(Theme.secondary)
+                        Text(localized("Couldn't send. {{0}}", sentence(failed))).foregroundStyle(Theme.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        Button("Retry") { send(text) }
+                        Button(localized("Retry")) { send(text) }
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.text)
                             .disabled(!connected || text.isEmpty)
@@ -643,14 +643,14 @@ struct Composer: View {
                         .padding(.horizontal, Theme.Space.l)
                         .padding(.top, Theme.Space.m)
                 }
-                TextField("Message", text: draft, axis: .vertical)
+                TextField(localized("Message"), text: draft, axis: .vertical)
                     .lineLimit(1...8)
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, Theme.Space.l)
                     .padding(.top, 14)
                     .padding(.bottom, Theme.Space.xs)
-                    .accessibilityLabel("Message")
+                    .accessibilityLabel(localized("Message"))
                 HStack(spacing: Theme.Space.xs) {
                     if dictating {
                         DictationBar(draft: key)
@@ -666,12 +666,12 @@ struct Composer: View {
                                 Task { await store.interrupt(key) }
                             } label: { Image(systemName: "stop.fill") }
                                 .buttonStyle(IconButtonStyle(filled: true))
-                                .accessibilityLabel("Stop")
+                                .accessibilityLabel(localized("Stop"))
                         } else {
                             Button { send(text) } label: { Image(systemName: "arrow.up") }
                                 .buttonStyle(IconButtonStyle(filled: true))
                                 .disabled(sending || text.isEmpty || !connected)
-                                .accessibilityLabel("Send")
+                                .accessibilityLabel(localized("Send"))
                         }
                     }
                 }
@@ -705,7 +705,7 @@ struct Composer: View {
                 if store.drafts[key]?.trimmingCharacters(in: .whitespacesAndNewlines) == text { store.drafts[key] = nil }
             } else {
                 // Said here, beside the draft it failed to send, rather than in the toast.
-                failed = store.lastError ?? "The server didn't answer."
+                failed = store.lastError ?? localized("The server didn't answer.")
                 store.lastError = nil
                 Haptic.error()
             }
@@ -753,7 +753,7 @@ struct PermissionCard: View {
         // The first allow is the answer most often given, so it alone is filled.
         let primary = request.options.firstIndex { $0.behavior != "deny" }
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            CardHeader(symbol: "hand.raised.fill", text: "Needs your permission")
+            CardHeader(symbol: "hand.raised.fill", text: localized("Needs your permission"))
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 Text(request.title ?? request.displayName ?? request.toolName)
                     .font(Theme.Font.headline).foregroundStyle(Theme.text)
@@ -810,7 +810,7 @@ struct QuestionsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             CardHeader(symbol: "questionmark.bubble.fill",
-                       text: request.questions.count == 1 ? "Needs your answer" : "\(request.questions.count) questions for you")
+                       text: request.questions.count == 1 ? localized("Needs your answer") : localized("{{0}} questions for you", request.questions.count))
             ForEach(request.questions, id: \.question) { q in
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     Text(q.question).font(Theme.Font.headline).foregroundStyle(Theme.text)
@@ -838,7 +838,7 @@ struct QuestionsCard: View {
                         .buttonStyle(RowButtonStyle())
                     }
                     if q.freeText != false {
-                        TextField("Or type an answer", text: Binding(
+                        TextField(localized("Or type an answer"), text: Binding(
                             get: { typed[q.question] ?? "" },
                             set: { typed[q.question] = $0 }
                         ), axis: .vertical)
@@ -855,7 +855,7 @@ struct QuestionsCard: View {
                     busy = false
                 }
             } label: {
-                Text("Submit").frame(maxWidth: .infinity)
+                Text(localized("Submit")).frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle())
         }

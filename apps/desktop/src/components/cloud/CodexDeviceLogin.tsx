@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronLeft, Copy, LoaderCircle } from "lucide-react";
@@ -26,6 +27,7 @@ function cancel(id: string) {
 }
 
 export default function CodexDeviceLogin({ owner, workspace, replacing, close, save }: Props) {
+  const tr = useTranslate();
   const [attempt, setAttempt] = useState(0);
   const [step, setStep] = useState<Step>({ state: "starting" });
   const [saving, setSaving] = useState(false);
@@ -86,7 +88,7 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
       setCopied(kind);
     } catch {
       setCopied(undefined);
-      setNotice("Couldn’t copy to the clipboard. Try again.");
+      setNotice(tr("Couldn’t copy to the clipboard. Try again."));
     }
   }
 
@@ -99,13 +101,13 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
       close();
     } catch {
       setSaving(false);
-      setNotice("Couldn’t save your Codex sign-in. Try again or go back to reconnect.");
+      setNotice(tr("Couldn’t save your Codex sign-in. Try again or go back to reconnect."));
     }
   }
 
   function open(url: string) {
     setNotice("");
-    void openUrl(url).catch(() => setNotice("Couldn’t open your browser. Try again."));
+    void openUrl(url).catch(() => setNotice(tr("Couldn’t open your browser. Try again.")));
   }
 
   return <Dialog open onOpenChange={value => { if (!value && !saving) close(); }}>
@@ -113,48 +115,47 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
       className={`${drawer} grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0`}>
       <DialogHeader className="gap-2 px-5 pt-5">
         <div className="flex items-center gap-2.5 pr-6">
-          <button type="button" disabled={saving} aria-label="Back to connections" onClick={close}
+          <button type="button" disabled={saving} aria-label={tr("Back to connections")} onClick={close}
             className="-ml-1 cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />
           </button>
-          <DialogTitle className="text-sm">Connect Codex</DialogTitle>
+          <DialogTitle className="text-sm">{tr("Connect Codex")}</DialogTitle>
         </div>
-        <DialogDescription>Approving the code signs Codex in on this Mac, replacing its current account. You can then use the same sign-in in Cloud.</DialogDescription>
+        <DialogDescription>{tr("Approving the code signs Codex in on this Mac, replacing its current account. You can then use the same sign-in in Cloud.")}</DialogDescription>
       </DialogHeader>
       <div className="min-w-0 space-y-4 overflow-y-auto px-5 py-4">
-        {step.state === "starting" && <p role="status">Getting your sign-in code…</p>}
+        {step.state === "starting" && <p role="status">{tr("Getting your sign-in code…")}</p>}
         {step.state === "pending" && <>
           <ol className="list-decimal space-y-4 pl-5 marker:text-muted-foreground">
-            <li className="pl-1">Copy this code
+            <li className="pl-1">{tr("Copy this code")}
               <div className="mt-1.5 flex h-9 items-center gap-2 rounded-md border border-border bg-input/15 pr-1 pl-2.5">
                 <code className="flex-1 select-all text-sm font-medium tracking-wide">{step.login.userCode}</code>
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={copied === "code" ? "Code copied" : "Copy code"}
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={copied === "code" ? tr("Code copied") : tr("Copy code")}
                   onClick={() => void copy(step.login.userCode, "code")}>{copied === "code" ? <Check /> : <Copy />}</Button>
               </div>
             </li>
-            <li className="pl-1">Sign in to ChatGPT, select your workspace if prompted, and enter the code.
+            <li className="pl-1">{tr("Sign in to ChatGPT, select your workspace if prompted, and enter the code.")}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button type="button" size="sm" onClick={() => open(step.login.verificationUri)}>
-                  Verification page <ExternalLinkOutline18 />
+                  {tr("Verification page")} <ExternalLinkOutline18 />
                 </Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => void copy(step.login.verificationUri, "link")}>
-                  {copied === "link" ? <><Check />Link copied</> : <><Copy />Copy link</>}
+                  {copied === "link" ? <><Check />{tr("Link copied")}</> : <><Copy />{tr("Copy link")}</>}
                 </Button>
               </div>
             </li>
           </ol>
           <div className="space-y-1 pl-6">
-            <p role="status" className="flex items-center gap-2"><LoaderCircle className="size-3.5 animate-spin" />Waiting for Codex</p>
-            <p className="text-muted-foreground">Only continue if you started this login in Carbon.</p>
+            <p role="status" className="flex items-center gap-2"><LoaderCircle className="size-3.5 animate-spin" />{tr("Waiting for Codex")}</p>
+            <p className="text-muted-foreground">{tr("Only continue if you started this login in Carbon.")}</p>
           </div>
         </>}
         {step.state === "verified" && <>
           <p role="status" className="flex items-center gap-2"><Check className="size-4 shrink-0" />
             <span className="wrap-anywhere">{step.account.label}</span></p>
           <p className="text-pretty text-muted-foreground">
-            {replacing && "This will replace your Cloud connection. "}
-            Cloud saves an encrypted copy for your private Codex machines. Trusted project code can read it.
-            Reconnect when it expires. Your refresh token stays on this Mac.
+            {replacing && tr("This will replace your Cloud connection. ")}
+            {tr("Cloud saves an encrypted copy for your private Codex machines. Trusted project code can read it. Reconnect when it expires. Your refresh token stays on this Mac.")}
           </p>
         </>}
         {step.state === "failed" && <>
@@ -164,18 +165,18 @@ export default function CodexDeviceLogin({ owner, workspace, replacing, close, s
             setCopied(undefined);
             setStep({ state: "starting" });
             setAttempt(n => n + 1);
-          }}>Try again</Button>
+          }}>{tr("Try again")}</Button>
         </>}
         {notice && <p role="alert" className="text-destructive">{notice}</p>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4">
         <button type="button" className="mr-auto inline-flex cursor-pointer items-center gap-1 text-[#405bd7] hover:underline dark:text-[#819aff]"
           onClick={() => open(cloudProviders.codex.help)}>
-          Having trouble signing in? <ExternalLinkOutline18 className="size-3" />
+          {tr("Having trouble signing in?")} <ExternalLinkOutline18 className="size-3" />
         </button>
-        <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={close}>Cancel</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={close}>{tr("Cancel")}</Button>
         {step.state === "verified" && <Button type="button" size="sm" disabled={saving} onClick={() => void connect(step.account)}>
-          {saving ? "Saving…" : "Use in Cloud"}
+          {saving ? tr("Saving…") : tr("Use in Cloud")}
         </Button>}
       </div>
     </DialogContent>

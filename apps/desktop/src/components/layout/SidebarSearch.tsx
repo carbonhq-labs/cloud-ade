@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useRef, type Ref } from "react";
 import { Search } from "lucide-react";
 
@@ -18,17 +19,18 @@ export function SidebarSearch({ open, onOpenChange, value, onChange, label, id, 
   focusOnMount?: boolean;
   onFocus?: () => void;
 }) {
+  const tr = useTranslate();
   const openedHere = useRef(false);
   if (!open) return (
     <Button variant="ghost" size="sm" onClick={() => { openedHere.current = true; onOpenChange(true); }} className={sidebarRow} aria-label={label}>
-      <Search />Search
+      <Search />{tr("Search")}
       <ShortcutKeys ids={["search"]} className="ml-auto" />
     </Button>
   );
   return (
     <div className="group flex h-7 w-full items-center gap-1 border border-transparent px-1.5 text-ui">
       <Search className="size-3.5 shrink-0" />
-      <input ref={inputRef} onFocus={onFocus} autoFocus={focusOnMount || openedHere.current} id={id} type="text" value={value} placeholder="Search" aria-label={label}
+      <input ref={inputRef} onFocus={onFocus} autoFocus={focusOnMount || openedHere.current} id={id} type="text" value={value} placeholder={tr("Search")} aria-label={label}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;

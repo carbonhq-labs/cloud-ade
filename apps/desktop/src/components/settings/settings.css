@@ -763,6 +763,11 @@
   }
   & [data-setting="Interface"] [role="combobox"], & [data-setting="Input"] [role="combobox"] { width: 128px; }
   & [data-setting^="Menu bar"] [role="combobox"] { width: 176px; }
+  &:not(:lang(en)) .setting-control [role="combobox"] {
+    width: max-content;
+    min-width: 144px;
+    max-width: min(240px, 70vw);
+  }
   & [data-setting="Microphone"] [aria-haspopup] { width: 224px; }
   & [data-slot="switch"] { padding: 2px; box-shadow: inset 0 0 0 1px var(--hairline); }
   & [data-slot="switch-thumb"] { width: 12px; height: 12px; box-shadow: 0 1px 2px #0005; }

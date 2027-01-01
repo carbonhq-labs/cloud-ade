@@ -1,3 +1,4 @@
+import { translate, useTranslate, displayLocale } from "@/lib/i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { ChevronUpGlyph18, CircleArrowUpGlyph18, SparkleGlyph18, WrenchGlyph18 } from "@/components/icons/nucleo";
@@ -18,9 +19,9 @@ import type { UpdateChannel } from "@/types/events";
 /// Each kind's mark and colour. Tokens, not literals, so both modes keep them
 /// readable; yellow and red stay out, meaning "wants you" and "failed".
 const CATEGORY = {
-  new: { label: "New", Icon: SparkleGlyph18, color: "text-accent-add" },
-  improved: { label: "Improved", Icon: CircleArrowUpGlyph18, color: "text-accent-mention" },
-  fixed: { label: "Fixed", Icon: WrenchGlyph18, color: "text-accent-issue" },
+  new: { get label() { return translate("New"); }, Icon: SparkleGlyph18, color: "text-accent-add" },
+  improved: { get label() { return translate("Improved"); }, Icon: CircleArrowUpGlyph18, color: "text-accent-mention" },
+  fixed: { get label() { return translate("Fixed"); }, Icon: WrenchGlyph18, color: "text-accent-issue" },
 } as const;
 
 /// Code, bold and links — the only marks a changelog line uses. Not
@@ -56,6 +57,7 @@ function inline(text: string): ReactNode[] {
 }
 
 function Item({ item }: { item: ChangelogItem }) {
+  const tr = useTranslate();
   return (
     <li className="flex gap-2.5">
       {/* Hung on the first line's own height, so wrapped text lines up with
@@ -94,7 +96,7 @@ function Item({ item }: { item: ChangelogItem }) {
             className="flex w-fit cursor-pointer items-center gap-1 text-ui text-muted-foreground hover:text-foreground"
           >
             <ChevronUpGlyph18 className="size-3.5" aria-hidden />
-            {item.votes.count} {item.votes.count === 1 ? "voter" : "voters"} on the roadmap
+            {item.votes.count} {item.votes.count === 1 ? tr("voter") : tr("voters")} {tr("on the roadmap")}
           </button>
         )}
       </div>
@@ -105,7 +107,7 @@ function Item({ item }: { item: ChangelogItem }) {
 const ROADMAP = "https://carbonhq.sh/roadmap";
 
 function formatDate(date: string): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(displayLocale(), {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -116,6 +118,7 @@ function formatDate(date: string): string {
 /// Every release, newest first, as carbonhq.sh/changelog draws it. The beta
 /// channel sees betas too.
 export default function ChangelogSettings({ channel }: { channel: UpdateChannel }) {
+  const tr = useTranslate();
   const [releases, setReleases] = useState<Release[] | null>(lastChangelog);
   const [failed, setFailed] = useState(false);
 
@@ -129,9 +132,9 @@ export default function ChangelogSettings({ channel }: { channel: UpdateChannel 
   if (failed)
     return (
       <div className="settings-card flex items-center gap-3 p-4 text-ui text-muted-foreground">
-        Couldn't load the changelog.
+        {tr("Couldn't load the changelog.")}
         <Button variant="outline" size="sm" onClick={load}>
-          Try again
+          {tr("Try again")}
         </Button>
       </div>
     );

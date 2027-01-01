@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,16 +16,16 @@ import { saveSetting } from "@/components/cloud/PrivateWorkflow";
 import SettingRow from "./SettingRow";
 
 const AUTHORS: { value: Author; label: string; description: string }[] = [
-  { value: "coauthor", label: "You, Carbon co-author", description: "Your Git identity authors, Carbon credited as co-author" },
-  { value: "me", label: "You", description: "Your Git identity authors, no co-author" },
-  { value: "carbon-coauthor", label: "Carbon, you co-author", description: "Carbon authors, you credited as co-author" },
-  { value: "carbon", label: "Carbon", description: "Carbon authors, no co-author" },
+  { value: "coauthor", get label() { return translate("You, Carbon co-author"); }, get description() { return translate("Your Git identity authors, Carbon credited as co-author"); } },
+  { value: "me", get label() { return translate("You"); }, get description() { return translate("Your Git identity authors, no co-author"); } },
+  { value: "carbon-coauthor", get label() { return translate("Carbon, you co-author"); }, get description() { return translate("Carbon authors, you credited as co-author"); } },
+  { value: "carbon", label: "Carbon", get description() { return translate("Carbon authors, no co-author"); } },
 ];
 
 type Choice = { value: string; label: string };
-const PULL: Choice[] = [{ value: "ready", label: "Ready for review" }, { value: "draft", label: "Draft" }];
-const SHOWN: Choice[] = [{ value: "on", label: "Shown" }, { value: "off", label: "Hidden" }];
-const REACT: Choice[] = [{ value: "on", label: "React" }, { value: "off", label: "Ignore" }];
+const PULL: Choice[] = [{ value: "ready", get label() { return translate("Ready for review"); } }, { value: "draft", get label() { return translate("Draft"); } }];
+const SHOWN: Choice[] = [{ value: "on", get label() { return translate("Shown"); } }, { value: "off", get label() { return translate("Hidden"); } }];
+const REACT: Choice[] = [{ value: "on", get label() { return translate("React"); } }, { value: "off", get label() { return translate("Ignore"); } }];
 
 /// How one pull request row reads and writes its value as a select option.
 type Row = { key: Exclude<keyof PrDefaults, "conflictMaxDays" | "botList">; choices: Choice[] };
@@ -34,18 +35,18 @@ const fromText = (row: Row, text: string): Partial<PrDefaults> =>
   row.key === "pull" ? { pull: text as PrDefaults["pull"] } : { [row.key]: text === "on" };
 
 const PR_ROWS: (Row & { id: string; label: string; description: string })[] = [
-  { key: "pull", choices: PULL, id: "pull-request-mode", label: "Open pull requests as",
-    description: "Drafts stay unpublished until you ask for a ready pull request" },
-  { key: "openLink", choices: SHOWN, id: "open-link", label: "Open in Carbon link",
-    description: "Adds an Open in Carbon link to pull requests the agent opens" },
-  { key: "human", choices: REACT, id: "human-feedback", label: "Human feedback", description: "Reviews and comments from people" },
-  { key: "ci", choices: REACT, id: "ci-results", label: "CI results",
-    description: "When checks fail, pass or never report on a pull request the agent watches" },
-  { key: "conflict", choices: REACT, id: "conflict-response", label: "Conflict response",
-    description: "When an open pull request becomes conflicted" },
+  { key: "pull", choices: PULL, id: "pull-request-mode", get label() { return translate("Open pull requests as"); },
+    get description() { return translate("Drafts stay unpublished until you ask for a ready pull request"); } },
+  { key: "openLink", choices: SHOWN, id: "open-link", get label() { return translate("Open in Carbon link"); },
+    get description() { return translate("Adds an Open in Carbon link to pull requests the agent opens"); } },
+  { key: "human", choices: REACT, id: "human-feedback", get label() { return translate("Human feedback"); }, get description() { return translate("Reviews and comments from people"); } },
+  { key: "ci", choices: REACT, id: "ci-results", get label() { return translate("CI results"); },
+    get description() { return translate("When checks fail, pass or never report on a pull request the agent watches"); } },
+  { key: "conflict", choices: REACT, id: "conflict-response", get label() { return translate("Conflict response"); },
+    get description() { return translate("When an open pull request becomes conflicted"); } },
 ];
-const BOT_ROW = { key: "bots", choices: REACT, id: "bot-feedback", label: "Review bot feedback",
-  description: "Reviews and comments from listed bots" } as const;
+const BOT_ROW = { key: "bots", choices: REACT, id: "bot-feedback", get label() { return translate("Review bot feedback"); },
+  get description() { return translate("Reviews and comments from listed bots"); } } as const;
 
 /// A select on the You tab: a value of its own, or the workspace's with a quiet mark saying so.
 function PrSelect({ row, own, base, mark, onChange }: {
@@ -56,11 +57,12 @@ function PrSelect({ row, own, base, mark, onChange }: {
   mark: string | null;
   onChange: (patch: Partial<PrDefaults>) => void;
 }) {
+  const tr = useTranslate();
   const inherits = mark !== null && own[row.key] === undefined;
   const value = inherits ? "inherit" : asText(row, { ...base, ...own });
   const shown = row.choices.find(c => c.value === asText(row, { ...base, ...own }))?.label;
   const options = mark === null ? row.choices : [
-    { value: "inherit", label: `${mark} default`, description: row.choices.find(c => c.value === asText(row, base))?.label },
+    { value: "inherit", label: tr("{{0}} default", mark), description: row.choices.find(c => c.value === asText(row, base))?.label },
     ...row.choices,
   ];
   return <SelectField label={row.label} size="sm" value={value} options={options}
@@ -76,6 +78,7 @@ function PrSelect({ row, own, base, mark, onChange }: {
 function MaxAge({ own, base, mark, onChange }: {
   own: number | undefined; base: number; mark: string | null; onChange: (days: number | undefined) => void;
 }) {
+  const tr = useTranslate();
   const [text, setText] = useState(String(own ?? base));
   useEffect(() => setText(String(own ?? base)), [own, base]);
   const inherits = mark !== null && own === undefined;
@@ -88,7 +91,7 @@ function MaxAge({ own, base, mark, onChange }: {
         if (validDays(days)) onChange(mark !== null && days === base && own === undefined ? undefined : days);
       }} />
     {inherits ? <span className="w-7 text-muted-foreground">{mark}</span> :
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={mark ? `Use ${mark} default` : "Reset to 3 days"}
+      <Button type="button" variant="ghost" size="icon-sm" aria-label={mark ? tr("Use {{0}} default", mark) : tr("Reset to 3 days")}
         onClick={() => onChange(mark ? undefined : PR_DEFAULTS.conflictMaxDays)}>
         <RotateCcw className="size-3.5" />
       </Button>}
@@ -97,6 +100,7 @@ function MaxAge({ own, base, mark, onChange }: {
 
 /// The bots whose feedback can wake a thread, with when this Mac's watches last saw each.
 function BotList({ bots, editable, onChange }: { bots: string[]; editable: boolean; onChange: (bots: string[]) => void }) {
+  const tr = useTranslate();
   const [seen, setSeen] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<string | null>(null);
   useEffect(() => {
@@ -114,36 +118,36 @@ function BotList({ bots, editable, onChange }: { bots: string[]; editable: boole
   const unlisted = Object.keys(seen).filter(b => !bots.includes(b));
   return <div data-setting="Bot list" className="settings-card text-ui">
     <div className="grid grid-cols-[1fr_8rem_2rem] items-center rounded-lg bg-accent/60 px-3 py-1.5 text-muted-foreground">
-      <span>Bot</span><span>Seen</span>
-      {editable && <Button type="button" variant="ghost" size="icon-sm" aria-label="Add bot" onClick={() => setAdding("")}>
+      <span>{tr("Bot")}</span><span>{tr("Seen")}</span>
+      {editable && <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("Add bot")} onClick={() => setAdding("")}>
         <Plus className="size-3.5" />
       </Button>}
     </div>
     {bots.map(bot => <div key={bot} className="grid grid-cols-[1fr_8rem_2rem] items-center px-3 py-2">
       <span className="truncate">{bot}</span>
-      <span className="text-muted-foreground">{seen[bot] ? relativeTime(seen[bot]) : "Not yet"}</span>
-      {editable && <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${bot}`}
+      <span className="text-muted-foreground">{seen[bot] ? relativeTime(seen[bot]) : tr("Not yet")}</span>
+      {editable && <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("Remove {{0}}", bot)}
         onClick={() => onChange(bots.filter(b => b !== bot))}><X className="size-3.5" /></Button>}
     </div>)}
     {adding !== null && <div className="grid gap-1 px-3 py-2">
       <div className="flex items-center gap-2">
-        <Input autoFocus aria-label="Bot name" placeholder="coderabbitai" value={adding} aria-invalid={!!problem}
+        <Input autoFocus aria-label={tr("Bot name")} placeholder={tr("coderabbitai")} value={adding} aria-invalid={!!problem}
           onChange={e => setAdding(e.target.value)}
           onKeyDown={e => {
             if (e.key === "Enter") { e.preventDefault(); add(); }
             if (e.key === "Escape") { e.preventDefault(); setAdding(null); }
           }} />
-        <Button type="button" size="sm" disabled={!name || !!problem} onClick={add}>Add</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(null)}>Cancel</Button>
+        <Button type="button" size="sm" disabled={!name || !!problem} onClick={add}>{tr("Add")}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(null)}>{tr("Cancel")}</Button>
       </div>
       {problem && <p className="text-destructive">{problem}</p>}
       {!problem && unlisted.length > 0 && <p className="text-muted-foreground">
-        Seen here: {unlisted.map((b, i) => <span key={b}>{i > 0 && ", "}
+        {tr("Seen here:")} {unlisted.map((b, i) => <span key={b}>{i > 0 && ", "}
           <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setAdding(b)}>{b}</button>
         </span>)}
       </p>}
     </div>}
-    {!bots.length && adding === null && <p className="px-3 py-2 text-muted-foreground">No review bots</p>}
+    {!bots.length && adding === null && <p className="px-3 py-2 text-muted-foreground">{tr("No review bots")}</p>}
   </div>;
 }
 
@@ -164,31 +168,32 @@ function PullRequests({ own, base, mark, editable, onChange }: {
   own: Partial<PrDefaults>; base: PrDefaults; mark: string | null; editable: boolean;
   onChange: (patch: Partial<PrDefaults>) => void;
 }) {
+  const tr = useTranslate();
   const ownBots = mark !== null && own.botList !== undefined;
   return <>
-    <Section title="Pull requests" description={mark === "Org" ? "Personal overrides for threads you start. Org default inherits the organization setting."
-      : mark ? "For threads you start." : "Organization default for all members. Personal overrides win."}>
+    <Section title={tr("Pull requests")} description={mark === "Org" ? tr("Personal overrides for threads you start. Org default inherits the organization setting.")
+      : mark ? tr("For threads you start.") : tr("Organization default for all members. Personal overrides win.")}>
       <fieldset disabled={!editable} className="settings-card settings-rows">
         {PR_ROWS.map(row => <SettingRow key={row.id} id={row.id} asGroup label={row.label} description={row.description}>
           <PrSelect row={row} own={own} base={base} mark={mark} onChange={onChange} />
         </SettingRow>)}
-        <SettingRow id="conflict-max-age" label="Merge-conflict max thread age" description="Conflict updates wake threads active within this many days">
+        <SettingRow id="conflict-max-age" label="Merge-conflict max thread age" description={tr("Conflict updates wake threads active within this many days")}>
           <MaxAge own={mark === null ? base.conflictMaxDays : own.conflictMaxDays} base={base.conflictMaxDays} mark={mark}
             onChange={conflictMaxDays => onChange({ conflictMaxDays })} />
         </SettingRow>
       </fieldset>
     </Section>
-    <Section title="Review bots">
+    <Section title={tr("Review bots")}>
       <fieldset disabled={!editable} className="settings-card settings-rows">
         <SettingRow id={BOT_ROW.id} asGroup label={BOT_ROW.label} description={BOT_ROW.description}>
           <PrSelect row={BOT_ROW} own={own} base={base} mark={mark} onChange={onChange} />
         </SettingRow>
       </fieldset>
     </Section>
-    <Section title="Bot list" description="Only these GitHub bots can leave feedback Carbon acts on"
-      action={mark !== null && <SelectField label="Bot list source" size="sm" variant="ghost" disabled={!editable}
+    <Section title={tr("Bot list")} description={tr("Only these GitHub bots can leave feedback Carbon acts on")}
+      action={mark !== null && <SelectField label={tr("Bot list source")} size="sm" variant="ghost" disabled={!editable}
         value={ownBots ? "own" : "inherit"}
-        options={[{ value: "inherit", label: `${mark} default` }, { value: "own", label: "Your list" }]}
+        options={[{ value: "inherit", label: tr("{{0}} default", mark) }, { value: "own", label: tr("Your list") }]}
         onChange={v => onChange({ botList: v === "own" ? [...base.botList] : undefined })} />}>
       <BotList bots={mark === null || ownBots ? (own.botList ?? base.botList) : base.botList}
         editable={editable && (mark === null || ownBots)} onChange={botList => onChange({ botList })} />
@@ -200,27 +205,28 @@ type Editor = { value: AgentPreferences; change: (patch: Partial<AgentPreference
 
 /// The You tab: Git identity and the reader's own pull request overrides.
 export function GitYou({ value, change, org }: Editor & { org: PrDefaults | null }) {
+  const tr = useTranslate();
   return <>
-    <Section title="Git" description="Commit identity, signatures and branch names. Your Git configuration stays unchanged.">
+    <Section title="Git" description={tr("Commit identity, signatures and branch names. Your Git configuration stays unchanged.")}>
       <div className="settings-card settings-rows">
-        <SettingRow id="commit-author" asGroup label="Commit author" description="Who authors and co-authors the agent’s commits">
-          <SelectField label="Commit author" size="sm" value={value.author} options={AUTHORS}
+        <SettingRow id="commit-author" asGroup label="Commit author" description={tr("Who authors and co-authors the agent’s commits")}>
+          <SelectField label={tr("Commit author")} size="sm" value={value.author} options={AUTHORS}
             onChange={author => change({ author })} />
         </SettingRow>
         <SettingRow id="commit-email" label="Commit email" description={validEmail(value.email)
-          ? "Used instead of your Git configuration’s email. Leave empty to keep it."
+          ? tr("Used instead of your Git configuration’s email. Leave empty to keep it.")
           : "Enter an email address, like you@company.com."}>
           <Input id="commit-email" type="email" className="w-56" placeholder="you@company.com" maxLength={254}
             value={value.email} aria-invalid={!validEmail(value.email)} onChange={e => change({ email: e.target.value.trim() })} />
         </SettingRow>
-        <SettingRow id="signed-commits" label="Signed commits" description="Sign with your existing Git key. The agent stops if signing fails.">
+        <SettingRow id="signed-commits" label="Signed commits" description={tr("Sign with your existing Git key. The agent stops if signing fails.")}>
           <Switch id="signed-commits" checked={value.sign} onCheckedChange={sign => change({ sign })} />
         </SettingRow>
         <SettingRow id="branch-prefix" label="Branch prefix" description={validPrefix(value.prefix)
-          ? "Prefix for branches the agent creates. Carbon’s worktree names stay unchanged."
-          : "Use lowercase letters, numbers and interior hyphens."}>
+          ? tr("Prefix for branches the agent creates. Carbon’s worktree names stay unchanged.")
+          : tr("Use lowercase letters, numbers and interior hyphens.")}>
           <div className="flex items-center gap-1">
-            <Input id="branch-prefix" className="w-36" value={value.prefix} placeholder="No prefix" maxLength={48}
+            <Input id="branch-prefix" className="w-36" value={value.prefix} placeholder={tr("No prefix")} maxLength={48}
               aria-invalid={!validPrefix(value.prefix)} onChange={e => change({ prefix: e.target.value })} />
             <span className="text-muted-foreground">/</span>
           </div>
@@ -234,6 +240,7 @@ export function GitYou({ value, change, org }: Editor & { org: PrDefaults | null
 
 /// The Org tab: the workspace's defaults, saved to Carbon Cloud. Read-only for members.
 export function GitOrg({ w, hosted = false }: { w: Workspace; hosted?: boolean }) {
+  const tr = useTranslate();
   const saved = orgDefaults(w) ?? PR_DEFAULTS;
   const [value, setValue] = useState(saved);
   const [status, setStatus] = useState("");
@@ -248,7 +255,7 @@ export function GitOrg({ w, hosted = false }: { w: Workspace; hosted?: boolean }
       else await request("gitDefaults", { workspace: w.id, settings: value });
       await loadOverview();
       prFeedbackChanged();
-      setStatus(`Saved for everyone in ${w.name}.`);
+      setStatus(translate("Saved for everyone in {{0}}.", w.name));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Couldn’t save the defaults. Try again.");
     } finally { setBusy(false); }
@@ -256,18 +263,19 @@ export function GitOrg({ w, hosted = false }: { w: Workspace; hosted?: boolean }
     <PullRequests own={value} base={value} mark={null} editable={editable}
       onChange={patch => { setStatus(""); setValue(prev => ({ ...prev, ...patch })); }} />
     <div className="flex items-center justify-end gap-2">
-      <p className="mr-auto text-muted-foreground" role="status">{editable ? status : "Only workspace admins can change these defaults."}</p>
-      {dirty && <Button size="sm" variant="ghost" type="button" onClick={() => { setValue(saved); setStatus(""); }}>Cancel</Button>}
-      {editable && <Button size="sm" type="submit" disabled={!dirty || busy}>Save changes</Button>}
+      <p className="mr-auto text-muted-foreground" role="status">{editable ? status : tr("Only workspace admins can change these defaults.")}</p>
+      {dirty && <Button size="sm" variant="ghost" type="button" onClick={() => { setValue(saved); setStatus(""); }}>{tr("Cancel")}</Button>}
+      {editable && <Button size="sm" type="submit" disabled={!dirty || busy}>{tr("Save changes")}</Button>}
     </div>
   </form>;
 }
 
 /// You and Org, above the Git page when a workspace is selected.
 export function ScopeTabs({ scope, onScope }: { scope: "you" | "org"; onScope: (scope: "you" | "org") => void }) {
-  return <div role="tablist" aria-label="Settings scope" className="flex gap-1">
+  const tr = useTranslate();
+  return <div role="tablist" aria-label={tr("Settings scope")} className="flex gap-1">
     {(["you", "org"] as const).map(id => <Button key={id} type="button" role="tab" size="sm" variant="ghost"
       aria-selected={scope === id} className="aria-selected:bg-accent aria-selected:text-foreground text-muted-foreground"
-      onClick={() => onScope(id)}>{id === "you" ? "You" : "Org"}</Button>)}
+      onClick={() => onScope(id)}>{id === "you" ? tr("You") : tr("Org")}</Button>)}
   </div>;
 }

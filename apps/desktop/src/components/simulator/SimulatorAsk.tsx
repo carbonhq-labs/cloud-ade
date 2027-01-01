@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useHighDensity } from "@/components/simulator/density";
@@ -22,6 +23,7 @@ export default function SimulatorAsk({ sessionId, onSent, onClose, onError }: {
   onClose: () => void;
   onError: (why: string) => void;
 }) {
+  const tr = useTranslate();
   const board = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const box = useBox(board);
@@ -122,7 +124,7 @@ export default function SimulatorAsk({ sessionId, onSent, onClose, onError }: {
         <img
           ref={image}
           src={`data:image/png;base64,${still.picture}`}
-          alt="The simulator's screen as it was when Ask opened"
+          alt={tr("The simulator's screen as it was when Ask opened")}
           draggable={false}
           onLoad={() => setLoaded(true)}
           className="shrink-0 shadow-md ring-1 ring-hairline select-none"
@@ -133,7 +135,7 @@ export default function SimulatorAsk({ sessionId, onSent, onClose, onError }: {
       )}
       {!ready && (
         <p role="status" className="absolute flex items-center gap-2 text-ui text-muted-foreground">
-          <Spinner className="size-3.5" />Reading the screen…
+          <Spinner className="size-3.5" />{tr("Reading the screen…")}
         </p>
       )}
     </div>

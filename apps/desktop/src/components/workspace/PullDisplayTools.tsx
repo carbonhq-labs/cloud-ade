@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import { Check, ChevronsDownUp, ChevronsUpDown, CornerDownLeft, PanelsTopLeft, SlidersVertical, SwatchBook } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem as Item, DropdownMenuTrigger,
@@ -31,26 +32,27 @@ export function toggle(set: Set<string>, path: string) {
 export function DisplayTools({ files, display: d, refresh }: {
   files: { path: string }[]; display: Display; refresh: () => void;
 }) {
+  const tr = useTranslate();
   const expand = d.collapsed.size > 0;
   const pick = (key: "split" | "blue", choices: string[]) => choices.map((text, i) =>
     <Item key={text} onSelect={() => { d[key] = !!i; refresh(); }}>
       {text}{d[key] === !!i && <Check className="ml-auto" />}
     </Item>);
   return <>
-    <Tool label={expand ? "Expand all" : "Collapse all"} onClick={() => {
+    <Tool label={expand ? tr("Expand all") : tr("Collapse all")} onClick={() => {
       d.collapsed = new Set(expand ? [] : files.map(f => f.path));
       refresh();
     }}>{expand ? <ChevronsUpDown /> : <ChevronsDownUp />}</Tool>
     <DropdownMenu>
-      <DropdownMenuTrigger className="pull-icon" aria-label="Display settings"><SlidersVertical /></DropdownMenuTrigger>
+      <DropdownMenuTrigger className="pull-icon" aria-label={tr("Display settings")}><SlidersVertical /></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="pull-menu w-56">
-        <PullSub label="Layout" icon={<PanelsTopLeft />} value={d.split ? "Split" : "Unified"}>
+        <PullSub label={tr("Layout")} icon={<PanelsTopLeft />} value={d.split ? "Split" : "Unified"}>
           {pick("split", ["Unified", "Split"])}
         </PullSub>
-        <PullSub label="Colors" icon={<SwatchBook />} value={d.blue ? "Blue/orange" : "Red/green"}>
+        <PullSub label={tr("Colors")} icon={<SwatchBook />} value={d.blue ? "Blue/orange" : "Red/green"}>
           {pick("blue", ["Red/green", "Blue/orange"])}
         </PullSub>
-        <Item onSelect={() => { d.wrap = !d.wrap; refresh(); }}><CornerDownLeft />Wrap lines{d.wrap && <Check className="ml-auto" />}</Item>
+        <Item onSelect={() => { d.wrap = !d.wrap; refresh(); }}><CornerDownLeft />{tr("Wrap lines")}{d.wrap && <Check className="ml-auto" />}</Item>
       </DropdownMenuContent>
     </DropdownMenu>
   </>;
@@ -59,10 +61,11 @@ export function DisplayTools({ files, display: d, refresh }: {
 export function Reviewed({ display, refresh, path, section = false }: {
   display: Display; refresh: () => void; path: string; section?: boolean;
 }) {
+  const tr = useTranslate();
   const checked = (section ? display.sections : display.reviewed).has(path);
   return <label className="change-reviewed">
-    <input type="checkbox" aria-label={"Reviewed " + (section ? "section " : "") + path} checked={checked}
+    <input type="checkbox" aria-label={(tr("Reviewed") + " ") + (section ? "section " : "") + path} checked={checked}
       onChange={() => { toggleReview(display, path, section); refresh(); }} />
-    <span>Reviewed</span>
+    <span>{tr("Reviewed")}</span>
   </label>;
 }

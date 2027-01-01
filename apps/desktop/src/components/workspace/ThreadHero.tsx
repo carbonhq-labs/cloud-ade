@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useEffectEvent, useContext, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Ellipsis, Plus, Search, Settings, SquarePen, Upload } from "lucide-react";
 import { localOnlyBuild, useCloudAccount, selectWorkspace } from "@/lib/workspaceCloud";
@@ -86,6 +87,7 @@ async function avatarImage(file: File) {
 export function WorkspaceForm({ workspace, done, create }: {
   workspace?: Workspace; done?: () => void; create?: (name: string) => Promise<string>;
 }) {
+  const tr = useTranslate();
   const { select } = useWorkspaces();
   const demo = useWorkspacePreview()?.demo;
   const [name, setName] = useState(workspace?.name ?? "");
@@ -113,17 +115,17 @@ export function WorkspaceForm({ workspace, done, create }: {
     setSaved(true);
     done?.();
   }}>
-    {(demo || create) && <label className="grid gap-2">Workspace name
-      <Input required maxLength={80} placeholder="Workspace name" value={name}
+    {(demo || create) && <label className="grid gap-2">{tr("Workspace name")}
+      <Input required maxLength={80} placeholder={tr("Workspace name")} value={name}
         onChange={e => { setName(e.target.value); setSaved(false); }} />
     </label>}
     <div className="grid gap-2" data-setting="Workspace avatar">
-      Workspace avatar
+      {tr("Workspace avatar")}
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2 grid size-14 place-items-center rounded-xl border bg-background">
           {avatar ? <Logo avatar={avatar} size={48} /> : <Upload className="size-4 text-muted-foreground" />}
         </div>
-        <input hidden type="file" aria-label="Workspace image" ref={file} accept="image/png,image/jpeg,image/webp" onChange={async e => {
+        <input hidden type="file" aria-label={tr("Workspace image")} ref={file} accept="image/png,image/jpeg,image/webp" onChange={async e => {
           const image = e.target.files?.[0];
           e.target.value = "";
           if (!image) return;
@@ -131,20 +133,20 @@ export function WorkspaceForm({ workspace, done, create }: {
           setSaved(false);
           setError("");
           try { setAvatar(await avatarImage(image)); }
-          catch { setError("Choose a PNG, JPEG or WebP image."); }
+          catch { setError(tr("Choose a PNG, JPEG or WebP image.")); }
           finally { setBusy(false); }
         }} />
         <Button variant="outline" type="button" size="sm" disabled={busy} onClick={() => file.current?.click()}>
-          {avatar ? "Change image" : "Upload image"}
+          {avatar ? tr("Change image") : tr("Upload image")}
         </Button>
         {avatar !== "carbon" && <Button variant="ghost" type="button" size="sm" disabled={busy}
-          onClick={() => { setAvatar("carbon"); setError(""); setSaved(false); }}>Use Carbon logo</Button>}
+          onClick={() => { setAvatar("carbon"); setError(""); setSaved(false); }}>{tr("Use Carbon logo")}</Button>}
       </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </div>
     <div className="flex items-center justify-end gap-3">
-      {saved && <span role="status" className="text-muted-foreground">Saved</span>}
-      <Button size="sm" disabled={busy || !name.trim() || !avatar}>{workspace ? "Save" : "Create workspace"}</Button>
+      {saved && <span role="status" className="text-muted-foreground">{tr("Saved")}</span>}
+      <Button size="sm" disabled={busy || !name.trim() || !avatar}>{workspace ? tr("Save") : tr("Create workspace")}</Button>
     </div>
   </form>;
 }
@@ -155,22 +157,24 @@ function LiveCreation({ close }: { close: () => void }) {
 }
 
 function Onboarding({ close }: { close: () => void }) {
+  const tr = useTranslate();
   const demo = useWorkspacePreview()?.demo;
   return <Dialog open onOpenChange={open => !open && close()}>
     <DialogContent aria-describedby={undefined} className="max-w-sm">
-      <DialogTitle>Create a workspace</DialogTitle>
+      <DialogTitle>{tr("Create a workspace")}</DialogTitle>
       {demo ? <WorkspaceForm done={close} /> : <LiveCreation close={close}/>}
     </DialogContent>
   </Dialog>;
 }
 
 export function WorkspaceIdentity() {
+  const tr = useTranslate();
   const { current, canCreate } = useWorkspaces();
   const [creating, setCreating] = useState(false);
   return <section className="settings-section">
-    <h2>Workspace</h2>
+    <h2>{tr("Workspace")}</h2>
     <div className="settings-card p-4"><WorkspaceForm key={current.id} workspace={current} /></div>
-    <Button disabled={!canCreate} variant="outline" size="sm" className="mt-3" onClick={() => setCreating(true)}><Plus />New workspace{!canCreate && " · Unavailable"}</Button>
+    <Button disabled={!canCreate} variant="outline" size="sm" className="mt-3" onClick={() => setCreating(true)}><Plus />{tr("New workspace")}{!canCreate && tr(" · Unavailable")}</Button>
     {creating && <Onboarding close={() => setCreating(false)} />}
   </section>;
 }
@@ -185,6 +189,7 @@ function Action({ label, icon, onClick }: { label: string; icon: ReactNode; onCl
 const lastPreviews = new Map<string, string>();
 
 function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected" | "onSelect"> & { atom: Atom }) {
+  const tr = useTranslate();
   const latest = useSessionDerived(atom.sessionId, atomPreview);
   if (latest) lastPreviews.set(atom.sessionId, latest);
   const preview = latest ?? lastPreviews.get(atom.sessionId);
@@ -215,7 +220,7 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex items-center justify-between gap-2 text-sm leading-5 text-foreground/80">
             <span className="flex min-w-0 items-center gap-1"><span className="truncate">{atom.name}</span><AtomMachine atom={atom} /></span>
-            {active ? <ThreadActivity sessionId={atom.sessionId} label="Working" /> : <span className="text-xs text-muted-foreground">{age}</span>}
+            {active ? <ThreadActivity sessionId={atom.sessionId} label={tr("Working")} /> : <span className="text-xs text-muted-foreground">{age}</span>}
           </span>
           <span className="thread-fade text-xs leading-4 text-muted-foreground">{(preview || atom.role || "Start a conversation").replace(/\[([^\]]+)\]\((?:thread|report):[^)]+\)/g, "$1")}</span>
         </span>
@@ -231,6 +236,7 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
 }
 
 export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onManage, ...row }: PreviewHeroProps) {
+  const tr = useTranslate();
   const { list, current, select, canCreate } = useWorkspaces();
   const demo = useWorkspacePreview()?.demo;
   const [creating, setCreating] = useState(() => !!demo && new URLSearchParams(location.search).has("onboarding"));
@@ -239,29 +245,29 @@ export function ThreadHero({ atoms, onNew, onSettings, onSearch, onCreate, onMan
     <div className="flex h-11 shrink-0 items-center gap-1 pr-0 pl-2">
       {localOnlyBuild ? <span className="mr-auto"><Logo avatar={current.avatar} size={20} /></span> : <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button className="mr-auto rounded-md text-foreground" aria-label={current.name + " workspace"}><Logo avatar={current.avatar} size={20} /></button>
+          <button className="mr-auto rounded-md text-foreground" aria-label={tr("{{0}} workspace", current.name)}><Logo avatar={current.avatar} size={20} /></button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={8} className="w-52">
           {list.map(w => <DropdownMenuItem key={w.id} onSelect={() => select(w)}>
             <Logo avatar={w.avatar} size={14} /><span className="truncate">{w.name}</span>{w === current && <Check className="ml-auto" />}
           </DropdownMenuItem>)}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onSettings}><Settings />Workspace settings</DropdownMenuItem>
-          <DropdownMenuItem disabled={!canCreate} onSelect={() => setCreating(true)}><Plus />New workspace{!canCreate && " · Unavailable"}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onSettings}><Settings />{tr("Workspace settings")}</DropdownMenuItem>
+          <DropdownMenuItem disabled={!canCreate} onSelect={() => setCreating(true)}><Plus />{tr("New workspace")}{!canCreate && tr(" · Unavailable")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>}
-      <Action label="Search" icon={<Search className="size-3.5" />} onClick={onSearch} />
-      <Action label="New Thread" icon={<SquarePen className="size-3.5" />} onClick={onNew} />
+      <Action label={tr("Search")} icon={<Search className="size-3.5" />} onClick={onSearch} />
+      <Action label={tr("New Thread")} icon={<SquarePen className="size-3.5" />} onClick={onNew} />
     </div>
     <div className="mt-3 mb-2 flex shrink-0 items-center gap-1 pl-2 text-ui">
-      <h2 className="mr-auto truncate"><button className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>Atoms</button></h2>
-      <Action label="New Atom" icon={<Plus className="size-4" />} onClick={onCreate} />
+      <h2 className="mr-auto truncate"><button className="text-ui" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{tr("Atoms")}</button></h2>
+      <Action label={tr("New Atom")} icon={<Plus className="size-4" />} onClick={onCreate} />
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Atom options" className="text-muted-foreground"><Ellipsis className="size-4" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label={tr("Atom options")} className="text-muted-foreground"><Ellipsis className="size-4" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem onSelect={onCreate}><Plus />New Atom</DropdownMenuItem>
-          {onManage && <DropdownMenuItem onSelect={onManage}>Manage Atoms</DropdownMenuItem>}
-          <DropdownMenuItem onSelect={() => setCollapsed(!collapsed)}>{collapsed ? "Show Atoms" : "Hide Atoms"}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onCreate}><Plus />{tr("New Atom")}</DropdownMenuItem>
+          {onManage && <DropdownMenuItem onSelect={onManage}>{tr("Manage Atoms")}</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => setCollapsed(!collapsed)}>{collapsed ? tr("Show Atoms") : tr("Hide Atoms")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

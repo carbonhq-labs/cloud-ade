@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useOrganizationBoard } from "./BoardOwner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -28,6 +29,7 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
   onRefreshOverview: () => void;
   onTask: () => void;
 }) {
+  const tr = useTranslate();
   const { path } = channel;
   const shared = useOrganizationBoard();
   const admin = shared?.organization?.admin ?? true;
@@ -70,12 +72,14 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
   const thread = useBoardThread(threadId);
   const impact = useBoardChannelImpact(path);
   const reconcile = impact.data?.reconcile;
+  const refreshImpact = impact.refresh;
+  const reconcileState = reconcile?.state;
   // The server's sweep retries every 5s; read its progress at the same pace until it is done.
   useEffect(() => {
-    if (!reconcile) return;
-    const timer = setInterval(() => impact.refresh(), 5000);
+    if (!reconcileState) return;
+    const timer = setInterval(() => refreshImpact(), 5000);
     return () => clearInterval(timer);
-  }, [reconcile?.state, impact.refresh]);
+  }, [reconcileState, refreshImpact]);
   const [deleting, setDeleting] = useState<"archive" | "now">();
   const archived = channel.archived;
 
@@ -167,11 +171,11 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
     onLink={onLink} onReact={onReact} error={thread.error} onRetry={thread.refresh} mentionRequest={mentionRequest?.postId === threadId ? mentionRequest : undefined} onReply={async (text, alsoPost, attachments) => {
       await invoke<BoardPost>("board_reply", { id: threadId, text, alsoPost, attachments }, LOCAL);
       refresh();
-    }} /> : <section aria-label="Thread" className="board-thread">
-      <header className="board-thread-header"><span className="flex-1">Thread</span>
-        <HeaderIconButton label="Close thread" onClick={closeThread}><X /></HeaderIconButton>
+    }} /> : <section aria-label={tr("Thread")} className="board-thread">
+      <header className="board-thread-header"><span className="flex-1">{tr("Thread")}</span>
+        <HeaderIconButton label={tr("Close thread")} onClick={closeThread}><X /></HeaderIconButton>
       </header>
-      {thread.error ? <BoardState kind="error" detail={thread.error} onRetry={thread.refresh} /> : <BoardState kind="loading" title="Thread" />}
+      {thread.error ? <BoardState kind="error" detail={thread.error} onRetry={thread.refresh} /> : <BoardState kind="loading" title={tr("Thread")} />}
     </section>);
 
   const lifecycle = async (command: string) => {
@@ -207,7 +211,7 @@ export function BoardChannel({ channel, atoms, threadId, onThread, onLink, onRef
         markedThread.current = undefined;
         setReadError("");
         refresh();
-      }}>Retry</button>
+      }}>{tr("Retry")}</button>
     </div>}
     <BoardChannelView channel={channel} posts={posts} mentions={mentions} firstUnread={unread?.first}
       disabled={Boolean(archived)} notes={notes || undefined}

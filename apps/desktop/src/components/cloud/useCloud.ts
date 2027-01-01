@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { external, hostedHandoff, loadOverview, request, selectWorkspace, signedIn, signOut, useCloudAccount, type Catalog } from "@/lib/workspaceCloud";
 
@@ -13,6 +14,7 @@ export async function openBilling(overview: Catalog | undefined, action: "checko
 }
 
 export function useCloud(billing = false) {
+  useLanguage();
   const [catalog, setCatalog] = useState<Catalog>();
   const { overview, hasSession, w, plan } = useCloudAccount(billing);
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export function useCloud(billing = false) {
     try { await action(); }
     catch (e) {
       if (!signedIn()) setPending("");
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(e instanceof Error ? e.message : tr("Something went wrong."));
     } finally { setBusy(false); }
   }, []);
   useEffect(() => { run(refresh); }, [refresh, run]);

@@ -1,3 +1,4 @@
+import { useTranslate, dateFormatter } from "@/lib/i18n";
 import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { AtSign, GitPullRequest, Link2, MoreHorizontal } from "lucide-react";
 
@@ -29,7 +30,7 @@ import "./board.css";
 /// A link a post opens: one Board sent, or a plan card's Plan view.
 export type BoardLink = BoardPost["links"][number] | { kind: "plan"; label: string; target: string };
 
-const TIMES = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const TIMES = dateFormatter(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 function reactionCode(name: string) {
   return name === "+1" ? "thumbsup" : name;
@@ -43,7 +44,7 @@ const LINK_ICONS = { run: QuickTimerGlyph18, session: MsgWriting, pr: GitPullReq
 
 export function boardTime(at: string) {
   const time = new Date(at);
-  return Number.isNaN(time.valueOf()) ? "" : TIMES.format(time);
+  return Number.isNaN(time.valueOf()) ? "" : TIMES(time);
 }
 
 export function BoardAvatar({ author, mentions = [], size = 28 }: {
@@ -154,6 +155,7 @@ export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onM
   /** An archived channel: the thread opens to read, never to answer. */
   readOnly?: boolean;
 }) {
+  const tr = useTranslate();
   const [error, setError] = useState("");
   const [reacting, setReacting] = useState<string | null>(null);
   const [makingTask, setMakingTask] = useState(false);
@@ -175,26 +177,26 @@ export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onM
     try { await onMakeTask(); } catch (reason) { setError(String(reason)); } finally { setMakingTask(false); }
   };
   return (
-    <article aria-label={`Post by ${author.name}`} className={cn("board-post", selected && "board-post-selected")}
+    <article aria-label={tr("Post by {{0}}", author.name)} className={cn("board-post", selected && "board-post-selected")}
       data-actions-open={defaultActionsOpen || undefined}>
       <BoardAvatar author={post.author} mentions={mentions} />
       <div className="board-post-body">
         <div className="board-post-byline">
           <strong>{author.name}</strong>
-          {author.via && <span>via {author.via}</span>}
+          {author.via && <span>{tr("via")} {author.via}</span>}
           <time dateTime={post.createdAt}>{boardTime(post.createdAt)}</time>
         </div>
         {/* An open ask draws as the card that answers it; its text is for readers without Carbon. */}
         {post.ask && post.ask.status.state !== "done"
           ? <BoardAskCard postId={post.id} ask={post.ask} onError={(reason) => setError(String(reason))}
-            onOpenSession={onLink && ((sessionId) => onLink({ kind: "session", label: post.ask?.task ?? "Task", target: sessionId }))}
-            onOpenPlan={onLink && ((sessionId) => onLink({ kind: "plan", label: "Plan", target: sessionId }))} />
+            onOpenSession={onLink && ((sessionId) => onLink({ kind: "session", label: post.ask?.task ?? tr("Task"), target: sessionId }))}
+            onOpenPlan={onLink && ((sessionId) => onLink({ kind: "plan", label: tr("Plan"), target: sessionId }))} />
           : <BoardMarkdown text={post.text} onLink={onLink} />}
         {!!post.attachments?.length && <BoardFiles files={post.attachments} />}
         {post.links.length > 0 && <div className="board-chips">
           {post.links.map((link, index) => <BoardChip key={index} link={link} onLink={onLink} />)}
         </div>}
-        {post.reactions.length > 0 && <div className="board-chips" aria-label="Reactions">
+        {post.reactions.length > 0 && <div className="board-chips" aria-label={tr("Reactions")}>
           {post.reactions.map(({ emoji, count, mine }) => (
             <button type="button" key={emoji} className="board-chip" aria-pressed={mine} aria-label={`${emoji} ${count}`}
               disabled={!onReact || !!reacting} onClick={() => void react(emoji)}>{reactionGlyph(emoji)} {count}</button>
@@ -203,7 +205,7 @@ export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onM
         {children}
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       </div>
-      {(onReact || onReply || onWake || onMakeTask) && <div className="board-post-actions" role="group" aria-label="Message actions">
+      {(onReact || onReply || onWake || onMakeTask) && <div className="board-post-actions" role="group" aria-label={tr("Message actions")}>
         {onReact && <MessageReactionPicker
           selected={post.reactions.filter(({ mine }) => mine).map(({ emoji }) => reactionCode(emoji)).filter(isMessageReaction)}
           busy={!!reacting}
@@ -212,22 +214,22 @@ export function BoardPostRow({ post, mentions = [], onLink, onReply, onWake, onM
             void react(matches.find(({ mine }) => mine)?.emoji ?? matches[0]?.emoji ?? name);
           }}
         />}
-        {onReply && <Button type="button" variant="ghost" size="sm" onClick={onReply}><MsgWriting />{post.settled || readOnly ? "Open thread" : "Reply"}</Button>}
-        {onWake && <HeaderIconButton label="Wake an Atom" onClick={onWake}><AtSign /></HeaderIconButton>}
-        {onMakeTask && !post.task && <HeaderIconButton label="Make a task" onClick={() => void makeTask()} disabled={makingTask}><ClipboardCheckGlyph18 /></HeaderIconButton>}
+        {onReply && <Button type="button" variant="ghost" size="sm" onClick={onReply}><MsgWriting />{post.settled || readOnly ? tr("Open thread") : tr("Reply")}</Button>}
+        {onWake && <HeaderIconButton label={tr("Wake an Atom")} onClick={onWake}><AtSign /></HeaderIconButton>}
+        {onMakeTask && !post.task && <HeaderIconButton label={tr("Make a task")} onClick={() => void makeTask()} disabled={makingTask}><ClipboardCheckGlyph18 /></HeaderIconButton>}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-xs" aria-label="More message actions"><MoreHorizontal /></Button>
+            <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("More message actions")}><MoreHorizontal /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => {
               setError("");
               if (!navigator.clipboard) {
-                setError("The clipboard is unavailable.");
+                setError(tr("The clipboard is unavailable."));
                 return;
               }
               void navigator.clipboard.writeText(post.text).catch((reason) => setError(String(reason)));
-            }}>Copy message</DropdownMenuItem>
+            }}>{tr("Copy message")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>}

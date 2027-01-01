@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { Check, CircleDashed, Hash, LoaderCircle, OctagonPause, Users } from "lucide-react";
 import AtomGlyph from "@/components/atoms/AtomGlyph";
@@ -19,10 +20,10 @@ export type BoardIcon = ComponentType<SVGProps<SVGSVGElement>>;
 export type AtomLooks = Readonly<Record<string, string>>;
 
 const taskStates = {
-  ready: { label: "Ready", Icon: CircleDashed, color: "text-muted-foreground" },
-  claimed: { label: "Claimed", Icon: LoaderCircle, color: "text-(--accent-mention)" },
-  blocked: { label: "Blocked", Icon: OctagonPause, color: "text-destructive" },
-  done: { label: "Done", Icon: Check, color: "board-view-positive" },
+  ready: { get label() { return translate("Ready"); }, Icon: CircleDashed, color: "text-muted-foreground" },
+  claimed: { get label() { return translate("Claimed"); }, Icon: LoaderCircle, color: "text-(--accent-mention)" },
+  blocked: { get label() { return translate("Blocked"); }, Icon: OctagonPause, color: "text-destructive" },
+  done: { get label() { return translate("Done"); }, Icon: Check, color: "board-view-positive" },
 } satisfies Record<BoardTaskState, { label: string; Icon: BoardIcon; color: string }>;
 
 /// A row uses the first nonblank line, so a multiline post has a compact title.
@@ -83,6 +84,7 @@ export function BoardViewSearch({ value, onChange, label, showShortcut = false, 
   autoFocus?: boolean;
   onEscape?: () => void;
 }) {
+  const tr = useTranslate();
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!showShortcut) return;
@@ -119,7 +121,7 @@ export function BoardViewSearch({ value, onChange, label, showShortcut = false, 
         }}
       />
       {value ? (
-        <Button type="button" size="icon-xs" variant="ghost" aria-label="Clear search" onClick={() => {
+        <Button type="button" size="icon-xs" variant="ghost" aria-label={tr("Clear search")} onClick={() => {
           onChange("");
           inputRef.current?.focus();
         }}>
@@ -127,7 +129,7 @@ export function BoardViewSearch({ value, onChange, label, showShortcut = false, 
         </Button>
       ) : showShortcut && (
         <KbdGroup aria-hidden="true" className="gap-0.5 group-focus-within:invisible">
-          <Kbd>{IS_MAC ? "⌘" : "Ctrl"}</Kbd><Kbd>⇧</Kbd><Kbd>F</Kbd>
+          <Kbd>{IS_MAC ? "⌘" : tr("Ctrl")}</Kbd><Kbd>⇧</Kbd><Kbd>F</Kbd>
         </KbdGroup>
       )}
     </div>
@@ -143,6 +145,7 @@ export function BoardListRow({ post, activityAt = post.createdAt, selected, chan
   atomLooks?: AtomLooks;
   onOpen: () => void;
 }) {
+  const tr = useTranslate();
   const title = postTitle(post);
   const { author } = post;
   const exactTime = messageTime(activityAt);
@@ -158,7 +161,7 @@ export function BoardListRow({ post, activityAt = post.createdAt, selected, chan
         className="board-view-row"
       >
         <span className="board-view-dot" data-unread={post.unread} aria-hidden="true" />
-        {post.unread && <span className="sr-only">Unread.</span>}
+        {post.unread && <span className="sr-only">{tr("Unread.")}</span>}
         <BoardViewAvatar author={author} atomLooks={atomLooks} size={20} />
         <span className="sr-only">{author.name}.</span>
         <span className="board-view-row-summary">
@@ -180,9 +183,9 @@ export function BoardListRow({ post, activityAt = post.createdAt, selected, chan
         <span className="board-view-row-details">
           <BoardViewChannelIcon path={post.channel} channel={channel} atomLooks={atomLooks} size={12} />
           <span className="truncate" title={post.channel}>{post.channel}</span>
-          {channel?.shared && <Users aria-label="Shared channel" role="img" size={12} className="shrink-0" />}
+          {channel?.shared && <Users aria-label={tr("Shared channel")} role="img" size={12} className="shrink-0" />}
           {post.labels.kind === "handoff" && (
-            <span className="truncate">· handoff from {author.name}</span>
+            <span className="truncate">{tr("· handoff from")} {author.name}</span>
           )}
           {post.replyCount > 0 && (
             <span className="inline-flex shrink-0 items-center gap-1">

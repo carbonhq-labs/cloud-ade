@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +9,7 @@ export default function CloudClaudeSetup({ label, hosted, ...card }: ConnectionP
   label: string | null;
   hosted?: (token: string | null, label: string) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [filled, setFilled] = useState(false);
   const [pending, setPending] = useState<"connect" | "forget" | null>(null);
   const busy = pending !== null;
@@ -49,33 +51,33 @@ export default function CloudClaudeSetup({ label, hosted, ...card }: ConnectionP
   }
 
   return (
-    <ConnectionCard {...card} id="claude_code" description={hosted ? "Use one Claude subscription on this Mac and in Cloud" : "Link your Claude subscription to use Claude Code"}
+    <ConnectionCard {...card} id="claude_code" description={hosted ? tr("Use one Claude subscription on this Mac and in Cloud") : tr("Link your Claude subscription to use Claude Code")}
       busy={busy} error={error} onSubmit={save} disabled={!filled}
       action={pending === "connect" ? "Connecting…" : "Verify and connect"}>
       <ConnectionCommand command="claude setup-token" />
       <span className="text-right text-muted-foreground" aria-hidden>2.</span>
       <div className="grid gap-1.5">
-        <label htmlFor="claude-token">Paste the token it prints</label>
+        <label htmlFor="claude-token">{tr("Paste the token it prints")}</label>
         <Input id="claude-token" name="token" type="password" className="rounded-md text-ui md:text-ui" autoComplete="new-password"
           spellCheck={false} required disabled={busy} aria-describedby="claude-token-hint"
           onInput={(e) => setFilled(!!e.currentTarget.value.trim())} />
         <p id="claude-token-hint" className="text-xs text-muted-foreground">
-          Carbon checks the token with one short request before saving it to your Mac Keychain.
+          {tr("Carbon checks the token with one short request before saving it to your Mac Keychain.")}
         </p>
-        {hosted && <p className="text-xs text-muted-foreground">Keep Carbon open on this Mac while a new machine starts. Your Mac encrypts the token for that machine. Only run trusted projects.</p>}
+        {hosted && <p className="text-xs text-muted-foreground">{tr("Keep Carbon open on this Mac while a new machine starts. Your Mac encrypts the token for that machine. Only run trusted projects.")}</p>}
       </div>
       <div className="col-start-2 grid gap-1.5">
-        <label htmlFor="claude-label">Label</label>
+        <label htmlFor="claude-label">{tr("Label")}</label>
         <Input id="claude-label" name="label" className="rounded-md text-ui md:text-ui" maxLength={64} defaultValue={label ?? ""}
           disabled={busy} aria-describedby="claude-label-hint" />
         <p id="claude-label-hint" className="text-xs text-muted-foreground">
-          Optional, otherwise this connection shows as Claude subscription.
+          {tr("Optional, otherwise this connection shows as Claude subscription.")}
         </p>
       </div>
       {label && <div className="col-start-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Forgetting a token leaves copies on existing machines.</p>
+        <p className="text-xs text-muted-foreground">{tr("Forgetting a token leaves copies on existing machines.")}</p>
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={forget}>
-          {pending === "forget" ? "Forgetting…" : hosted ? "Disconnect Claude" : "Forget on this Mac"}
+          {pending === "forget" ? tr("Forgetting…") : hosted ? tr("Disconnect Claude") : tr("Forget on this Mac")}
         </Button>
       </div>}
     </ConnectionCard>

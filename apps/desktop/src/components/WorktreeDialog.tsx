@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,6 +60,7 @@ export default function WorktreeDialog({
   onConfirm: (sessionId: string) => void;
   onClose: () => void;
 }) {
+  const tr = useTranslate();
   // Held for the fade: Radix keeps `Content` mounted while it closes, and the
   // prompt is already null by then — without this the text swaps to the empty
   // state for the frame the eye is still on.
@@ -69,25 +71,23 @@ export default function WorktreeDialog({
     <AlertDialog open={prompt !== null} onOpenChange={(next) => !next && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{locked ? "Worktree in use" : "Delete this worktree?"}</AlertDialogTitle>
+          <AlertDialogTitle>{locked ? tr("Worktree in use") : tr("Delete this worktree?")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {locked ? "Finish the other task using this worktree before deleting it." : cost ? (
+            {locked ? tr("Finish the other task using this worktree before deleting it.") : cost ? (
               <>
-                <span className="text-destructive">{cost}</span> will be deleted with{" "}
-                <span className="font-medium text-foreground">{prompt?.worktreeName}</span> and its
-                branch. The task and everything it said stay.
+                <span className="text-destructive">{cost}</span> {tr("will be deleted with")}{" "}
+                <span className="font-medium text-foreground">{prompt?.worktreeName}</span> {tr("and its branch. The task and everything it said stay.")}
               </>
             ) : (
               <>
-                Deletes{" "}
-                <span className="font-medium text-foreground">{prompt?.worktreeName}</span> and its
-                branch. Nothing unsaved is in it. The task and everything it said stay.
+                {tr("Deletes")}{" "}
+                <span className="font-medium text-foreground">{prompt?.worktreeName}</span> {tr("and its branch. Nothing unsaved is in it. The task and everything it said stay.")}
               </>
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{locked ? "Close" : "Keep it"}</AlertDialogCancel>
+          <AlertDialogCancel>{locked ? tr("Close") : tr("Keep it")}</AlertDialogCancel>
           {/* Red whether or not anything is lost: this deletes a directory
               either way, and a button that only turns red sometimes teaches
               the reader to read the colour instead of the sentence. What the
@@ -99,7 +99,7 @@ export default function WorktreeDialog({
             // up for the git work and is now exactly what is wanted.
             onClick={() => prompt && onConfirm(prompt.sessionId)}
           >
-            {cost ? "Delete anyway" : "Delete worktree"}
+            {cost ? tr("Delete anyway") : tr("Delete worktree")}
           </AlertDialogAction>}
         </AlertDialogFooter>
       </AlertDialogContent>

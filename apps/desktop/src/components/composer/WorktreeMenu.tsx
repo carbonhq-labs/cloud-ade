@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Ellipsis, Split } from "lucide-react";
 import { DropdownMenu as Menu } from "radix-ui";
 
@@ -24,6 +25,7 @@ export default function WorktreeMenu({
   onOpenBranches: () => void;
   disabled?: boolean;
 }) {
+  const tr = useTranslate();
   return (
     <DropdownMenu onOpenChange={(open) => open && onOpenBranches()}>
       <Tooltip>
@@ -33,7 +35,7 @@ export default function WorktreeMenu({
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Additional settings"
+              aria-label={tr("Additional settings")}
               disabled={disabled}
               className="rounded-full text-muted-foreground"
             >
@@ -41,11 +43,11 @@ export default function WorktreeMenu({
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="top">Additional settings</TooltipContent>
+        <TooltipContent side="top">{tr("Additional settings")}</TooltipContent>
       </Tooltip>
 
       <DropdownMenuContent side="top" align="end" collisionPadding={8} className="w-64">
-        <DropdownMenuLabel className="px-2 text-ui">Additional settings</DropdownMenuLabel>
+        <DropdownMenuLabel className="px-2 text-ui">{tr("Additional settings")}</DropdownMenuLabel>
         <Tooltip>
           <TooltipTrigger asChild>
             <Menu.CheckboxItem
@@ -55,7 +57,7 @@ export default function WorktreeMenu({
               className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-ui outline-hidden select-none focus:bg-accent focus:text-accent-foreground"
             >
               <Split className="size-4 rotate-90" strokeWidth={1.5} />
-              New worktree
+              {tr("New worktree")}
               <span
                 aria-hidden
                 className="ml-auto flex h-4 w-7 items-center rounded-full bg-muted-foreground/30 p-px motion-safe:transition-colors in-aria-checked:bg-switch-on"
@@ -64,7 +66,7 @@ export default function WorktreeMenu({
               </span>
             </Menu.CheckboxItem>
           </TooltipTrigger>
-          <TooltipContent side="left">Toggle worktree <ShortcutKeys ids={["worktree.toggle"]} /></TooltipContent>
+          <TooltipContent side="left">{tr("Toggle worktree")} <ShortcutKeys ids={["worktree.toggle"]} /></TooltipContent>
         </Tooltip>
         {branches && (
           <BranchSelector branches={branches} useWorktree={useWorktree} value={branch} onSelect={onSelectBranch} />

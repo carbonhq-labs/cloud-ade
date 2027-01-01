@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { X } from "lucide-react";
 
 import FileIcon from "@/components/FileIcon";
@@ -31,6 +32,7 @@ export default function AttachmentTray({
   /// report `input: ["text"]` and mean it.
   modelTakesImages: boolean;
 }) {
+  const tr = useTranslate();
   // Said, not enforced. The image is still sent, because the harness's own
   // refusal names what was wrong where a guess made here could not — and Carbon's
   // copy of what a model accepts can be stale, or absent where the harness
@@ -52,8 +54,7 @@ export default function AttachmentTray({
         // Inside the list so it wraps with the tiles it is about, and full
         // width so it reads as a line under them rather than a tile of its own.
         <li className="w-full text-ui text-muted-foreground">
-          This model takes text only — the image will be sent, and the provider
-          may refuse it.
+          {tr("This model takes text only — the image will be sent, and the provider may refuse it.")}
         </li>
       )}
     </ul>
@@ -69,6 +70,7 @@ function Tile({
   server: ServerId;
   onRemove: (path: string) => void;
 }) {
+  const tr = useTranslate();
   const sending = useUpload(server, attachment.path);
   const pending = server !== LOCAL && !sending?.path && !sending?.error;
   const failed = server !== LOCAL && !!sending?.error;
@@ -120,7 +122,7 @@ function Tile({
       <button
         type="button"
         onClick={() => onRemove(attachment.path)}
-        aria-label={`Remove ${attachment.name}`}
+        aria-label={tr("Remove {{0}}", attachment.name)}
         className={cn(
           "absolute -top-1.5 -right-1.5 rounded-full border border-border bg-secondary p-0.5 text-secondary-foreground opacity-0 transition-opacity",
           "group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",

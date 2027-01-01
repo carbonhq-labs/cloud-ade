@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import { Markdown } from "@/components/chat/Markdown";
@@ -60,6 +61,7 @@ export default function PermissionRequest({
   /// and waiting on the decision that retires both.
   answered?: boolean;
 }) {
+  const tr = useTranslate();
   // Held through the round trip that mints the decision event, so the buttons
   // never invite a second answer. Cleared only on a real failure, which left
   // the request open; a closed request answers `true` and stays held.
@@ -122,10 +124,10 @@ export default function PermissionRequest({
             that decides nothing. */}
         {onViewPlan && (
           <Button size="sm" variant="outline" className="h-7" onClick={onViewPlan}>
-            View plan
+            {tr("View plan")}
           </Button>
         )}
-        {answered && sent === null && <span role="status" className="mr-1 text-ui text-muted-foreground">Answered</span>}
+        {answered && sent === null && <span role="status" className="mr-1 text-ui text-muted-foreground">{tr("Answered")}</span>}
         {[...options]
           .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
           .map((option) => (

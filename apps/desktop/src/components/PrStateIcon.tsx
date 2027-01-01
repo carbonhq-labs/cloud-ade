@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import {
   GitMerge,
   GitPullRequest,
@@ -19,10 +20,10 @@ import type { PrChecksState } from "@/types/events";
 /// purple for merged, red for closed, muted for a draft that isn't asking to
 /// land yet, and `--accent-add` — the app's own green — for open.
 const STATES = {
-  MERGED: { Icon: GitMerge, tone: "text-accent-merged", label: "Merged" },
-  CLOSED: { Icon: GitPullRequestClosed, tone: "text-destructive", label: "Closed" },
-  DRAFT: { Icon: GitPullRequestDraft, tone: "text-muted-foreground", label: "Draft" },
-  OPEN: { Icon: GitPullRequest, tone: "text-accent-add", label: "Open" },
+  MERGED: { Icon: GitMerge, tone: "text-accent-merged", get label() { return translate("Merged"); } },
+  CLOSED: { Icon: GitPullRequestClosed, tone: "text-destructive", get label() { return translate("Closed"); } },
+  DRAFT: { Icon: GitPullRequestDraft, tone: "text-muted-foreground", get label() { return translate("Draft"); } },
+  OPEN: { Icon: GitPullRequest, tone: "text-accent-add", get label() { return translate("Open"); } },
 } as const;
 
 /// Takes the fields rather than a whole PR, so the panel's `PullRequest` and

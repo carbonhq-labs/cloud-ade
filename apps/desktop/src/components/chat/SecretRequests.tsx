@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useReducer, useState } from "react";
 import SecretRequest, { type SecretRequestView } from "@/components/chat/SecretRequest";
 import { fitting, useCheckingLogins } from "@/lib/agentLogins";
@@ -71,10 +72,11 @@ function useSavedLogins(request: SecretHandoff): SavedLogin[] {
 }
 
 function Card({ request, autoFocus }: { request: SecretHandoff; autoFocus: boolean }) {
+  const tr = useTranslate();
   const saved = useSavedLogins(request);
   return (
     <SecretRequest
-      request={{ ...secretView(request), saved: saved.map(({ id, username }) => ({ id, label: `Use saved ${request.login === "code" ? "code" : "password"}${username && ` for ${username}`}` })) }}
+      request={{ ...secretView(request), saved: saved.map(({ id, username }) => ({ id, label: tr("Use saved {{0}}{{1}}", request.login === "code" ? "code" : "password", username && ` for ${username}`) })) }}
       autoFocus={autoFocus}
       onSubmit={(values, { keepFile }) => submitSecret(request, values, keepFile)}
       onDeny={() => { void denySecret(request); }}

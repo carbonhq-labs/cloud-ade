@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useId, useState } from "react";
 import { date, format, labels, month, Segments } from "./controls";
 import { shift, type Group, type Metric, type Report } from "./report";
@@ -28,10 +29,11 @@ function modelName(key: string) {
 }
 
 function Chart({ data, metric, names, palette }: { data: Report; metric: Metric; names: string[]; palette: string[] }) {
+  const tr = useTranslate();
   const [active, setActive] = useState<number>();
   const { bars, series, unit, end } = data;
   const max = bars.reduce((peak, [, bar]) => Math.max(peak, [...bar.values()].reduce((a, b) => a + b, 0)), 0);
-  if (!max) return <p className="usage-empty">No {metric === "usd" ? "priced usage" : labels[metric].toLowerCase()} for this selection.</p>;
+  if (!max) return <p className="usage-empty">{tr("No")} {metric === "usd" ? tr("priced usage") : labels[metric].toLowerCase()} {tr("for this selection.")}</p>;
   const step = 10 ** (Math.floor(Math.log10(max)) - (max < 10 ? 1 : 0));
   const ceiling = Math.max(metric === "tokens" ? 4 : metric === "minutes" ? 0.4 : 0.04, Math.ceil(max / step) * step);
   const nth = Math.ceil(bars.length / 7);
@@ -63,7 +65,7 @@ function Chart({ data, metric, names, palette }: { data: Report; metric: Metric;
           {parts.slice(0, 6).map((p, j) => <div className="flex items-center gap-2" key={j}>
             <i style={{ background: p.color }} /><span className="mr-auto truncate">{p.name}</span>{format(metric, p.n)}
           </div>)}
-          {parts.length > 6 && <span>+{parts.length - 6} more</span>}
+          {parts.length > 6 && <span>+{parts.length - 6} {tr("more")}</span>}
         </div>}
       </div>;
     })}
@@ -74,6 +76,7 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
   data: Report; metric: Metric; metrics: Metric[]; select: (metric: Metric) => void;
   group: Group; groups: Group[]; setGroup: (group: Group) => void; name: (key: string) => string;
 }) {
+  const tr = useTranslate();
   const id = useId();
   const { total, series } = data;
   const hints = {
@@ -91,7 +94,7 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
     </>;
   }
   return <div className="settings-card" data-setting="Usage breakdown">
-    <div role="radiogroup" aria-label="Usage metric" className="usage-metrics">
+    <div role="radiogroup" aria-label={tr("Usage metric")} className="usage-metrics">
       {metrics.map(m => <label key={m}>
         <input type="radio" name={id} checked={m === metric} onChange={() => select(m)} aria-label={labels[m]} />
         {labels[m]}<strong>{format(m, total[m], total.unpriced)}</strong>{hints[m]}
@@ -99,15 +102,15 @@ export function Spend({ data, metric, metrics, select, group, groups, setGroup, 
     </div>
     <div className="usage-plot">
       <div className="usage-line">
-        <p>{labels[metric]} per {data.unit}{group !== "Total" && ", by " + label[group].toLowerCase()}</p>
-        <Segments label="Group by" values={groups} value={group} change={setGroup} />
+        <p>{labels[metric]} {tr("per")} {data.unit}{group !== "Total" && (tr(", by") + " ") + label[group].toLowerCase()}</p>
+        <Segments label={tr("Group by")} values={groups} value={group} change={setGroup} />
       </div>
       <Chart data={data} metric={metric} names={names} palette={palette} />
     </div>
-    <div className="usage-table"><table aria-label="Usage breakdown">
-      <thead><tr><th>{label[group]}</th>{columns.map(m => <th data-active={m === metric} key={m}>{labels[m]}</th>)}<th>Share</th></tr></thead>
+    <div className="usage-table"><table aria-label={tr("Usage breakdown")}>
+      <thead><tr><th>{label[group]}</th>{columns.map(m => <th data-active={m === metric} key={m}>{labels[m]}</th>)}<th>{tr("Share")}</th></tr></thead>
       <tbody>
-        <tr className="usage-summary"><th>All</th>{values(total)}</tr>
+        <tr className="usage-summary"><th>{tr("All")}</th>{values(total)}</tr>
         {group !== "Total" && series.map(([key, row], i) => <tr key={key}>
           <th><i style={{ background: row[metric] ? palette[i] : "var(--muted-foreground)" }} />{names[i]}</th>{values(row)}
         </tr>)}

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleDashed, Link2, MessageCircle, RotateCcw, Undo2, X } from "lucide-react";
 
@@ -60,7 +61,8 @@ function Relations({ ids, tasks, onSelect }: {
     tasks: Props["tasks"];
     onSelect: Props["onSelectTask"];
 }) {
-    if (!ids.length) return <span className="text-muted-foreground">Nothing</span>;
+  const tr = useTranslate();
+    if (!ids.length) return <span className="text-muted-foreground">{tr("Nothing")}</span>;
     return (
         <ul className="board-task-relations">
             {ids.map(id => {
@@ -84,6 +86,7 @@ export default function TaskDetail({
     task, tasks, looks, now, history, historyLoading, historyError,
     onClose, onSelectTask, onAction, onOpenRun, onOpenSession, onOpenLink,
 }: Props) {
+  const tr = useTranslate();
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => { heading.current?.focus(); }, []);
     const [pending, setPending] = useState<TaskAction | null>(null);
@@ -113,51 +116,51 @@ export default function TaskDetail({
     };
 
     return (
-        <aside className="board-task-detail" aria-label="Task detail">
+        <aside className="board-task-detail" aria-label={tr("Task detail")}>
             <div className="board-task-detail-kicker">
                 <TaskChannel channel={task.channel} looks={looks} />
-                <span className="shrink-0">Task {taskNumber(task.id)}</span>
+                <span className="shrink-0">{tr("Task")} {taskNumber(task.id)}</span>
                 <Tooltip>
                     <TooltipTrigger asChild>
-                        <Button type="button" size="icon-xs" variant="ghost" aria-label="Close task detail" className="ml-auto" onClick={onClose}>
+                        <Button type="button" size="icon-xs" variant="ghost" aria-label={tr("Close task detail")} className="ml-auto" onClick={onClose}>
                             <X />
                         </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Close task detail</TooltipContent>
+                    <TooltipContent>{tr("Close task detail")}</TooltipContent>
                 </Tooltip>
             </div>
             <h2 ref={heading} tabIndex={-1} className="outline-none">{task.title}</h2>
             <div className="board-task-actions">
                 {organization && task.state === "ready" && (
-                    <Button type="button" size="sm" disabled={!!pending} onClick={() => void act("claim")}>Claim task</Button>
+                    <Button type="button" size="sm" disabled={!!pending} onClick={() => void act("claim")}>{tr("Claim task")}</Button>
                 )}
                 {organization && (claim?.mine || task.state === "ready") && (
-                    <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void act("finish")}>Mark done</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void act("finish")}>{tr("Mark done")}</Button>
                 )}
                 {organization && task.state === "done" && (
-                    <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void act("reopen")}>Reopen</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void act("reopen")}>{tr("Reopen")}</Button>
                 )}
                 {claim && (!organization || claim.mine || organization.admin) && (
                     <Button type="button" size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("release")}>
-                        <Undo2 />Release
+                        <Undo2 />{tr("Release")}
                     </Button>
                 )}
                 {heldReason && (
                     <>
                         {canRetry && <Button type="button" size="sm" disabled={pending !== null} onClick={() => void act("retry")}>
-                            <RotateCcw />Retry task
+                            <RotateCcw />{tr("Retry task")}
                         </Button>}
-                        <Button type="button" size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("unblock")}>Unblock</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("unblock")}>{tr("Unblock")}</Button>
                     </>
                 )}
                 {runId && onOpenRun && (
                     <Button type="button" size="sm" variant="ghost" {...OPENS_TAB} onClick={() => onOpenRun(runId)}>
-                        <CirclePlayOutline12 />Open run
+                        <CirclePlayOutline12 />{tr("Open run")}
                     </Button>
                 )}
                 {sessionId && onOpenSession && (
                     <Button type="button" size="sm" variant="ghost" {...OPENS_TAB} onClick={() => onOpenSession(sessionId)}>
-                        <MessageCircle />Open session
+                        <MessageCircle />{tr("Open session")}
                     </Button>
                 )}
             </div>
@@ -165,35 +168,35 @@ export default function TaskDetail({
             {stopped && (
                 <div className="board-task-notice">
                     <TaskStateIcon state="blocked" />
-                    <p>Stop held this task so nobody redoes it. {canRetry ? "Retry gives it back to the next free worker." : "Unblock lifts the hold."}</p>
+                    <p>{tr("Stop held this task so nobody redoes it.")} {canRetry ? tr("Retry gives it back to the next free worker.") : tr("Unblock lifts the hold.")}</p>
                 </div>
             )}
             <dl className="board-task-properties">
-                <Property label="State">
+                <Property label={tr("State")}>
                     <span className="board-task-chip board-task-inline"><TaskStateIcon state={task.state} />{TASK_STATES[task.state]}</span>
-                    {heldReason && <span className="ml-2 text-muted-foreground">{canRetry ? "Held until you retry it" : "Held until you unblock it"}</span>}
+                    {heldReason && <span className="ml-2 text-muted-foreground">{canRetry ? tr("Held until you retry it") : tr("Held until you unblock it")}</span>}
                 </Property>
                 {claim && (
                     <>
-                        <Property label="Claimed by">
+                        <Property label={tr("Claimed by")}>
                             <span className="board-task-inline">
                                 <TaskPersonIcon name={claim.name} look={looks.get(claim.actor) ?? looks.get(claim.name)}
                                     owner={claim.mine ?? isOwnerActor(claim.actor, owner)} />
                                 {claim.name}
                             </span>
                         </Property>
-                        <Property label="Lease"><TaskLease endsAt={claim.leaseEndsAt} now={now} /></Property>
+                        <Property label={tr("Lease")}><TaskLease endsAt={claim.leaseEndsAt} now={now} /></Property>
                     </>
                 )}
-                {heldReason && <Property label="Reason">{heldReason}</Property>}
-                <Property label="Depends on"><Relations ids={task.blockedBy} tasks={tasks} onSelect={onSelectTask} /></Property>
-                <Property label="Blocks"><Relations ids={task.blocks} tasks={tasks} onSelect={onSelectTask} /></Property>
-                <Property label="Labels">
+                {heldReason && <Property label={tr("Reason")}>{heldReason}</Property>}
+                <Property label={tr("Depends on")}><Relations ids={task.blockedBy} tasks={tasks} onSelect={onSelectTask} /></Property>
+                <Property label={tr("Blocks")}><Relations ids={task.blocks} tasks={tasks} onSelect={onSelectTask} /></Property>
+                <Property label={tr("Labels")}>
                     {Object.keys(task.labels).length
                         ? <TaskLabels labels={task.labels} />
-                        : <span className="text-muted-foreground">None</span>}
+                        : <span className="text-muted-foreground">{tr("None")}</span>}
                 </Property>
-                <Property label="Created">
+                <Property label={tr("Created")}>
                     <span className="board-task-inline">
                         <TaskPersonIcon name={by.name} look={looks.get(by.id)} owner={by.kind === "owner"} />
                         {by.name} · <time dateTime={task.createdAt}>{relativeTime(task.createdAt)}</time>
@@ -202,23 +205,23 @@ export default function TaskDetail({
             </dl>
             {description !== null && (
                 <section className="board-task-detail-section">
-                    <h3>Description</h3>
+                    <h3>{tr("Description")}</h3>
                     <BoardMarkdown text={description} onLink={onOpenLink} />
                 </section>
             )}
             <section className="board-task-detail-section">
-                <h3>Result</h3>
+                <h3>{tr("Result")}</h3>
                 {task.result
                     ? <BoardMarkdown text={task.result} onLink={onOpenLink} />
                     : <p className="text-muted-foreground">{stopped
-                        ? "No result. The run was stopped before it finished."
-                        : "No result yet."}</p>}
+                        ? tr("No result. The run was stopped before it finished.")
+                        : tr("No result yet.")}</p>}
             </section>
             <section className="board-task-detail-section">
-                <h3>History</h3>
+                <h3>{tr("History")}</h3>
                 {historyError && <p role="alert" className="text-destructive">{historyError}</p>}
-                {historyLoading && !history && <p role="status" className="text-muted-foreground">Loading history…</p>}
-                {history?.length === 0 && <p className="text-muted-foreground">No history yet.</p>}
+                {historyLoading && !history && <p role="status" className="text-muted-foreground">{tr("Loading history…")}</p>}
+                {history?.length === 0 && <p className="text-muted-foreground">{tr("No history yet.")}</p>}
                 <ol className="board-task-history">
                     {history?.map(post => (
                         <li key={post.id}>

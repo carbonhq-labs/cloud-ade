@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
@@ -19,6 +20,7 @@ export default function ToolGroupRow({
   resultByCallId: Map<string, ToolResult>;
   editsByCallId?: Map<string, FileEdit[]>;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
 
   // Any call still awaiting its result keeps the group live, so a run that
@@ -101,7 +103,7 @@ export default function ToolGroupRow({
             across 12 files reads as "12 files". This is the only place that
             gap is visible, and without it a 3-row group can say "1 file". */}
         {group.calls.length > group.targets && (
-          <span className="shrink-0">{group.calls.length} calls</span>
+          <span className="shrink-0">{group.calls.length} {tr("calls")}</span>
         )}
 
         {/* Same slot and same styling as the single row's, so a run that grows

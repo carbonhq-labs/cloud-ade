@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChatBubbleOvalLeftIcon } from "@heroicons/react/16/solid";
 import { ChevronDown, MessageCircle, Minus } from "lucide-react";
@@ -63,6 +64,7 @@ export default function FloatingComposer({
   transcript?: () => ReactNode;
   composer: ReactNode;
 }) {
+  const tr = useTranslate();
   const [stored, setStored] = useLocalStorage<Size>("carbon.floatingComposer.size", DEFAULT_FLOATING_SIZE);
   const [open, setExpanded] = useLocalStorage("carbon.floatingComposer.expanded", false);
   const expanded = open && !!item;
@@ -83,7 +85,7 @@ export default function FloatingComposer({
         <MessageCircle className="size-4 shrink-0 text-muted-foreground" />
       )}
       {!item ? (
-        <span className="ml-1 min-w-0 truncate text-ui font-medium">New Thread</span>
+        <span className="ml-1 min-w-0 truncate text-ui font-medium">{tr("New Thread")}</span>
       ) : renaming ? (
         <RenameField
           title={item.title}
@@ -101,7 +103,7 @@ export default function FloatingComposer({
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label="Task options"
+            aria-label={tr("Task options")}
             className="relative shrink-0 text-muted-foreground"
           >
             <ChevronDown className="size-3.5" />
@@ -133,6 +135,7 @@ export function FloatingComposerCard({
   session?: string;
   canvas?: boolean;
 }) {
+  const tr = useTranslate();
   // The size mid-drag, written to storage once on release.
   const [live, setLive] = useState<Size | null>(null);
   // Which edges are lit: the hovered handle's, held through its drag.
@@ -202,7 +205,7 @@ export function FloatingComposerCard({
             <button
               ref={surface as React.RefObject<HTMLButtonElement>}
               type="button"
-              aria-label="Show composer"
+              aria-label={tr("Show composer")}
               onClick={() => setHidden(false)}
               style={canvas ? undefined : { right: GAP, bottom: GAP }}
               className="group pointer-events-auto absolute flex size-9 cursor-pointer items-center justify-center rounded-full border border-edge-surface bg-composer p-[3px] text-foreground shadow-(--shadow-surface) backdrop-blur-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -213,12 +216,12 @@ export function FloatingComposerCard({
               </span>
               {busy && (
                 <span data-composer-orb className="absolute -top-0.5 -right-0.5 flex rounded-full bg-background">
-                  <Orb state="working" label="Working" size={12} />
+                  <Orb state="working" label={tr("Working")} size={12} />
                 </span>
               )}
             </button>
           </TooltipTrigger>
-          <TooltipContent side="left">Show composer</TooltipContent>
+          <TooltipContent side="left">{tr("Show composer")}</TooltipContent>
         </Tooltip>
       </div>
     );
@@ -230,7 +233,7 @@ export function FloatingComposerCard({
     <div ref={card} className={canvas ? "ce-composer" : "pointer-events-none absolute inset-0 z-30"}>
       <section
         ref={surface}
-        aria-label="Composer"
+        aria-label={tr("Composer")}
         data-floating-conversation={conversation ?? undefined}
         style={{ right: canvas ? undefined : GAP, bottom: canvas ? undefined : GAP, width, height: expanded ? height : undefined }}
         className="pointer-events-auto absolute flex flex-col rounded-2xl border border-edge-surface bg-composer shadow-(--shadow-surface) backdrop-blur-xl"
@@ -272,25 +275,25 @@ export function FloatingComposerCard({
             <button
               type="button"
               aria-expanded={expanded}
-              aria-label={expanded ? "Hide conversation" : "Show conversation"}
+              aria-label={expanded ? tr("Hide conversation") : tr("Show conversation")}
               onClick={() => setExpanded(!expanded)}
               className="absolute inset-0 cursor-pointer rounded-t-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             />
           )}
           {heading}
           <span className="flex-1" />
-          {busy && <Orb state="working" label="Working" size={16} className="pointer-events-none relative mr-1" />}
+          {busy && <Orb state="working" label={tr("Working")} size={16} className="pointer-events-none relative mr-1" />}
           {/* Labelled, not an icon: the card's other way out of a tab is
               folding the chat in, and this one is a different place. */}
           {goToChat && (
             <Button type="button" variant="ghost" size="xs" onClick={goToChat}
-              aria-label="Go to Chat" className="relative shrink-0 text-muted-foreground">
+              aria-label={tr("Go to Chat")} className="relative shrink-0 text-muted-foreground">
               <ChatBubbleOutline18 className="size-3.5" />
-              Chat
+              {tr("Chat")}
             </Button>
           )}
           <span className="relative">
-            <HeaderIconButton label="Minimise" onClick={() => foldAway(() => setHidden(true))}>
+            <HeaderIconButton label={tr("Minimise")} onClick={() => foldAway(() => setHidden(true))}>
               <Minus className="size-4" />
             </HeaderIconButton>
           </span>
@@ -308,6 +311,7 @@ export function FloatingComposerCard({
 }
 
 function RenameField({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
+  const tr = useTranslate();
   const [value, setValue] = useState(title);
   const done = useRef(false);
   const finish = (next: string | null) => {
@@ -318,7 +322,7 @@ function RenameField({ title, onDone }: { title: string; onDone: (title: string 
   return (
     <input
       autoFocus
-      aria-label="Task title"
+      aria-label={tr("Task title")}
       value={value}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setValue(e.target.value)}

@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { Fragment, useState } from "react";
 import { Atom, Cloud, Pin, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -54,7 +55,7 @@ function cloudGroups(tasks: Thread[], grouping?: ThreadView["grouping"]) {
   const folder = grouping?.groupBy === "Folders";
   for (const task of tasks) {
     const key = project ? task.project ?? "" : folder ? task.folder ?? "" : "";
-    const heading = project ? task.projectName : folder ? task.folder || "No folder" : undefined;
+    const heading = project ? task.projectName : folder ? task.folder || translate("No folder") : undefined;
     const group: { heading?: string; tasks: Thread[] } = groups.get(key) ?? { heading, tasks: [] };
     group.tasks.push(task);
     groups.set(key, group);
@@ -65,6 +66,7 @@ function cloudGroups(tasks: Thread[], grouping?: ThreadView["grouping"]) {
 export function CloudTaskRows({ w, search, selected, threads }: {
   w: Workspace; search: string; selected: string; threads?: ThreadView;
 }) {
+  const tr = useTranslate();
   const { overview } = useCloudAccount("tasks");
   const labels = threads?.grouping.labels ?? organization();
   const filter = threads?.filter ?? "All";
@@ -75,7 +77,7 @@ export function CloudTaskRows({ w, search, selected, threads }: {
       m.activity === "working" ? "in_progress" : "idle", m.activity === "waiting")) &&
     terms.every(term => (m.name + " " + m.keywords).toLowerCase().includes(term)));
   if (!tasks.length) return null;
-  return <section aria-label="Cloud tasks" className="grid min-w-0 grid-cols-1 gap-px text-ui">
+  return <section aria-label={tr("Cloud tasks")} className="grid min-w-0 grid-cols-1 gap-px text-ui">
     {Array.from(cloudGroups(tasks, threads?.grouping), ([key, group]) => <Fragment key={key}>
       {group.heading && <h3 className="flex min-h-6 items-center truncate pr-0.5 pl-2 text-ui text-muted-foreground/70">
         <span className="truncate">{group.heading}</span>
@@ -84,25 +86,25 @@ export function CloudTaskRows({ w, search, selected, threads }: {
         const { pinned } = m;
         const waiting = m.activity === "waiting";
         const title = <>
-          {m.kind === "atom" && <Atom aria-label="Private Atom" className="size-3.5 shrink-0" />}
+          {m.kind === "atom" && <Atom aria-label={tr("Private Atom")} className="size-3.5 shrink-0" />}
           <span className={cn("min-w-0 flex-1 truncate", detailed && "thread-fade text-sm leading-5")}>{m.name}</span>
         </>;
         const pull = m.pull && <span className="shrink-0 text-xs text-muted-foreground">#{m.pull.number} · {m.pull.status}</span>;
-        const status = m.activity ? <ThreadActivity state={waiting ? "waiting" : "working"} label={waiting ? "Waiting" : "Working"} />
+        const status = m.activity ? <ThreadActivity state={waiting ? "waiting" : "working"} label={waiting ? tr("Waiting") : tr("Working")} />
           : m.state && <span className="shrink-0 text-xs text-muted-foreground">{m.state}</span>;
         return <button key={m.id} type="button"
           className={cn("relative flex w-full min-w-0 shrink-0 cursor-pointer items-center rounded-md text-left text-sidebar-foreground/80 hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground",
             detailed ? "min-h-13 py-1.5 pr-2" : "min-h-7 pr-0.5")}
           aria-pressed={m.id === selected} onClick={() => openCloudTask.emit(m.id)}>
           <span className="flex w-2 shrink-0 items-center self-stretch">
-            {(waiting || !!m.unread) && <span role="img" aria-label={waiting ? "Waiting for you" : `${m.unread} unread updates`}
+            {(waiting || !!m.unread) && <span role="img" aria-label={waiting ? tr("Waiting for you") : tr("{{0}} unread updates", m.unread)}
               className={cn("h-1.5 w-0.5 rounded-[1px]", waiting ? "bg-accent-command" : "bg-accent-add")} />}
           </span>
           {detailed ? <ThreadContent name={m.projectName}
             harness={m.harness} machine="Carbon Cloud"
             pinned={pinned} title={title} status={status} pull={pull} />
             : <span className="flex min-w-0 flex-1 items-center gap-1.5">
-              {pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
+              {pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label={tr("Pinned")} />}
               {title}{pull}{status}
             </span>}
         </button>;
@@ -112,6 +114,7 @@ export function CloudTaskRows({ w, search, selected, threads }: {
 }
 
 export function CloudTaskChat({ w, m, overview, close }: { w: Workspace; m: Machine; overview: Overview; close: () => void }) {
+  const tr = useTranslate();
   const user = overview.user.id;
   const project = w.projects.find(p => p.id === m.project);
   const delivery = canPublish(overview) && m.kind === "task" && m.creator === user && m.audience === "private" && project?.repo
@@ -124,7 +127,7 @@ export function CloudTaskChat({ w, m, overview, close }: { w: Workspace; m: Mach
   if (overview.privateTasks) return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-5 py-4 text-ui">
     <Conversation key={`${user}:${w.id}:${m.id}:${w.owner ? "" : m.handoff?.grant}`} full workspace={w.id} m={m} overview={overview} close={close}
       access={hosted && m.kind === "task" ? <HostedTaskControls w={w} overview={overview} m={m} /> :
-        <span className="text-xs text-muted-foreground">{overview.hosted ? m.kind === "atom" ? "Private Atom · Boat" : "Private · Boat" : "Private · Sandbox"}</span>} />
+        <span className="text-xs text-muted-foreground">{overview.hosted ? m.kind === "atom" ? tr("Private Atom · Boat") : tr("Private · Boat") : tr("Private · Sandbox")}</span>} />
   </div>;
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -145,10 +148,10 @@ export function CloudTaskChat({ w, m, overview, close }: { w: Workspace; m: Mach
       act("share", { audience: audience === "specific" && !users.length ? "private" : audience, users })} /> :
       m.state === "running" ? <Conversation key={m.id} full workspace={w.id} m={m} overview={overview} close={close} access={<>
         {delivery}
-        {user === m.creator && <Button variant="outline" size="sm" onClick={() => setSharing(true)}><Users />Access</Button>}
-        <Button size="sm" variant="outline" onClick={() => act("stop")}>Stop machine</Button>
+        {user === m.creator && <Button variant="outline" size="sm" onClick={() => setSharing(true)}><Users />{tr("Access")}</Button>}
+        <Button size="sm" variant="outline" onClick={() => act("stop")}>{tr("Stop machine")}</Button>
       </>} /> : <div className="m-auto grid justify-items-center gap-3"><Cloud /><h2>{m.name}</h2>
-        <p className="text-muted-foreground">{m.needsKey ? "Waiting for the owner’s model connection." : "Machine " + m.state}</p>
+        <p className="text-muted-foreground">{m.needsKey ? tr("Waiting for the owner’s model connection.") : (tr("Machine") + " ") + m.state}</p>
         {overview.lifecycle && machineActivity(m) && <p className="text-muted-foreground">{machineActivity(m)}</p>}
         {delivery}
         {m.state === "stopped" && <>
@@ -157,7 +160,7 @@ export function CloudTaskChat({ w, m, overview, close }: { w: Workspace; m: Mach
           <CloudCrew workspace={w.id} m={m} overview={overview} />
           <MachineControls workspace={w.id} m={m} overview={overview} />
         </>}
-        {m.state === "stopped" && !m.needsKey && <Button onClick={() => act("resume")}>Resume machine</Button>}
-        <Button variant="ghost" onClick={close}>Back to tasks</Button></div>}
+        {m.state === "stopped" && !m.needsKey && <Button onClick={() => act("resume")}>{tr("Resume machine")}</Button>}
+        <Button variant="ghost" onClick={close}>{tr("Back to tasks")}</Button></div>}
   </fieldset>;
 }

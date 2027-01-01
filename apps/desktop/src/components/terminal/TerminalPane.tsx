@@ -1,7 +1,8 @@
+import { useTranslate, translate } from "@/lib/i18n";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { WorkspaceData } from "@/components/workspace/data";
 import PrStateIcon from "@/components/PrStateIcon";
-import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useContext, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { PANEL_LABELS, PanelRefreshButton, type PanelTab } from "@/components/RightPanel";
 import { terminalLabel, type TerminalTab } from "@/lib/sessionDock";
@@ -174,7 +175,7 @@ function Shell({ sessionId, id, outlet }: { sessionId: string; id: string; outle
           if (frame.exited) {
             term.options.disableStdin = true;
             ready = false;
-            setStatus("Shell exited.");
+            setStatus(translate("Shell exited."));
             return;
           }
           if (offset >= replayEnd && !ready) {
@@ -286,6 +287,7 @@ export default function TerminalPane({
   showView, expandView, closeView, showTerminal, hide, sideOpen, fullHost, fullTabs, fullId, controls, expandTerminal, onTerminalList,
   openFull, lead, simulator = false,
 }: PaneProps) {
+  const tr = useTranslate();
   // What the pane draws in `contentHost` rather than a shell.
   const preview = useWorkspacePreview();
   const workspace = useContext(WorkspaceData);
@@ -311,7 +313,7 @@ export default function TerminalPane({
     initial: 420,
     min: 240,
     edge: "left",
-    label: "Side tab width",
+    label: tr("Side tab width"),
     pane: "terminal",
     publish: sideOpen && !overlay,
     // Leave room for the navigation and session controls on the same rail.
@@ -344,7 +346,7 @@ export default function TerminalPane({
       if (current())
         setError(
           String(e).includes("unknown command terminal_open")
-            ? "Update the Carbon server for this session to use terminal tabs."
+            ? tr("Update the Carbon server for this session to use terminal tabs.")
             : String(e),
         );
     } finally {
@@ -355,10 +357,13 @@ export default function TerminalPane({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  const loadShells = useEffectEvent((current: () => boolean) => {
+    if (!tabs.length) void load(false, current);
+  });
   useEffect(() => {
-    if (!needsShells || tabs.length) return;
+    if (!needsShells) return;
     let current = true;
-    void load(false, () => current);
+    loadShells(() => current);
     return () => { current = false; };
   }, [sessionId, needsShells]);
   async function close(id: string) {
@@ -420,7 +425,7 @@ export default function TerminalPane({
       ...pages.map((page): SideItem => ({
         key: `page:${page.id}`,
         icon: <Favicon tab={page} />,
-        label: page.error ? "Can't reach page" : page.title || hostOf(page.url),
+        label: page.error ? tr("Can't reach page") : page.title || hostOf(page.url),
         active: onBrowser && page.active && !pending,
         overlay: <AgentBeam tab={page.id} top />,
         pick: () => {
@@ -441,7 +446,7 @@ export default function TerminalPane({
       ...blanks.ids.map((id): SideItem => ({
         key: `blank:${id}`,
         icon: parkedPages[id] ? <Favicon tab={parkedPages[id]} /> : <GlobeFilledIcon className={MARK} />,
-        label: parkedPages[id] ? parkedPages[id].title || hostOf(parkedPages[id].url) : "New tab",
+        label: parkedPages[id] ? parkedPages[id].title || hostOf(parkedPages[id].url) : tr("New tab"),
         active: onBrowser && blanks.active === id,
         pick: () => {
           showBrowser();
@@ -453,7 +458,7 @@ export default function TerminalPane({
     ];
     if (items.length) return items;
     return [{
-      key: "browser", icon: <SessionToolIcon tab="browser" />, label: PANEL_LABELS.browser,
+      key: "browser", icon: <SessionToolIcon tab="browser" />, label: tr(PANEL_LABELS.browser),
       active: onBrowser, pick: () => showView("browser"), close: () => closeView("browser"), kind: "browser",
     }];
   };
@@ -472,7 +477,7 @@ export default function TerminalPane({
       const pull = view === "pr" && preview ? preview.pullTab(previewPullId ?? sessionId) ??
         (livePull && { label: "#" + livePull.number, icon: <PrStateIcon pr={livePull} className="size-3.5"/> }) : undefined;
       return [{
-        key: view, icon: pull?.icon ?? <SessionToolIcon tab={view} />, label: pull?.label ?? PANEL_LABELS[view],
+        key: view, icon: pull?.icon ?? <SessionToolIcon tab={view} />, label: pull?.label ?? tr(PANEL_LABELS[view]),
         active: selectedView === view, pick: () => showView(view), close: () => closeView(view), kind: "tool",
       }];
     }),
@@ -526,14 +531,14 @@ export default function TerminalPane({
       resizeHandle={handle}
     >
       <aside
-        aria-label={selectedView ? PANEL_LABELS[selectedView] : lead?.active ? lead.label : terminals ? "Terminal" : "Side pane"}
+        aria-label={selectedView ? tr(PANEL_LABELS[selectedView]) : lead?.active ? lead.label : terminals ? tr("Terminal") : tr("Side pane")}
         aria-busy={busy}
         style={style}
         className="flex min-w-0 flex-col bg-background"
       >
         {rail && createPortal(
           <div style={style} className="flex h-(--titlebar-h) min-w-0 items-center gap-1 pr-1 pl-[9px]">
-            <TabStrip listRef={drag.list} label="Side tabs">
+            <TabStrip listRef={drag.list} label={tr("Side tabs")}>
               {drag.shown.map((item, i) => (
                 <ItemTab
                   key={item.key}
@@ -555,57 +560,57 @@ export default function TerminalPane({
               {lit?.kind === "browser" ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <button type="button" aria-label="New browser tab" onClick={newBrowserTab} className={PLUS}>
+                    <button type="button" aria-label={tr("New browser tab")} onClick={newBrowserTab} className={PLUS}>
                       <Plus className="size-3.5" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">New browser tab</TooltipContent>
+                  <TooltipContent side="bottom">{tr("New browser tab")}</TooltipContent>
                 </Tooltip>
               ) : lit?.kind === "terminal" ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <button type="button" aria-label="New terminal" disabled={busy} onClick={newTerminal} className={PLUS}>
+                    <button type="button" aria-label={tr("New terminal")} disabled={busy} onClick={newTerminal} className={PLUS}>
                       <Plus className="size-3.5" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">New terminal</TooltipContent>
+                  <TooltipContent side="bottom">{tr("New terminal")}</TooltipContent>
                 </Tooltip>
               ) : (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button type="button" aria-label="Add a tab" className={PLUS}>
+                    <button type="button" aria-label={tr("Add a tab")} className={PLUS}>
                       <Plus className="size-3.5" />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-auto min-w-40">
                     {threads && <DropdownMenuItem onSelect={() => { threads.list(sessionId); showView("threads"); }}>
-                      <SessionToolIcon tab="threads" className={MARK} />Threads
+                      <SessionToolIcon tab="threads" className={MARK} />{tr("Threads")}
                     </DropdownMenuItem>}
                     <DropdownMenuItem onSelect={newBrowserTab}>
                       <GlobeFilledIcon className={MARK} />
-                      Browser tab
+                      {tr("Browser tab")}
                     </DropdownMenuItem>
                     {simulator && <DropdownMenuItem onSelect={() => showView("simulator")}>
-                      <SessionToolIcon tab="simulator" className={MARK} />Simulator
+                      <SessionToolIcon tab="simulator" className={MARK} />{tr("Simulator")}
                     </DropdownMenuItem>}
                     <DropdownMenuItem disabled={busy} onSelect={newTerminal}>
                       <TerminalOutline18 className="size-4 shrink-0 text-muted-foreground" />
-                      Terminal
+                      {tr("Terminal")}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
             </TabStrip>
             {selectedView && refresh && <PanelRefreshButton {...refresh} />}
-            {expand && <HeaderIconButton label="Open full view" disabled={!viewing && busy} onClick={expand}>
+            {expand && <HeaderIconButton label={tr("Open full view")} disabled={!viewing && busy} onClick={expand}>
               <Maximize2 className="size-4" />
             </HeaderIconButton>}
-            <HeaderIconButton label={viewing || !terminals ? "Hide side pane" : "Hide terminal"} onClick={hide}>
+            <HeaderIconButton label={viewing || !terminals ? tr("Hide side pane") : tr("Hide terminal")} onClick={hide}>
               <X className="size-4" />
             </HeaderIconButton>
           </div>, rail)}
         <div ref={contentHost} className={viewing ? "@container/diff flex min-h-0 min-w-0 flex-1" : "hidden"} />
-        {!viewing && busy && !tabs.length && <p role="status" className="px-2 py-1 text-ui text-muted-foreground">Opening terminal…</p>}
+        {!viewing && busy && !tabs.length && <p role="status" className="px-2 py-1 text-ui text-muted-foreground">{tr("Opening terminal…")}</p>}
         {error && (
           <p role="alert" className="px-2 py-1 text-ui">
             {error}

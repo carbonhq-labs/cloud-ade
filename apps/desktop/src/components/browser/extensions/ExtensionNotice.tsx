@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { KeyRound, Puzzle, X } from "lucide-react";
 import { useState } from "react";
 
@@ -31,6 +32,7 @@ export default function ExtensionNotice({ url }: { url: string | undefined }) {
 }
 
 function StoreRow({ id, have }: { id: string; have: Extension | undefined }) {
+  const tr = useTranslate();
   const [hidden, setHidden] = useState(false);
   const [looking, setLooking] = useState(false);
   const [found, setFound] = useState<Extension | null>(null);
@@ -45,21 +47,21 @@ function StoreRow({ id, have }: { id: string; have: Extension | undefined }) {
       .finally(() => setLooking(false));
   };
   return (
-    <div role="group" aria-label="Chrome Web Store" className={row}>
+    <div role="group" aria-label={tr("Chrome Web Store")} className={row}>
       {have ? <ExtensionIcon src={have.icon} className="size-4" /> : <Puzzle aria-hidden className={mark} />}
       <span role="status" className="min-w-0 flex-1 truncate">
-        {!have ? "Add this extension?"
-          : have.waiting ? `${have.name} is added. It starts when Carbon restarts.`
-          : have.enabled ? `${have.name} is added. It’s under the puzzle button.`
-          : `${have.name} is added, and turned off in Settings.`}
+        {!have ? tr("Add this extension?")
+          : have.waiting ? tr("{{0}} is added. It starts when Carbon restarts.", have.name)
+          : have.enabled ? tr("{{0}} is added. It’s under the puzzle button.", have.name)
+          : tr("{{0}} is added, and turned off in Settings.", have.name)}
       </span>
       {!have && (
         <Button type="button" size="sm" disabled={looking} onClick={look}>
           {looking && <Spinner className="size-3.5" />}
-          Add to Carbon
+          {tr("Add to Carbon")}
         </Button>
       )}
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setHidden(true)}><X /></Button>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Dismiss")} onClick={() => setHidden(true)}><X /></Button>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}
       {found && !have && <AddDialog extension={found} onClose={() => setFound(null)} />}
     </div>
@@ -67,6 +69,7 @@ function StoreRow({ id, have }: { id: string; have: Extension | undefined }) {
 }
 
 function AddDialog({ extension, onClose }: { extension: Extension; onClose: () => void }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const add = () => {
@@ -86,19 +89,19 @@ function AddDialog({ extension, onClose }: { extension: Extension; onClose: () =
           <ExtensionIcon src={extension.icon} className="size-9" />
           <div className="min-w-0">
             {/* Whole and on its own, so a name can hide none of itself and turn none of the question. */}
-            <DialogTitle className="wrap-anywhere">Add <bdi>{extension.name}</bdi>?</DialogTitle>
-            <DialogDescription>{extension.access.length ? "It will be able to:" : "It asks for no special access."}</DialogDescription>
+            <DialogTitle className="wrap-anywhere">{tr("Add")} <bdi>{extension.name}</bdi>?</DialogTitle>
+            <DialogDescription>{extension.access.length ? tr("It will be able to:") : tr("It asks for no special access.")}</DialogDescription>
           </div>
         </div>
         {extension.access.length > 0 && <Access lines={extension.access} className="max-h-56 overflow-y-auto" />}
-        <p className="text-ui text-muted-foreground">It runs in every session’s browser, on the accounts you’re signed in to there.</p>
-        <p className="text-ui wrap-anywhere text-muted-foreground">Version {extension.version}, <span className="select-text">{extension.id}</span></p>
+        <p className="text-ui text-muted-foreground">{tr("It runs in every session’s browser, on the accounts you’re signed in to there.")}</p>
+        <p className="text-ui wrap-anywhere text-muted-foreground">{tr("Version")} {extension.version}, <span className="select-text">{extension.id}</span></p>
         {problem && <p role="alert" className="text-ui text-destructive">{problem}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>
           <Button type="button" size="sm" disabled={busy} onClick={add}>
             {busy && <Spinner className="size-3.5" />}
-            Add extension
+            {tr("Add extension")}
           </Button>
         </div>
       </DialogContent>
@@ -118,6 +121,7 @@ export function Access({ lines, className }: { lines: string[]; className?: stri
 /// Two managers offering on one form would draw over each other. Carbon can
 /// quieten its own offers alone, so that is what it asks about, once.
 function FillsRow({ extension }: { extension: Extension }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const pick = (on: boolean) => {
@@ -130,14 +134,14 @@ function FillsRow({ extension }: { extension: Extension }) {
       });
   };
   return (
-    <div role="group" aria-label="Carbon’s password offers" className={row}>
+    <div role="group" aria-label={tr("Carbon’s password offers")} className={row}>
       <KeyRound aria-hidden className={mark} />
-      <span role="status" className="min-w-40 flex-1">Should Carbon stop offering to save and fill passwords?</span>
+      <span role="status" className="min-w-40 flex-1">{tr("Should Carbon stop offering to save and fill passwords?")}</span>
       <div className="flex min-w-0 items-center gap-2">
         <Button type="button" size="sm" disabled={busy} className="min-w-0 shrink" onClick={() => pick(true)}>
-          <span className="truncate">Leave it to {extension.name.split(/ [–—-] | Password Manager/)[0]}</span>
+          <span className="truncate">{tr("Leave it to")} {extension.name.split(/ [–—-] | Password Manager/)[0]}</span>
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => pick(false)}>Keep offering</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => pick(false)}>{tr("Keep offering")}</Button>
       </div>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}
     </div>

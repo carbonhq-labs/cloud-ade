@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Questionnaire as Primitive } from "@shadcn/react/questionnaire";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -50,6 +51,7 @@ export default function QuestionRequest({
   /// and waiting on the decision that retires both.
   answered?: boolean;
 }) {
+  const tr = useTranslate();
   // One-shot, like the permission card: the reply can only be consumed once, so
   // a second submit during the round trip has nothing to answer.
   const [own, setSent] = useState(false);
@@ -234,8 +236,8 @@ export default function QuestionRequest({
               {question.freeText && !composerId && (
                 <QuestionnaireInput
                   render={<textarea rows={1} />}
-                  aria-label="Another answer"
-                  placeholder="Type your answer…"
+                  aria-label={tr("Another answer")}
+                  placeholder={tr("Type your answer…")}
                   disabled={sent}
                   value={draft.text[question.question] ?? ""}
                   onChange={event => edit(question, event.target.value)}
@@ -265,7 +267,7 @@ export default function QuestionRequest({
             are a mobile floor, and on a one-word option or a "Skip" they are
             most of the height doing nothing. */}
         <QuestionnaireActions className="flex min-h-0 items-center justify-end gap-2 sm:min-h-0">
-          {answered && !own && <span role="status" className="mr-auto text-ui text-muted-foreground">Answered</span>}
+          {answered && !own && <span role="status" className="mr-auto text-ui text-muted-foreground">{tr("Answered")}</span>}
           {/* Pushes the rest right; with it hidden `justify-end` already has. */}
           <QuestionnairePrevious size="sm" disabled={sent} className="mr-auto min-h-0" />
           <QuestionnaireSkip size="sm" disabled={sent} onClick={event => {
@@ -280,7 +282,7 @@ export default function QuestionRequest({
           }} className="min-h-0" />
           <QuestionnaireNext size="sm" disabled={sent} className="min-h-0" />
           <QuestionnaireSubmit size="sm" disabled={sent} className="min-h-0">
-            {composerId && message.trim() ? "Send answer" : "Send"}
+            {composerId && message.trim() ? tr("Send answer") : tr("Send")}
           </QuestionnaireSubmit>
         </QuestionnaireActions>
       </Questionnaire>

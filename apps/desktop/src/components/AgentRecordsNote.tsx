@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /// Says why Claude Code and Codex runs outside Carbon are missing from a token
@@ -16,11 +17,12 @@ export default function AgentRecordsNote({
   /// A span inside a line of other text, rather than a line of its own.
   inline?: boolean;
 }) {
+  const tr = useTranslate();
   const where = machines?.length ? ` on ${machines.join(", ")}` : "";
   const Tag = inline ? "span" : "p";
   return (
     <Tag className={cn("text-xs text-muted-foreground", className)}>
-      Claude Code and Codex runs outside Carbon{where} aren’t counted.
+      {tr("Claude Code and Codex runs outside Carbon")}{where} {tr("aren’t counted.")}
       {onSettings && (
         <>
           {" "}
@@ -29,7 +31,7 @@ export default function AgentRecordsNote({
             onClick={onSettings}
             className="rounded-sm text-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
           >
-            Count them in Settings
+            {tr("Count them in Settings")}
           </button>
         </>
       )}

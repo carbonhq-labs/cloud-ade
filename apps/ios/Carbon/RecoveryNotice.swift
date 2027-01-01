@@ -38,29 +38,29 @@ struct RecoveryNotice: View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             ForEach(items, id: \.kindAndId) { item in
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    Text("Work interrupted").font(Theme.Font.headline)
+                    Text(localized("Work interrupted")).font(Theme.Font.headline)
                     Text(item.reason).font(Theme.Font.meta).foregroundStyle(Theme.secondary)
                     if item.action == .resume || item.action == .retry {
-                        Button(sending ? "Sending…" : item.action == .resume ? "Resume" : "Retry") {
+                        Button(sending ? localized("Sending…") : item.action == .resume ? localized("Resume") : localized("Retry")) {
                             Task { await recover(item) }
                         }
                         .buttonStyle(SecondaryButtonStyle())
                         .disabled(sending || busy || !connected)
                     }
-                    DisclosureGroup("Inspect") {
+                    DisclosureGroup(localized("Inspect")) {
                         if let bytes = try? JSONEncoder().encode(item.details), let text = String(data: bytes, encoding: .utf8) {
                             Text(text).font(Theme.Font.code).textSelection(.enabled)
                         }
                     }
                     .font(Theme.Font.meta)
-                    Button("Dismiss") { Task { await dismiss(item) } }
+                    Button(localized("Dismiss")) { Task { await dismiss(item) } }
                         .disabled(sending || !connected)
                 }
                 .card()
             }
             if let failure {
                 Text(failure).font(Theme.Font.meta).foregroundStyle(Theme.destructive)
-                Button("Refresh recovery") { Task { await load() } }
+                Button(localized("Refresh recovery")) { Task { await load() } }
             }
         }
         .task(id: "\(key.id)|\(busy)|\(connected)|\(store.items[key]?.modified ?? "")|\(store.recoveryRevision[key] ?? 0)") {
@@ -99,7 +99,7 @@ struct RecoveryNotice: View {
                 "sessionId": .string(key.id), "id": .string(item.id), "action": .string(item.action.rawValue),
             ])
             if case .object(let fields) = result, case .string(let state) = fields["state"], ["failed", "uncertain", "canceled"].contains(state) {
-                failure = "The continuation could not be submitted. Inspect the session before trying again."
+                failure = localized("The continuation could not be submitted. Inspect the session before trying again.")
             } else {
                 await load()
             }

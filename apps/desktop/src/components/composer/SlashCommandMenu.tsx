@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import PickerMenu, { type PickerGroup } from "@/components/composer/PickerMenu";
 import type { SlashCommand } from "@/types/events";
 
@@ -22,10 +23,11 @@ export default function SlashCommandMenu({
   /// Drawn in place of rows where the harness offers none at all.
   emptyNote?: string;
 }) {
+  const tr = useTranslate();
   return (
     <PickerMenu
       groups={groups}
-      label="Slash commands"
+      label={tr("Slash commands")}
       keyOf={(command) => command.name}
       activeIndex={activeIndex}
       onPick={onPick}

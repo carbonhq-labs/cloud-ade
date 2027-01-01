@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useCloud } from "@/hooks/useCloud";
 import { continuationProject, otherCheckouts } from "@/lib/continueSession";
@@ -26,6 +27,7 @@ type Options = {
 };
 
 export function useConversationMove({ source, harness, projects, busy, blockedLocally, moving, continueSession, handoffToCloud, mergeProjects, settings }: Options) {
+  const tr = useTranslate();
   const servers = useServers();
   const [link, setLink] = useState<string | null>(null);
   const path = source?.projectPath ?? "";
@@ -44,13 +46,13 @@ export function useConversationMove({ source, harness, projects, busy, blockedLo
     const device = describeMachine(checkout.path, servers);
     return {
       name: device.name, local: serverOfPath(checkout.path) === LOCAL,
-      detail: device.wake ? "Wake and continue" : device.note ?? undefined,
+      detail: device.wake ? tr("Wake and continue") : device.note ?? undefined,
       disabled: !!device.disabled && !device.wake,
       select: name => void continueSession(checkout.path, undefined, name),
     };
   }) : [];
   if (project && server === LOCAL && !localOnlyBuild && !managedCloud && remoteOf(project)?.startsWith("github.com/")) {
-    choices.push({ name: "Cloud", detail: "Fresh machine · Uses credits", select: () => cloud.start(path) });
+    choices.push({ name: "Cloud", detail: tr("Fresh machine · Uses credits"), select: () => void cloud.start(path) });
   }
   const { w, overview } = useCloudAccount(true);
   const scope = w?.modelSettings && overview ? transferScope(overview.user.id, w.id) : "";
@@ -60,7 +62,7 @@ export function useConversationMove({ source, harness, projects, busy, blockedLo
       "github.com/" + p.repo.toLowerCase() === remoteOf(project)?.toLowerCase()) : undefined;
   const toCloud = handoffRuns(useCloudHandoff(source?.sessionId));
   const handoff = () => { if (source && w && target) void handoffToCloud(source.sessionId, w.id, target.id); };
-  if (target) choices.push({ name: "Cloud", detail: "Continue on a Cloud machine", select: handoff });
+  if (target) choices.push({ name: "Cloud", detail: tr("Continue on a Cloud machine"), select: handoff });
   const accept = useEffectEvent(handoff);
   const offered = target && !source?.archived && !busy && automatic && blockedLocally && server === LOCAL ? source?.sessionId : undefined;
   useEffect(() => offered ? offerCloudHandoff(offered, () => accept()) : undefined, [offered]);

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState, type RefObject } from "react";
 import PermissionRequest from "@/components/chat/PermissionRequest";
 import QuestionRequest from "@/components/chat/QuestionRequest";
@@ -60,18 +61,19 @@ function AskCard({ ask, control, draftId }: { ask: Ask; control: Act; draftId: s
 }
 
 export function ChatControls({ chat, owner, scope, control }: { chat: Chat; owner: boolean; scope: string; control: Act }) {
+  const tr = useTranslate();
   const { asks = [], queued = [] } = chat;
   if (!asks.length && !queued.length) return null;
   return <div className="grid grid-cols-1 gap-2 select-text">
     {owner ? asks.map(ask => <AskCard key={ask.requestId} ask={ask} control={control} draftId={`cloud:${scope}:${ask.requestId}`} />)
-      : !!asks.length && <p role="status" className="text-muted-foreground">Waiting for the machine owner to respond.</p>}
-    {!!queued.length && <section aria-label="Queued messages" className="grid gap-1 text-xs">
+      : !!asks.length && <p role="status" className="text-muted-foreground">{tr("Waiting for the machine owner to respond.")}</p>}
+    {!!queued.length && <section aria-label={tr("Queued messages")} className="grid gap-1 text-xs">
       {queued.map(({ id, text }, index) => <div key={id} className="flex items-center gap-1">
-        <span className="text-muted-foreground">Queued</span>
+        <span className="text-muted-foreground">{tr("Queued")}</span>
         <span className="mx-1 min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">{text}</span>
-        <Button variant="outline" size="xs" onClick={() => control({ op: "steerQueued", messageId: id })}>Steer now</Button>
+        <Button variant="outline" size="xs" onClick={() => control({ op: "steerQueued", messageId: id })}>{tr("Steer now")}</Button>
         {index === queued.length - 1 &&
-          <Button variant="ghost" size="xs" onClick={() => control({ op: "cancelQueued", messageId: id })}>Cancel</Button>}
+          <Button variant="ghost" size="xs" onClick={() => control({ op: "cancelQueued", messageId: id })}>{tr("Cancel")}</Button>}
       </div>)}
     </section>}
   </div>;
@@ -80,6 +82,7 @@ export function ChatControls({ chat, owner, scope, control }: { chat: Chat; owne
 export function RecoveredPrompts({ workspace, id, task, copy }: {
   workspace: string; id: string; task: string; copy?: (text: string) => void;
 }) {
+  const tr = useTranslate();
   const [prompts, setPrompts] = useState<PendingPrompt[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,11 +107,11 @@ export function RecoveredPrompts({ workspace, id, task, copy }: {
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {prompts.map(p => <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
       <div className="min-w-0 flex-[1_1_12rem]">
-        <p className="font-medium">{p.state === "uncertain" ? "Delivery uncertain" : "Queue interrupted"} · Check before resending</p>
+        <p className="font-medium">{p.state === "uncertain" ? tr("Delivery uncertain") : tr("Queue interrupted")} {tr("· Check before resending")}</p>
         <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground select-text">{p.text}</p>
       </div>
-      <Button size="xs" variant="outline" disabled={!copy} onClick={() => copy?.(p.text)}>Copy to composer</Button>
-      <Button size="xs" variant="ghost" onClick={() => dismiss(p.id)}>Dismiss</Button>
+      <Button size="xs" variant="outline" disabled={!copy} onClick={() => copy?.(p.text)}>{tr("Copy to composer")}</Button>
+      <Button size="xs" variant="ghost" onClick={() => dismiss(p.id)}>{tr("Dismiss")}</Button>
     </div>)}
   </fieldset>;
 }

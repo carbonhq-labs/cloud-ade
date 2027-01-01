@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useRef, useState } from "react";
 import { Folder, Pin, Settings, type LucideIcon } from "lucide-react";
 import ProfileIcon from "@/components/ProfileIcon";
@@ -62,21 +63,22 @@ const heading = "flex h-6 items-center px-2.5 text-xs font-medium text-muted-for
 const row = "flex h-7 items-center gap-2 px-2.5";
 
 export default function ProjectCard({ project, chats, machines, onTogglePin, onEdit }: Props) {
+  const tr = useTranslate();
   return (
     <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto pb-1 text-ui">
       <header className="flex h-10 items-center gap-2 pr-1 pl-2">
         <ProfileIcon appearance={projectAppearance(project)} className="size-5" />
         <h2 className="truncate text-sm font-semibold">{project.name}</h2>
-        <span className="shrink-0 text-xs text-muted-foreground">{chats} {chats === 1 ? "chat" : "chats"}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{chats} {chats === 1 ? tr("chat") : tr("chats")}</span>
         <div className="ml-auto flex gap-0.5">
-          <CardAction label={project.pinned ? "Unpin project" : "Pin project"} icon={Pin}
+          <CardAction label={project.pinned ? tr("Unpin project") : tr("Pin project")} icon={Pin}
             pressed={project.pinned} onClick={onTogglePin} />
-          <CardAction label="Edit project" icon={Settings} onClick={onEdit} />
+          <CardAction label={tr("Edit project")} icon={Settings} onClick={onEdit} />
         </div>
       </header>
       <section className="rounded-lg bg-muted/50 py-1">
-        <h3 className={heading}>Machines</h3>
-        <ul aria-label="Machines" className="space-y-0.5">
+        <h3 className={heading}>{tr("Machines")}</h3>
+        <ul aria-label={tr("Machines")} className="space-y-0.5">
           {machines.map((machine) => {
             const Icon = machine.icon;
             return (
@@ -94,14 +96,14 @@ export default function ProjectCard({ project, chats, machines, onTogglePin, onE
         </ul>
       </section>
       <section className="mt-1">
-        <h3 className={heading}>Source folders</h3>
-        <ul aria-label="Source folders" className="space-y-0.5">
+        <h3 className={heading}>{tr("Source folders")}</h3>
+        <ul aria-label={tr("Source folders")} className="space-y-0.5">
           {projectFolders(project).map((folder, index) => (
             <li key={folder} className={row}>
               <Folder className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
               <CardPath path={readablePath(folder)} folder />
               {index === 0 && (
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Primary</span>
+                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{tr("Primary")}</span>
               )}
             </li>
           ))}

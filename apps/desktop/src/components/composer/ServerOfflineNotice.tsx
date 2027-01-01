@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { SignalSlashIcon } from "@heroicons/react/16/solid";
 import { useEffect, useId, useState } from "react";
 
@@ -16,6 +17,7 @@ import type { ServerInfo } from "@/types/events";
 /// keeps that failure on the row while it reconnects, so Reconnect reads as
 /// Checking until it connects or `CHECK_MS` pass.
 export default function ServerOfflineNotice({ server }: { server: ServerInfo }) {
+  const tr = useTranslate();
   const [check, setCheck] = useState<{ id: string; state: Check } | null>(null);
   const state = check?.id === server.id ? check.state : null;
   const { title, reason, busy, action, failure, retry } = offlineNotice(server, state);
@@ -34,7 +36,7 @@ export default function ServerOfflineNotice({ server }: { server: ServerInfo }) 
       <div className="flex min-h-7 items-center gap-2">
         <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
           {busy ? (
-            <Orb state="searching" variant="lighthouse" speed={3} label={waking ? "Waking" : state === "checking" ? "Checking" : "Reconnecting"} />
+            <Orb state="searching" variant="lighthouse" speed={3} label={waking ? tr("Waking") : state === "checking" ? tr("Checking") : tr("Reconnecting")} />
           ) : (
             <SignalSlashIcon className="size-3.5" />
           )}
@@ -71,19 +73,20 @@ export default function ServerOfflineNotice({ server }: { server: ServerInfo }) 
 }
 
 function ResumeCloud({ server }: { server: ServerInfo }) {
+  const tr = useTranslate();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const busy = pending || server.status === "connecting";
   return (
     <div className="mb-2 flex items-center gap-2 px-1 text-ui">
-      <span className="flex-1" role="status">{busy ? "Connecting to Cloud…" : error || "Resume Cloud to continue this task."}</span>
+      <span className="flex-1" role="status">{busy ? tr("Connecting to Cloud…") : error || tr("Resume Cloud to continue this task.")}</span>
       <Button type="button" size="sm" disabled={busy} onClick={async () => {
         setPending(true);
         setError("");
         try { await invoke("wake_server", { server: server.id }, LOCAL); }
         catch (e) { setError(String(e)); }
         finally { setPending(false); }
-      }}>Resume Cloud</Button>
+      }}>{tr("Resume Cloud")}</Button>
     </div>
   );
 }

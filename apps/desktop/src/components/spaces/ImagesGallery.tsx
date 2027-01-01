@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, Loader2, MessageSquare, Upload } from "lucide-react";
 import ImageLightbox, { Thumb } from "@/components/chat/ImageLightbox";
@@ -18,6 +19,7 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
   onPage: (target: PageTarget, title: string) => void;
   onSession: (id: string) => void;
 }) {
+  const tr = useTranslate();
   const servers = useServers();
   const owners = useMemo(() => [LOCAL, ...servers.filter((s) => s.status === "connected").map((s) => s.id)], [servers]);
   const [images, setImages] = useState<LocatedImage[]>([]);
@@ -88,28 +90,28 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
 
   return <>
     <header className="spaces-header">
-      <h2 className="text-xl font-semibold tracking-tight">Images</h2>
+      <h2 className="text-xl font-semibold tracking-tight">{tr("Images")}</h2>
       <input ref={picker} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => {
         const files = Array.from(event.target.files ?? []);
         event.target.value = "";
         void upload(files);
       }} />
       <Button size="sm" className="ml-auto" disabled={uploading} onClick={() => picker.current?.click()}>
-        {uploading ? <Loader2 className="animate-spin" /> : <Upload />}{uploading ? "Uploading…" : "Upload images"}
+        {uploading ? <Loader2 className="animate-spin" /> : <Upload />}{uploading ? tr("Uploading…") : tr("Upload images")}
       </Button>
     </header>
-    {readError && <div role="alert" className="spaces-error">{readError}<button onClick={() => void refresh()}>Retry</button></div>}
+    {readError && <div role="alert" className="spaces-error">{readError}<button onClick={() => void refresh()}>{tr("Retry")}</button></div>}
     {uploadError && <div role="alert" className="spaces-error">{uploadError}</div>}
-    {loading ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>Loading images…</p></div>
+    {loading ? <div role="status" className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Loading images…")}</p></div>
       : listed.length === 0 && readError ? null : listed.length === 0 ? <div className="spaces-empty"><ImageIcon className="size-8 text-muted-foreground/60" />
-          <h3>{query ? "No matching images" : "No images yet"}</h3>
-          <p>{query ? "Try an image name, Page title, or session title." : "Generate an image in a session or upload one here or in a Page."}</p></div>
+          <h3>{query ? tr("No matching images") : tr("No images yet")}</h3>
+          <p>{query ? tr("Try an image name, Page title, or session title.") : tr("Generate an image in a session or upload one here or in a Page.")}</p></div>
       : <div className="spaces-images-grid">
         {listed.map((row, i) => {
           const key = qualify(row.path, row.server);
           const source = row.pageId || row.sessionId;
           return <article key={key} className="min-w-0">
-            <button type="button" className="block w-full cursor-zoom-in text-left" onClick={() => setSelected(key)} aria-label={`Preview ${row.name}`}>
+            <button type="button" className="block w-full cursor-zoom-in text-left" onClick={() => setSelected(key)} aria-label={tr("Preview {{0}}", row.name)}>
               <Thumb item={previews[i]} className="aspect-[4/3] w-full rounded-lg border border-border bg-muted" />
               <span className="mt-2 block truncate text-ui font-medium" title={row.name}>{row.name}</span>
             </button>
@@ -118,8 +120,8 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
               else if (row.sessionId) { noteSession(row.sessionId, row.server); onSession(row.sessionId); }
             }}>
               {row.pageId ? <FileText className="size-3 shrink-0" /> : <MessageSquare className="size-3 shrink-0" />}
-              <span className="truncate">{row.sourceTitle || (row.pageId ? "Open Page" : "Open session")}</span>
-            </button> : <span className="mt-1 block text-xs text-muted-foreground">Uploaded to Spaces</span>}
+              <span className="truncate">{row.sourceTitle || (row.pageId ? tr("Open Page") : tr("Open session"))}</span>
+            </button> : <span className="mt-1 block text-xs text-muted-foreground">{tr("Uploaded to Spaces")}</span>}
           </article>;
         })}
       </div>}

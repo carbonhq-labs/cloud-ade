@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ArrowRight, CircleCheck, CircleDashed, CircleDot, Hash, Link2, Workflow } from "lucide-react";
 
 import AtomAvatar from "@/components/atoms/AtomAvatar";
@@ -76,13 +77,14 @@ export function TaskLabels({ labels }: { labels: BoardTask["labels"] }) {
 }
 
 export function TaskLease({ endsAt, now }: { endsAt: string; now: number }) {
+  const tr = useTranslate();
     const remaining = Date.parse(endsAt) - now;
     const seconds = Math.floor(remaining / 1000);
     const label = !Number.isFinite(remaining)
-        ? "Lease time unavailable"
+        ? tr("Lease time unavailable")
         : remaining <= 0
-            ? "Lease expired"
-            : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} left`;
+            ? tr("Lease expired")
+            : tr("{{0}}:{{1}} left", Math.floor(seconds / 60), String(seconds % 60).padStart(2, "0"));
     return (
         <span className={cn("board-task-inline whitespace-nowrap",
             seconds < 60 ? stateColors.blocked : "text-muted-foreground",
@@ -94,6 +96,7 @@ export function TaskLease({ endsAt, now }: { endsAt: string; now: number }) {
 }
 
 export function TaskRelationsSummary({ task, tasks }: { task: BoardTask; tasks: ReadonlyMap<string, BoardTask> }) {
+  const tr = useTranslate();
     const waiting = task.state === "blocked"
         ? task.blockedBy.filter(id => tasks.get(id)?.state !== "done")
         : [];
@@ -104,12 +107,12 @@ export function TaskRelationsSummary({ task, tasks }: { task: BoardTask; tasks: 
             )}
             {waiting.length > 0 && (
                 <span className="board-task-inline"><Link2 aria-hidden className="board-task-icon" />
-                    Waits on {waiting.map(taskNumber).join(" and ")}
+                    {tr("Waits on")} {waiting.map(taskNumber).join(" and ")}
                 </span>
             )}
             {task.blocks.length > 0 && (
                 <span className="board-task-inline"><ArrowRight aria-hidden className="board-task-icon" />
-                    Blocks {task.blocks.map(taskNumber).join(" and ")}
+                    {tr("Blocks")} {task.blocks.map(taskNumber).join(" and ")}
                 </span>
             )}
         </span>

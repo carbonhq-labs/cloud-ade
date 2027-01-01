@@ -1,3 +1,4 @@
+import { useTranslate, displayLocale } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function ProjectSetup({ overview, w, project, owner, close, personal, per
   overview: Overview; w: Workspace; project: Project; owner: boolean; close: () => void;
   personal: React.ReactNode; personalSnapshots?: boolean; personalPending: boolean; personalChanged: boolean;
 }) {
+  const tr = useTranslate();
   const [setup, setSetup] = useState<Setup>();
   const [draft, setDraft] = useState<Draft>();
   const [tab, setTab] = useState(tabs[0]);
@@ -113,12 +115,12 @@ export function ProjectSetup({ overview, w, project, owner, close, personal, per
   return <Dialog open onOpenChange={open => { if (!open) dismiss(); }}>
     <DialogContent dismissible={!busy} className="flex h-[min(86vh,46rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 text-ui">
       <header className="px-5 pt-4 pr-12">
-        <DialogTitle>Setup and snapshots</DialogTitle>
-        <DialogDescription className="truncate">{project.name || project.repo} · {setup?.version ? `Version ${setup.version}` : "New Cloud machines"}</DialogDescription>
+        <DialogTitle>{tr("Setup and snapshots")}</DialogTitle>
+        <DialogDescription className="truncate">{project.name || project.repo} · {setup?.version ? tr("Version {{0}}", setup.version) : tr("New Cloud machines")}</DialogDescription>
       </header>
       <Tabs.Root value={tab} onValueChange={value => { setTab(value); setRollback(undefined); setDiscard(false); }}
         className="flex min-h-0 flex-1 flex-col">
-        <Tabs.List aria-label="Setup settings" className="flex flex-wrap gap-1 border-b px-4 py-3">
+        <Tabs.List aria-label={tr("Setup settings")} className="flex flex-wrap gap-1 border-b px-4 py-3">
           {tabs.map(name => <Tabs.Trigger asChild key={name} value={name}>
             <Button size="sm" className="max-[420px]:px-1.5 max-[420px]:text-xs" variant={tab === name ? "secondary" : "ghost"}>{name}</Button>
           </Tabs.Trigger>)}
@@ -126,29 +128,29 @@ export function ProjectSetup({ overview, w, project, owner, close, personal, per
         {tabs.map(name => <Tabs.Content forceMount value={name} key={name}
           className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus-visible:outline-ring data-[state=inactive]:hidden">
           {name === "Personal" ? <fieldset disabled={busy} className="grid gap-3">{personal}</fieldset> :
-            !current ? !readError && <p role="status">Loading project setup…</p> :
+            !current ? !readError && <p role="status">{tr("Loading project setup…")}</p> :
             <fieldset disabled={busy} className="grid min-w-0 gap-4">
               {name === "Repositories" && <>
-                <p className="text-xs text-muted-foreground">{owner ? "Project members can read these scripts." : "Only the project creator can edit this setup."} Keep secrets in environment variables.</p>
-                {(overview.local || overview.demo || overview.preview) && <p className="text-xs text-muted-foreground">This workspace saves setup but doesn’t run scripts.</p>}
+                <p className="text-xs text-muted-foreground">{owner ? tr("Project members can read these scripts.") : tr("Only the project creator can edit this setup.")} {tr("Keep secrets in environment variables.")}</p>
+                {(overview.local || overview.demo || overview.preview) && <p className="text-xs text-muted-foreground">{tr("This workspace saves setup but doesn’t run scripts.")}</p>}
                 <ProjectSetupRepos repositories={current.repositories} owner={owner} change={repositories => change({ repositories })} />
               </>}
               {name === "Snapshots" && <ProjectSetupBuilds overview={overview} w={w} project={project} owner={owner}
                 setup={current} change={snapshots => change({ snapshots })} personalSnapshots={personalSnapshots}
                 dirty={dirty} readError={readError} build={target => void submit("build", target)} refresh={refresh} />}
               {name === "History" && <>
-                <p className="text-muted-foreground">Each saved version applies to new machines. Rolling back creates a new version without changing existing machines.</p>
-                {!current.history.length && <p>No versions saved yet.</p>}
-                {draft && <p>Save or discard your project changes before rolling back.</p>}
+                <p className="text-muted-foreground">{tr("Each saved version applies to new machines. Rolling back creates a new version without changing existing machines.")}</p>
+                {!current.history.length && <p>{tr("No versions saved yet.")}</p>}
+                {draft && <p>{tr("Save or discard your project changes before rolling back.")}</p>}
                 {current.history.map(row => <div key={row.version} className="flex flex-wrap items-center gap-2 border-t pt-3">
                   <div className="mr-auto min-w-0">
-                    <h3 className="font-medium">Version {row.version}{current.version === row.version && " · Current"}</h3>
-                    <p className="text-xs wrap-anywhere text-muted-foreground">{new Date(row.at * 1000).toLocaleString()} · {row.source}</p>
+                    <h3 className="font-medium">{tr("Version")} {row.version}{current.version === row.version && tr(" · Current")}</h3>
+                    <p className="text-xs wrap-anywhere text-muted-foreground">{new Date(row.at * 1000).toLocaleString(displayLocale())} · {row.source}</p>
                   </div>
                   {owner && row.version !== current.version && !draft && (rollback?.version === row.version && rollback.expected === current.version ? <>
-                    <Button size="sm" variant="ghost" onClick={() => setRollback(undefined)}>Cancel</Button>
-                    <Button size="sm" onClick={() => void submit("rollback")}>Restore version {row.version}</Button>
-                  </> : <Button size="sm" variant="outline" onClick={() => setRollback({ version: row.version, expected: current.version })}>Roll back</Button>)}
+                    <Button size="sm" variant="ghost" onClick={() => setRollback(undefined)}>{tr("Cancel")}</Button>
+                    <Button size="sm" onClick={() => void submit("rollback")}>{tr("Restore version")} {row.version}</Button>
+                  </> : <Button size="sm" variant="outline" onClick={() => setRollback({ version: row.version, expected: current.version })}>{tr("Roll back")}</Button>)}
                 </div>)}
               </>}
             </fieldset>}
@@ -157,26 +159,26 @@ export function ProjectSetup({ overview, w, project, owner, close, personal, per
       <footer className="grid gap-2 border-t px-5 py-3">
         {tab !== "Personal" && <>
           {(error || readError || stale || problem) && <div className="flex items-center justify-between gap-2">
-            <p role="alert" className="text-destructive wrap-anywhere">{stale ? "A newer version is available. Discard your edits to load it." : error || readError || problem}</p>
+            <p role="alert" className="text-destructive wrap-anywhere">{stale ? tr("A newer version is available. Discard your edits to load it.") : error || readError || problem}</p>
             {(readError || (error && !draft)) && <Button size="sm" variant="outline" disabled={busy}
-              onClick={() => { setError(""); void refresh(); }}>Reload</Button>}
+              onClick={() => { setError(""); void refresh(); }}>{tr("Reload")}</Button>}
           </div>}
-          {pending && <p role="status">{pending === "build" ? "Starting build…" : "Updating setup…"}</p>}
+          {pending && <p role="status">{pending === "build" ? tr("Starting build…") : tr("Updating setup…")}</p>}
         </>}
         {discard ? <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto">Discard unsaved changes?</span>
-          <Button variant="ghost" size="sm" onClick={() => setDiscard(false)}>Keep editing</Button>
-          <Button variant="destructive" size="sm" onClick={close}>Discard and close</Button>
+          <span className="mr-auto">{tr("Discard unsaved changes?")}</span>
+          <Button variant="ghost" size="sm" onClick={() => setDiscard(false)}>{tr("Keep editing")}</Button>
+          <Button variant="destructive" size="sm" onClick={close}>{tr("Discard and close")}</Button>
         </div> : <div className="flex flex-wrap items-center justify-end gap-2">
           {owner && current && tab !== "Personal" && <>
             {!draft && current.repositories.some(r => r.fromFile) && <Button size="sm" className="mr-auto" variant="outline"
-              disabled={busy} onClick={() => void submit("sync")}>Sync setup files</Button>}
+              disabled={busy} onClick={() => void submit("sync")}>{tr("Sync setup files")}</Button>}
             {draft && <Button size="sm" className="mr-auto" variant="ghost" disabled={busy}
-              onClick={() => { setDraft(undefined); setError(""); void refresh(); }}>Discard edits</Button>}
+              onClick={() => { setDraft(undefined); setError(""); void refresh(); }}>{tr("Discard edits")}</Button>}
           </>}
-          <Button variant="ghost" size="sm" disabled={busy} onClick={dismiss}>Close</Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={dismiss}>{tr("Close")}</Button>
           {owner && current && tab !== "Personal" && <Button size="sm" disabled={busy || !draft || !!problem || !!stale}
-            onClick={() => void submit("save")}>Save version</Button>}
+            onClick={() => void submit("save")}>{tr("Save version")}</Button>}
         </div>}
       </footer>
     </DialogContent>

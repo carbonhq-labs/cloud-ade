@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, Database, Folder, FolderPlus, GitBranch } from "lucide-react";
 import { appendToDraft } from "@/hooks/useDraft";
@@ -25,6 +26,7 @@ function WorktreeList({ project, selected, onPick }: {
   selected: ExistingWorktree | null;
   onPick: (tree: ExistingWorktree) => void;
 }) {
+  const tr = useTranslate();
   const [trees, setTrees] = useState<ExistingWorktree[]>([]);
   const [status, setStatus] = useState("Loading worktrees…");
   useEffect(() => {
@@ -43,7 +45,7 @@ function WorktreeList({ project, selected, onPick }: {
       {status && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">{status}</p>}
       {trees.map(tree => (
         <button type="button" key={tree.path} onClick={() => onPick(tree)} aria-pressed={tree.path === selected?.path}>
-          <GitBranch /><span className="truncate">{tree.branch ?? "Detached HEAD"}</span>
+          <GitBranch /><span className="truncate">{tree.branch ?? tr("Detached HEAD")}</span>
           <span className="ml-auto max-w-1/2 truncate text-muted-foreground" dir="rtl"><bdi>{readablePath(tree.path)}</bdi></span>
           {tree.path === selected?.path && <Check className="ml-auto" />}
         </button>
@@ -59,19 +61,20 @@ function CheckoutChoices({ project, selected, useWorktree, onChoose, onExisting 
   onChoose: (create: boolean) => void;
   onExisting: (tree: ExistingWorktree) => void;
 }) {
+  const tr = useTranslate();
   const [expanded, setExpanded] = useState(!!selected);
   return (
     <div className="workspace-checkouts">
       <div className="mx-2 my-1 border-t border-hairline" />
       <button type="button" aria-pressed={useWorktree} onClick={() => onChoose(true)}>
-        <FolderPlus />New worktree{useWorktree && <Check className="ml-auto" />}
+        <FolderPlus />{tr("New worktree")}{useWorktree && <Check className="ml-auto" />}
       </button>
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        <Folder />Existing worktree{selected && <Check />}<ChevronRight className={expanded ? "ml-auto rotate-90" : "ml-auto"} />
+        <Folder />{tr("Existing worktree")}{selected && <Check />}<ChevronRight className={expanded ? "ml-auto rotate-90" : "ml-auto"} />
       </button>
       {expanded && <WorktreeList project={project} selected={selected} onPick={onExisting} />}
       <button type="button" aria-pressed={!selected && !useWorktree} onClick={() => onChoose(false)}>
-        <Folder />Current checkout{!selected && !useWorktree && <Check className="ml-auto" />}
+        <Folder />{tr("Current checkout")}{!selected && !useWorktree && <Check className="ml-auto" />}
       </button>
     </div>
   );
@@ -83,6 +86,7 @@ function SetupSuggestion({ project, projectKey, draftKey, currentBranch }: {
   draftKey: string | null;
   currentBranch?: string | null;
 }) {
+  const tr = useTranslate();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const key = `carbon.worktreeSetupSeen:${projectKey}`;
@@ -113,7 +117,7 @@ function SetupSuggestion({ project, projectKey, draftKey, currentBranch }: {
   return visible && <button type="button" className="project-setup" onClick={() => {
     appendToDraft(draftKey, "Configure worktree setup in carbon.json at the project root. Inspect the project’s scripts and package manager, preserve existing settings, and set worktree.setup to the command a fresh worktree needs. Test it and explain what runs.");
     focusComposerEnd();
-  }}><Database />Ask Carbon to set up</button>;
+  }}><Database />{tr("Ask Carbon to set up")}</button>;
 }
 
 export default function WorkspaceBar({
@@ -126,6 +130,7 @@ export default function WorkspaceBar({
   setUseWorktree: (create: boolean) => void;
   draftKey: string | null;
 }) {
+  const tr = useTranslate();
   const PreviewRepositories = useWorkspacePreview()?.CloudRepositories;
   const ready = cloud?.state?.ready;
   const checkout = existingWorktree ? "Existing worktree" : useWorktree ? "New worktree" : "Current checkout";
@@ -151,7 +156,7 @@ export default function WorkspaceBar({
           {fixed ? <span className="flex min-w-0 items-center gap-1"><GitBranch /><span className="truncate">{fixed}</span></span>
             : managed?.repo && !branches ? <label className="flex min-w-0 items-center gap-1.5">
               <GitBranch />
-              <input aria-label={`Base branch for ${managed.repo}`} placeholder="Default branch" maxLength={240}
+              <input aria-label={tr("Base branch for {{0}}", managed.repo)} placeholder={tr("Default branch")} maxLength={240}
                 className="h-7 w-36 min-w-0 truncate rounded-md border border-border px-2 text-foreground focus-visible:outline-ring"
                 value={branch ?? ""} onChange={e => onSelectBranch(e.target.value)} />
             </label> : !cloud?.state && branches && (

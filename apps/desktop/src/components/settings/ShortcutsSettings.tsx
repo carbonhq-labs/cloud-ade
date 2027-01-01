@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useBoardEnabled } from "@/lib/board/enabled";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -78,6 +79,7 @@ function digitRowFor(e: KeyboardEvent, chord: { meta: boolean; alt: boolean; shi
 /// the moment the last key comes up, since with no digit to press there is no
 /// other keystroke that could say "done".
 function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots: number }) {
+  const tr = useTranslate();
   const mods = useMods(id);
   const [recording, setRecording] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -90,7 +92,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
   return (
     <div data-setting={label} className="flex flex-col px-3 py-1 hover:bg-sidebar-accent/50">
       <div className="flex min-h-7 items-center justify-between gap-4">
-        <span className="text-ui text-foreground">{label}</span>
+        <span className="text-ui text-foreground">{tr(label)}</span>
         <span className="flex items-center gap-0.5">
           {!sameMods(mods, fallback) && (
             <Tooltip>
@@ -98,7 +100,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="Reset to default"
+                  aria-label={tr("Reset to default")}
                   onClick={() => {
                     const by = digitClash(fallback, slots, id);
                     if (by) return setRefused(`Default is used by ${by}.`);
@@ -109,12 +111,12 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
                   <ArrowRotateAnticlockwiseOutline18 />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="left">Reset to default</TooltipContent>
+              <TooltipContent side="left">{tr("Reset to default")}</TooltipContent>
             </Tooltip>
           )}
           <button
             type="button"
-            aria-label={recording ? `Press modifiers for ${label}` : `Change shortcut for ${label}`}
+            aria-label={recording ? tr("Press modifiers for {{0}}", label) : tr("Change shortcut for {{0}}", label)}
             className={cn(
               "flex h-6 cursor-pointer items-center rounded-md px-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
               recording && "bg-muted",
@@ -151,7 +153,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
             }}
           >
             {recording ? (
-              <span className="text-ui text-muted-foreground">Hold modifiers, then let go…</span>
+              <span className="text-ui text-muted-foreground">{tr("Hold modifiers, then let go…")}</span>
             ) : (
               <DigitKeys id={id} />
             )}
@@ -161,7 +163,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
       {refused && <p className="text-ui text-destructive">{refused}</p>}
       {/* ⌘⇧3/4/5 never reach the app. */}
       {IS_MAC && mods.meta && mods.shift && !mods.ctrl && !mods.alt && slots >= 3 && (
-        <p className="text-ui text-muted-foreground">macOS keeps ⌘ Shift 3, 4 and 5 for screenshots.</p>
+        <p className="text-ui text-muted-foreground">{tr("macOS keeps ⌘ Shift 3, 4 and 5 for screenshots.")}</p>
       )}
     </div>
   );
@@ -189,6 +191,7 @@ function DigitRow({ id, label, slots }: { id: DigitChordId; label: string; slots
 /// noise down a column of keycaps; the recorder already owns "what is this
 /// key", so emptying it lives there, named in its own prompt.
 export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const { pagesEnabled } = useFeatureFlags();
   const boardOn = useBoardEnabled();
@@ -201,7 +204,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
   useLayoutEffect(() => { if (reveal) setQuery(""); }, [reveal]);
   const q = query.trim().toLowerCase();
   const matches = (label: string, group: string) =>
-    !q || label.toLowerCase().includes(q) || group.toLowerCase().includes(q);
+    !q || [label, group, tr(label), tr(group)].some(text => text.toLowerCase().includes(q));
   const shown = SHORTCUT_GROUPS.map((group) => ({
     group,
     rows: SHORTCUTS.filter((s) => s.group === group && (!preview?.demo || s.id !== "crew.toggle") && (boardOn || s.id !== "atoms.open") && ((s.id !== "spaces.open" && s.id !== "page.new") || pagesEnabled) && matches(s.label, group)),
@@ -223,14 +226,14 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
             setQuery("");
           }
         }}
-        placeholder="Search shortcuts"
-        aria-label="Search shortcuts"
+        placeholder={tr("Search shortcuts")}
+        aria-label={tr("Search shortcuts")}
         spellCheck={false}
       />
-      {shown.length === 0 && <p className="text-ui text-muted-foreground">No shortcut matches.</p>}
+      {shown.length === 0 && <p className="text-ui text-muted-foreground">{tr("No shortcut matches.")}</p>}
       {shown.map(({ group, rows, digits }) => (
         <section key={group} data-setting={group} className="settings-section">
-          <h2>{group}</h2>
+          <h2>{tr(group)}</h2>
           <div className="settings-card settings-list">
           {rows.map(({ id, label }) => (
             // The hovered row takes the sidebar's hover fill, so the eye can
@@ -238,7 +241,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
             // and flickered as the pointer crossed the gaps between rows.
             <div key={id} data-setting={label} className="flex flex-col px-3 py-1 hover:bg-sidebar-accent/50">
               <div className="flex min-h-7 items-center justify-between gap-4">
-                <span className="text-ui text-foreground">{label}</span>
+                <span className="text-ui text-foreground">{tr(label)}</span>
                 <span className="flex items-center gap-0.5">
                   {id in overrides && (
                     <Tooltip>
@@ -246,7 +249,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          aria-label="Reset to default"
+                          aria-label={tr("Reset to default")}
                           onClick={() => {
                             const by = resetChord(id);
                             setRefused(
@@ -257,13 +260,13 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                           <ArrowRotateAnticlockwiseOutline18 />
                         </Button>
                       </TooltipTrigger>
-                      <TooltipContent side="left">Reset to default</TooltipContent>
+                      <TooltipContent side="left">{tr("Reset to default")}</TooltipContent>
                     </Tooltip>
                   )}
                   <button
                     type="button"
                     aria-label={
-                      recording === id ? `Press keys for ${label}` : `Change shortcut for ${label}`
+                      recording === id ? tr("Press keys for {{0}}", label) : tr("Change shortcut for {{0}}", label)
                     }
                     className={cn(
                       // Sized to its caps, not a minimum width: centred in a
@@ -309,13 +312,13 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
                   >
                     {recording === id ? (
                       <span className="text-ui text-muted-foreground">
-                        {chordFor(id) === null ? "Press keys…" : IS_MAC ? "Press keys, ⌫ to remove" : "Press keys, Backspace to remove"}
+                        {chordFor(id) === null ? tr("Press keys…") : IS_MAC ? tr("Press keys, ⌫ to remove") : tr("Press keys, Backspace to remove")}
                       </span>
                     ) : chordFor(id) === null ? (
                       // `ShortcutKeys` draws nothing for an unbound id, which
                       // leaves the recorder an empty box nothing invites a click
                       // on — and no way back to a binding.
-                      <span className="text-ui text-muted-foreground">Not set</span>
+                      <span className="text-ui text-muted-foreground">{tr("Not set")}</span>
                     ) : (
                       <ShortcutKeys ids={[id]} />
                     )}
@@ -343,7 +346,7 @@ export default function ShortcutsSettings({ reveal }: { reveal?: string }) {
             resetAllMods();
           }}
         >
-          Reset all to defaults
+          {tr("Reset all to defaults")}
         </Button>
       )}
     </div>

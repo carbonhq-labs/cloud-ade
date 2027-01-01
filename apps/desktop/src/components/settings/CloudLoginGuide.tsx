@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type FormEvent } from "react";
 import { SquareTerminalOutline18 } from "@/components/icons/nucleo";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ type Props = ConnectionProps & {
 };
 
 export default function CloudLoginGuide(props: Props) {
+  const tr = useTranslate();
   const servers = useServers().filter((s) => s.status === "connected" && s.url.startsWith("cloud://"));
   const { initial: target, id, labels, saveLabel, ...card } = props;
   const offline = target !== LOCAL && !servers.some((s) => s.id === target);
@@ -41,7 +43,7 @@ export default function CloudLoginGuide(props: Props) {
       else await invoke("run_server_login", { server: target, harness: id }, LOCAL);
       setLaunched(true);
     } catch {
-      setError(`Couldn’t open Terminal. Check that ${provider.name} is installed on ${machine}.`);
+      setError(tr("Couldn’t open Terminal. Check that {{0}} is installed on {{1}}.", provider.name, machine));
     } finally {
       setPending(null);
     }
@@ -56,18 +58,18 @@ export default function CloudLoginGuide(props: Props) {
     setError("");
     try {
       if (id === "github") {
-        if (!await invoke<boolean>("recheck_gh", {}, target)) return setError(`Install GitHub CLI on ${machine} first.`);
+        if (!await invoke<boolean>("recheck_gh", {}, target)) return setError(tr("Install GitHub CLI on {{0}} first.", machine));
         const view = await invoke<IntegrationsView>("get_integrations", {}, target);
-        if (!view.github) return setError(`Finish signing in to GitHub on ${machine}, then try again.`);
+        if (!view.github) return setError(tr("Finish signing in to GitHub on {{0}}, then try again.", machine));
       } else {
         const agents = await invoke<AgentAccounts[]>("agent_accounts", { cwd: "" }, target);
         const agent = agents.find((a) => a.harness === id);
         const state = cloudAccountState(agent);
-        if (state === "missing") return setError(`Install ${provider.name} on ${machine} first.`);
-        if (state === "unknown") return setError(`Couldn’t check ${provider.name} on ${machine}. Try again.`);
-        if (state !== "connected") return setError(`Finish signing in to ${provider.name} on ${machine}, then try again.`);
+        if (state === "missing") return setError(tr("Install {{0}} on {{1}} first.", provider.name, machine));
+        if (state === "unknown") return setError(tr("Couldn’t check {{0}} on {{1}}. Try again.", provider.name, machine));
+        if (state !== "connected") return setError(tr("Finish signing in to {{0}} on {{1}}, then try again.", provider.name, machine));
         if (agent?.accounts.filter((a) => a.state === "logged_in").every((a) => /api key/i.test(a.authType ?? ""))) {
-          return setError("An API key is active. Finish the subscription sign-in and try again.");
+          return setError(tr("An API key is active. Finish the subscription sign-in and try again."));
         }
       }
       const portable = local && transferable && (id !== "codex" ||
@@ -76,7 +78,7 @@ export default function CloudLoginGuide(props: Props) {
       if (local && !portable) setLocalOnly(true);
       else card.done(target);
     } catch {
-      setError(`Couldn’t check sign-in on ${machine}. Try again.`);
+      setError(tr("Couldn’t check sign-in on {{0}}. Try again.", machine));
     } finally {
       setPending(null);
     }
@@ -86,25 +88,25 @@ export default function CloudLoginGuide(props: Props) {
     <ConnectionCard {...card} id={id} onSubmit={verify} busy={busy} disabled={offline}
       error={offline ? "This machine disconnected. Reconnect or pick another machine." : error}
       action={pending === "check" ? "Checking…" : localOnly ? "Done" : "Verify and connect"}
-      description={local && transferable ? "Private Cloud tasks can reuse this Mac login when sharing is enabled."
-        : local ? "This login stays on your Mac."
-        : `This login stays on ${machine}.`}>
+      description={local && transferable ? tr("Private Cloud tasks can reuse this Mac login when sharing is enabled.")
+        : local ? tr("This login stays on your Mac.")
+        : tr("This login stays on {{0}}.", machine)}>
       <ConnectionCommand command={local ? provider.command : provider.remote} machine={local ? undefined : machine}>
         <Button type="button" size="sm" variant="secondary" disabled={offline || busy} onClick={launch}>
-          <SquareTerminalOutline18 className="size-3.5" />Run in Terminal
+          <SquareTerminalOutline18 className="size-3.5" />{tr("Run in Terminal")}
         </Button>
       </ConnectionCommand>
       <span className="text-right text-muted-foreground" aria-hidden>2.</span>
       <div className="grid gap-1">
-        <p>Finish signing in</p>
+        <p>{tr("Finish signing in")}</p>
         <p className="text-muted-foreground">{provider.step}</p>
-        {launched && !localOnly && <p role="status" className="text-xs text-muted-foreground">Return here to verify when you’re done.</p>}
+        {launched && !localOnly && <p role="status" className="text-xs text-muted-foreground">{tr("Return here to verify when you’re done.")}</p>}
       </div>
-      {localOnly ? <p role="status" className="col-start-2">Signed in on this Mac. This method does not support Cloud sharing.</p> :
+      {localOnly ? <p role="status" className="col-start-2">{tr("Signed in on this Mac. This method does not support Cloud sharing.")}</p> :
         <div className="col-start-2 grid gap-1.5">
-          <label htmlFor="connection-label">Label</label>
+          <label htmlFor="connection-label">{tr("Label")}</label>
           <Input id="connection-label" name="label" defaultValue={labels[labelKey] ?? ""} maxLength={64} disabled={busy} />
-          <p className="text-xs text-muted-foreground">Optional. Helps you recognize this connection on {machine}.</p>
+          <p className="text-xs text-muted-foreground">{tr("Optional. Helps you recognize this connection on")} {machine}.</p>
         </div>}
     </ConnectionCard>
   );

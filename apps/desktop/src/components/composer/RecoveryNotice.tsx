@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { invoke, listen, type ServerId } from "@/lib/transport";
@@ -10,6 +11,7 @@ export default function RecoveryNotice({ sessionId, server, busy, onHandoff, han
   onHandoff?: (item: RecoveryItem) => void;
   handoffBlocked?: boolean;
 }) {
+  const tr = useTranslate();
   const [items, setItems] = useState<RecoveryItem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export default function RecoveryNotice({ sessionId, server, busy, onHandoff, han
         sessionId: item.sessionId, id: item.id, action: item.action,
       }, server);
       if (delivery.state === "failed" || delivery.state === "uncertain" || delivery.state === "canceled") {
-        throw new Error(delivery.detail ?? "The continuation could not be submitted. Inspect the session before trying again.");
+        throw new Error(delivery.detail ?? tr("The continuation could not be submitted. Inspect the session before trying again."));
       }
       setRevision((value) => value + 1);
     } catch (error) {
@@ -71,29 +73,29 @@ export default function RecoveryNotice({ sessionId, server, busy, onHandoff, han
   };
 
   if (!items.length && !failure) return null;
-  return <div className="mb-7 max-h-64 space-y-3 overflow-y-auto px-3 text-ui" aria-label="Work recovery">
+  return <div className="mb-7 max-h-64 space-y-3 overflow-y-auto px-3 text-ui" aria-label={tr("Work recovery")}>
     {items.map((item) => <div key={`${item.kind}-${item.id}`} className="space-y-1">
-      <p className="font-medium">Work interrupted</p>
+      <p className="font-medium">{tr("Work interrupted")}</p>
       <p className="text-muted-foreground">{item.reason}</p>
       <div className="flex flex-wrap items-start gap-2">
         {(item.action === "resume" || item.action === "retry") && <Button
           size="sm" variant="secondary" disabled={busy || sending !== null}
           onClick={() => void recover(item)}
-        >{sending === item.id ? "Sending…" : item.action === "resume" ? "Resume" : "Retry"}</Button>}
+        >{sending === item.id ? tr("Sending…") : item.action === "resume" ? tr("Resume") : tr("Retry")}</Button>}
         {item.kind === "session" && item.action === "resume" && onHandoff && <Button
           size="sm" variant="secondary" disabled={busy || handoffBlocked || sending !== null}
           onClick={() => onHandoff(item)}
-        >Continue with another agent</Button>}
+        >{tr("Continue with another agent")}</Button>}
         <details className="min-w-0 flex-1">
-          <summary className="cursor-pointer py-1.5 text-muted-foreground">Inspect</summary>
+          <summary className="cursor-pointer py-1.5 text-muted-foreground">{tr("Inspect")}</summary>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 font-mono text-xs">{JSON.stringify(item.details, null, 2)}</pre>
         </details>
-        <Button size="sm" variant="ghost" disabled={sending !== null} onClick={() => void dismiss(item)}>Dismiss</Button>
+        <Button size="sm" variant="ghost" disabled={sending !== null} onClick={() => void dismiss(item)}>{tr("Dismiss")}</Button>
       </div>
     </div>)}
     {failure && <div role="alert" className="text-destructive">
       <p>{failure}</p>
-      <Button size="sm" variant="ghost" onClick={() => setRevision((value) => value + 1)}>Refresh recovery</Button>
+      <Button size="sm" variant="ghost" onClick={() => setRevision((value) => value + 1)}>{tr("Refresh recovery")}</Button>
     </div>}
   </div>;
 }

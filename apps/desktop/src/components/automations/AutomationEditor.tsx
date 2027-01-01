@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Clock3, LoaderCircle, Plus, Sparkles, SquarePen, X } from "lucide-react";
 import AgentIcon, { ModelIcon } from "@/components/AgentIcon";
@@ -51,12 +52,13 @@ export function ScheduleFields({ schedule, onChange: scheduleChange }: {
   schedule: Schedule;
   onChange: (patch: Partial<Schedule>) => void;
 }) {
+  useLanguage();
   return (
     <>
       <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
-        <Field label="Schedule">
+        <Field label={tr("Schedule")}>
           <SelectField
-            label="Schedule"
+            label={tr("Schedule")}
             value={schedule.frequency}
             options={scheduleOptions}
             onChange={(frequency) => {
@@ -70,11 +72,11 @@ export function ScheduleFields({ schedule, onChange: scheduleChange }: {
           />
         </Field>
         {schedule.frequency === "interval" && (
-          <Field label="Every">
+          <Field label={tr("Every")}>
             <IntervalField minutes={schedule.every ?? 360} onChange={(every) => scheduleChange({ every })} />
           </Field>
         )}
-        <Field label={schedule.frequency === "interval" ? "Starting at" : "Time"}>
+        <Field label={schedule.frequency === "interval" ? tr("Starting at") : tr("Time")}>
           <Input
             type="time"
             required
@@ -83,7 +85,7 @@ export function ScheduleFields({ schedule, onChange: scheduleChange }: {
           />
         </Field>
         {schedule.frequency === "once" && (
-          <Field label="Date">
+          <Field label={tr("Date")}>
             <Input
               type="date"
               required
@@ -93,16 +95,16 @@ export function ScheduleFields({ schedule, onChange: scheduleChange }: {
           </Field>
         )}
         {schedule.frequency === "weekly" && (
-          <Field label="Day">
+          <Field label={tr("Day")}>
             <SelectField
-              label="Day"
+              label={tr("Day")}
               value={schedule.weekday ?? 0}
               options={weekdays.map((label, value) => ({ value, label }))}
               onChange={(weekday) => scheduleChange({ weekday })}
             />
           </Field>
         )}
-        <Field label="Timezone">
+        <Field label={tr("Timezone")}>
           <TimezoneField value={schedule.timezone} onChange={(timezone) => scheduleChange({ timezone })} />
         </Field>
       </div>
@@ -128,6 +130,7 @@ function postsUnchecked(spec: Spec, readers: ChannelReaders | undefined, allow: 
 }
 
 function SkillPicker({ server, spec, insert }: { server: string; spec: Spec; insert: (name: string) => void }) {
+  useLanguage();
   const [skills, setSkills] = useState<string[]>();
   const [error, setError] = useState(false);
   async function load() {
@@ -142,9 +145,9 @@ function SkillPicker({ server, spec, insert }: { server: string; spec: Spec; ins
     }
   }
   return <DropdownMenu onOpenChange={open => { if (open && !skills) void load(); }}>
-    <DropdownMenuTrigger type="button" className="auto-value"><Sparkles/>Skill</DropdownMenuTrigger>
+    <DropdownMenuTrigger type="button" className="auto-value"><Sparkles/>{tr("Skill")}</DropdownMenuTrigger>
     <DropdownMenuContent className="workspace-menu max-h-72 w-56" align="end">
-      {!skills?.length && <DropdownMenuItem disabled>{error ? "Skills unavailable" : skills ? "No skills for this agent" : "Loading skills…"}</DropdownMenuItem>}
+      {!skills?.length && <DropdownMenuItem disabled>{error ? tr("Skills unavailable") : skills ? tr("No skills for this agent") : tr("Loading skills…")}</DropdownMenuItem>}
       {skills?.map(name => <DropdownMenuItem key={name} onSelect={() => insert(name)}>{name}</DropdownMenuItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -177,6 +180,7 @@ export default function AutomationEditor({
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
+  useLanguage();
   const availability = useAgentAvailability(server);
   const missing = (h: Harness) => availability?.some((agent) => agent.harness === h && !agent.available);
   const [draftSpec, setSpec] = useState<Spec>(
@@ -216,7 +220,7 @@ export default function AutomationEditor({
           const text = draft.prompt ?? draft.firstPrompt;
           const why = draft.prompt ? "" : ` Couldn't draft one: ${draft.error ?? "no reason given"}`;
           if (typed.current.trim()) {
-            setSpare({ text, label: draft.prompt ? "Use the drafted prompt" : "Use the session's first prompt" });
+            setSpare({ text, label: draft.prompt ? tr("Use the drafted prompt") : tr("Use the session's first prompt") });
             setDraftNote(`Kept what you typed.${why}`);
             return;
           }
@@ -318,7 +322,7 @@ export default function AutomationEditor({
   const efforts = spec.effort && !offeredEfforts.includes(spec.effort) ? [...offeredEfforts, spec.effort] : offeredEfforts;
   const projectAvailable = projects.some((p) => displayPath(p.path) === spec.project);
   const agentAvailable = agents.includes(spec.harness) && !missing(spec.harness);
-  const title = readOnly ? spec.name : automation ? "Edit automation" : prefill ? "Automate this session" : "New automation";
+  const title = readOnly ? spec.name : automation ? tr("Edit automation") : prefill ? tr("Automate this session") : tr("New automation");
   const canSave = !readOnly && valid && !saving && agentAvailable && projectAvailable && !!spec.name.trim() && !!spec.prompt.trim();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -340,7 +344,7 @@ export default function AutomationEditor({
       <AutomationTab {...{ viewsHost, alignX, page, title }} close={saving ? undefined : onClose} />
       <header>
         <button className="truncate text-muted-foreground hover:text-foreground" type="button" disabled={saving} onClick={onBack ?? onClose}>
-          Automations
+          {tr("Automations")}
         </button>
         <ChevronRight className="size-3! text-muted-foreground" />
         <h1 className="mr-auto min-w-0 flex-1 truncate">{title}</h1>
@@ -356,10 +360,10 @@ export default function AutomationEditor({
               disabled={saving}
               onClick={onClose}
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
             <button type="submit" className="auto-pill" disabled={!canSave}>
-              {automation ? "Save changes" : "Create automation"}
+              {automation ? tr("Save changes") : tr("Create automation")}
             </button>
           </>
         )}
@@ -368,11 +372,11 @@ export default function AutomationEditor({
         <div className="mx-auto grid grid-cols-1 max-w-3xl gap-8 px-4 py-8">
           <div className="grid min-w-0 gap-4">
             <input
-              aria-label="Automation name"
+              aria-label={tr("Automation name")}
               readOnly={readOnly}
               autoFocus={!spec.name && !readOnly}
               required
-              placeholder="Automation name"
+              placeholder={tr("Automation name")}
               className="auto-title"
               value={spec.name}
               onChange={(e) => update({ name: e.target.value })}
@@ -380,19 +384,19 @@ export default function AutomationEditor({
             <fieldset disabled={readOnly} className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="auto-pill">
                 <SquarePen />
-                New thread each run
+                {tr("New thread each run")}
               </span>
               <SelectField
                 className="auto-pill"
                 roundedMenu
-                label="Project"
+                label={tr("Project")}
                 required
                 value={spec.project}
-                placeholder={projects.length ? "Choose a project" : "Attach a project first"}
+                placeholder={projects.length ? tr("Choose a project") : tr("Attach a project first")}
                 onChange={(project) => update({ project })}
                 options={[
                   ...(spec.project && !projectAvailable
-                    ? [{ value: spec.project, label: `${spec.project} (unavailable)`, disabled: true }]
+                    ? [{ value: spec.project, label: tr("{{0}} (unavailable)", spec.project), disabled: true }]
                     : []),
                   ...projects.map((p) => ({ value: displayPath(p.path), label: p.name })),
                 ]}
@@ -400,21 +404,21 @@ export default function AutomationEditor({
               <SelectField
                 className="auto-pill"
                 roundedMenu
-                label="Agent"
+                label={tr("Agent")}
                 renderIcon={(harness) => <AgentIcon brand harness={harness} server={server} className="size-3.5" />}
                 required
                 value={spec.harness ?? null}
-                placeholder={agents.length ? "Choose an agent" : "Enable an agent with manual approvals"}
+                placeholder={agents.length ? tr("Choose an agent") : tr("Enable an agent with manual approvals")}
                 onChange={(harness) => {
                   update({ harness, model: "", effort: null, stance: honoursMode(harness, spec.stance) ? spec.stance : "manual" });
                 }}
                 options={[
                   ...(spec.harness && !agents.includes(spec.harness)
-                    ? [{ value: spec.harness, label: `${AGENT_NAMES[spec.harness]} (disabled)`, disabled: true }]
+                    ? [{ value: spec.harness, label: tr("{{0}} (disabled)", AGENT_NAMES[spec.harness]), disabled: true }]
                     : []),
                   ...agents.map((h) => ({
                     value: h,
-                    label: missing(h) ? `${AGENT_NAMES[h]} (not installed)` : AGENT_NAMES[h],
+                    label: missing(h) ? tr("{{0}} (not installed)", AGENT_NAMES[h]) : AGENT_NAMES[h],
                     disabled: missing(h),
                   })),
                 ]}
@@ -423,7 +427,7 @@ export default function AutomationEditor({
                 <SelectField
                   className="auto-pill"
                   roundedMenu
-                  label="Model"
+                  label={tr("Model")}
                   renderIcon={(id) => <ModelIcon harness={spec.harness} server={server} provider={byId.get(id)?.provider} />}
                   value={spec.model}
                   onChange={(model) => {
@@ -431,37 +435,37 @@ export default function AutomationEditor({
                     update({ model, effort: spec.effort && offered.includes(spec.effort) ? spec.effort : null });
                   }}
                   options={[
-                    { value: "", label: "Agent default" },
+                    { value: "", label: tr("Agent default") },
                     ...(spec.model && !byId.has(spec.model) ? [{ value: spec.model, label: spec.model }] : []),
                     ...models.map((m) => ({ value: m.id, label: m.label })),
                   ]}
                 />
               )}
               {!readOnly && (
-                <IconButton label={extra ? "Hide run options" : "More run options"} onClick={() => setExtra(!extra)}>
+                <IconButton label={extra ? tr("Hide run options") : tr("More run options")} onClick={() => setExtra(!extra)}>
                   {extra ? <X /> : <Plus />}
                 </IconButton>
               )}
             </fieldset>
             {modelError && <p role="alert">{modelError}</p>}
-            {!projectAvailable && <p role="alert">Choose an attached project to run this automation.</p>}
-            {!agentAvailable && <p role="alert">Choose an installed agent with manual approvals.</p>}
+            {!projectAvailable && <p role="alert">{tr("Choose an attached project to run this automation.")}</p>}
+            {!agentAvailable && <p role="alert">{tr("Choose an installed agent with manual approvals.")}</p>}
             {(readOnly ? hasOptions : extra) && (
               <fieldset disabled={readOnly} className="flex min-w-0 flex-wrap gap-1.5">
                 {efforts.length > 0 && (
                   <SelectField<Effort | "">
                     className="auto-pill"
                     roundedMenu
-                    label="Effort"
+                    label={tr("Effort")}
                     value={spec.effort ?? ""}
                     onChange={(effort) => update({ effort: effort || null })}
-                    options={[{ value: "", label: "Model default" }, ...efforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] }))]}
+                    options={[{ value: "", label: tr("Model default") }, ...efforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] }))]}
                   />
                 )}
                 <SelectField
                   className="auto-pill"
                   roundedMenu
-                  label="Permissions"
+                  label={tr("Permissions")}
                   value={spec.stance}
                   onChange={(stance) => update({ stance })}
                   options={offered.map(({ id: value, label }) => ({ value, label }))}
@@ -469,30 +473,30 @@ export default function AutomationEditor({
               </fieldset>
             )}
             {spec.stance === "manual" && !spec.board && (
-              <p className="text-ui text-muted-foreground">A run stops at its first approval card and waits for you.</p>
+              <p className="text-ui text-muted-foreground">{tr("A run stops at its first approval card and waits for you.")}</p>
             )}
             {spec.stance === "bypassPermissions" && (
               <p className="text-ui text-muted-foreground">
-                Runs every command and edit without asking. Nobody is there to stop it, so keep the prompt narrow.
+                {tr("Runs every command and edit without asking. Nobody is there to stop it, so keep the prompt narrow.")}
               </p>
             )}
           </div>
           <section className="grid gap-1">
-            <h2>When to run</h2>
+            <h2>{tr("When to run")}</h2>
             <p aria-live="polite">
-              {board ? (board.channel ? boardCadence(board) : "Choose a Board channel") : scheduleSummary(schedule)}
+              {board ? (board.channel ? boardCadence(board) : tr("Choose a Board channel")) : scheduleSummary(schedule)}
             </p>
           </section>
           {template && <p className="auto-description">{template.description}</p>}
           <section className="grid min-w-0 grid-cols-1 gap-2">
             <h2>
-              Triggers <span>One trigger per automation</span>
+              {tr("Triggers")} <span>{tr("One trigger per automation")}</span>
             </h2>
             <fieldset disabled={readOnly} className="auto-surface grid min-w-0 grid-cols-1 gap-3 px-4 py-3">
               <div className="auto-trigger flex min-w-0 flex-wrap items-center gap-1.5">
                 <Pick
                   compact
-                  label="Trigger"
+                  label={tr("Trigger")}
                   selected={board ? "Board" : "Schedule"}
                   options={boardOn || board ? ["Schedule", "Board"] : ["Schedule"]}
                   onPick={(source) => {
@@ -506,7 +510,7 @@ export default function AutomationEditor({
                   }}
                 >
                   <Mark source={board ? "Board" : "Schedule"} />
-                  {board ? "Board messages" : "On a schedule"}
+                  {board ? tr("Board messages") : tr("On a schedule")}
                 </Pick>
                 {!board && <ScheduleRow key={readOnly ? schedule.every : null} value={schedule} update={(schedule) => update({ schedule })} />}
               </div>
@@ -530,7 +534,7 @@ export default function AutomationEditor({
           </section>
           <section className="grid min-w-0 grid-cols-1 gap-2">
             <h2>
-              Instructions
+              {tr("Instructions")}
               {!readOnly && (
                 <SkillPicker
                   key={JSON.stringify([server, spec.project, spec.harness])}
@@ -552,12 +556,12 @@ export default function AutomationEditor({
             <textarea
               ref={instructions}
               readOnly={readOnly}
-              aria-label="Instructions"
+              aria-label={tr("Instructions")}
               required
               rows={4}
               className="auto-surface auto-instructions"
               value={spec.prompt}
-              placeholder={drafting ? "Drafting a prompt from the session…" : "What should Carbon do each time this runs?"}
+              placeholder={drafting ? tr("Drafting a prompt from the session…") : tr("What should Carbon do each time this runs?")}
               aria-busy={drafting}
               onChange={(e) => update({ prompt: e.target.value })}
             />
@@ -566,7 +570,7 @@ export default function AutomationEditor({
             <p aria-live="polite" className="-mt-2 flex items-start gap-2 text-ui text-muted-foreground">
               {drafting && <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin" />}
               <span>
-                {drafting ? "Reading the conversation…" : draftNote}
+                {drafting ? tr("Reading the conversation…") : draftNote}
                 {spare && (
                   <>
                     {" "}

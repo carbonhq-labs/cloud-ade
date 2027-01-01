@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Plus } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -11,6 +12,7 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
   busy?: boolean;
   disabled?: boolean;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(-1);
@@ -32,7 +34,7 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
     setQuery("");
     setActive(-1);
   }}>
-    <Popover.Trigger disabled={disabled} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-muted aria-expanded:bg-muted [&>svg]:size-3" aria-label={selected.length ? "Edit " + field + ", " + selected.join(", ") : add}>
+    <Popover.Trigger disabled={disabled} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-muted aria-expanded:bg-muted [&>svg]:size-3" aria-label={selected.length ? (tr("Edit") + " ") + field + ", " + selected.join(", ") : add}>
       {selected.length ? <>
         <span className="flex h-[18px] shrink-0 items-center -space-x-1 *:not-first:ring-1 *:ring-background">
           {visible.map(name => <span key={name} className="inline-flex rounded-full">{mark(name)}</span>)}
@@ -63,10 +65,10 @@ export function PullOptions({ field, options, selected, toggle, mark, busy, disa
           className="scrollbar-overlay max-h-[292px] min-h-0 overflow-y-auto p-1.5">
           {!matches.length ? (
             <div role="status" className="flex h-[60px] items-center justify-center gap-2 text-muted-foreground">
-              No {field} found
+              {tr("No")} {field} {tr("found")}
             </div>
           ) : <>
-            {people && <div className="px-2 pb-1 text-xs text-muted-foreground">Reviewers</div>}
+            {people && <div className="px-2 pb-1 text-xs text-muted-foreground">{tr("Reviewers")}</div>}
             {matches.map((name, i) => (
               <div key={name} role="option" id={id + i} aria-selected={selected.includes(name)}
                 ref={active === i ? row : undefined} onMouseMove={() => setActive(i)}

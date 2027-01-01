@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FolderOpen, LockKeyhole, Upload } from "lucide-react";
 import FileIcon from "@/components/FileIcon";
@@ -30,14 +31,15 @@ function preview(content: string) {
 }
 
 export function ArtifactPreview({ source }: { source: Source }) {
+  const tr = useTranslate();
   const data = useMemo(() => preview(source.content), [source.content]);
   const [broken, setBroken] = useState(false);
   return <div className="grid h-[clamp(10rem,36dvh,17rem)] grid-cols-1 grid-rows-1 overflow-auto overscroll-contain rounded-lg border border-border bg-background has-[img]:p-2">
     {data?.image && !broken ? <img alt={source.name} draggable={false} src={data.image} onError={() => setBroken(true)}
       className="m-auto max-h-full rounded-md object-contain outline -outline-offset-1 outline-black/10 dark:outline-white/10" />
       : data?.text ? <pre className="p-3 text-xs leading-5 select-text">{data.text}
-        {data.truncated && <span className="block text-muted-foreground">Preview truncated.</span>}
-      </pre> : <p className="m-auto text-muted-foreground">{source.size ? "No preview available" : "Empty file"}</p>}
+        {data.truncated && <span className="block text-muted-foreground">{tr("Preview truncated.")}</span>}
+      </pre> : <p className="m-auto text-muted-foreground">{source.size ? tr("No preview available") : tr("Empty file")}</p>}
   </div>;
 }
 
@@ -54,6 +56,7 @@ type UploadProps = {
 } & ({ file?: never; w: Workspace; m?: Machine; revalidate: () => void } | { file: Artifact; workspace: string; sharing: string; failed: (e: unknown) => void });
 
 export function ArtifactUpload(props: UploadProps) {
+  const tr = useTranslate();
   const { file, remaining, cancel, done } = props;
   const workspace = file ? props.workspace : props.w.id;
   const machine = file ? file.machine : props.m?.id;
@@ -79,8 +82,8 @@ export function ArtifactUpload(props: UploadProps) {
     setPending(local ? "Reading file…" : "Reading from machine…");
     try {
       const name = local?.name.trim() ?? path.split("/").pop()!;
-      if (invalid(name)) throw new Error("Choose a non-sensitive file with a plain, visible name of up to 160 characters.");
-      if (local && local.size > 8 * 1048576) throw new Error("Choose a file up to 8 MiB.");
+      if (invalid(name)) throw new Error(tr("Choose a non-sensitive file with a plain, visible name of up to 160 characters."));
+      if (local && local.size > 8 * 1048576) throw new Error(tr("Choose a file up to 8 MiB."));
       if (local) {
         const bytes = new Uint8Array(await local.arrayBuffer());
         let binary = "";
@@ -90,7 +93,7 @@ export function ArtifactUpload(props: UploadProps) {
         setSource(await request<Source>("artifactCapture", { workspace, machine, path }));
       }
       setRequestId(crypto.randomUUID());
-    } catch (e) { setError(e instanceof Error ? e.message : "Couldn’t read that file."); }
+    } catch (e) { setError(e instanceof Error ? e.message : tr("Couldn’t read that file.")); }
     finally { setPending(""); }
   }
   async function save() {
@@ -107,22 +110,22 @@ export function ArtifactUpload(props: UploadProps) {
       if (!active.current) return;
       if (file) props.failed(e);
       else {
-        setError(e instanceof Error ? e.message : "Couldn’t save this file.");
+        setError(e instanceof Error ? e.message : tr("Couldn’t save this file."));
         props.revalidate();
       }
     } finally { setPending(""); }
   }
   return <fieldset disabled={!!pending} className="grid min-w-0 grid-cols-1 gap-3">
     <div className="flex flex-wrap items-center gap-2">
-      <h3 className="mr-auto font-medium">{file ? "Upload a new version" : "Upload a file"}</h3>
+      <h3 className="mr-auto font-medium">{file ? tr("Upload a new version") : tr("Upload a file")}</h3>
       {!file && !machine && <>
-        <span className="text-xs text-muted-foreground">Save to</span>
-        <SelectField label="Save to" value={project} className="max-w-56" options={[
-          { value: "", label: "Workspace" }, ...projects.map(p => ({ value: p.id, label: p.name || p.repo })),
+        <span className="text-xs text-muted-foreground">{tr("Save to")}</span>
+        <SelectField label={tr("Save to")} value={project} className="max-w-56" options={[
+          { value: "", label: tr("Workspace") }, ...projects.map(p => ({ value: p.id, label: p.name || p.repo })),
         ]} onChange={value => { setProject(value); setRequestId(crypto.randomUUID()); }} />
       </>}
     </div>
-    <input ref={picker} hidden type="file" aria-label="Local file" onChange={e => {
+    <input ref={picker} hidden type="file" aria-label={tr("Local file")} onChange={e => {
       const local = e.target.files?.[0];
       e.target.value = "";
       if (local) void choose(local);
@@ -135,30 +138,30 @@ export function ArtifactUpload(props: UploadProps) {
             <span className="font-medium wrap-anywhere">{source.name}</span>
             <span className="text-xs text-muted-foreground">{formatBytes(source.size)}</span>
           </div>
-        </> : <span className="mr-auto text-muted-foreground">From this device · up to 8 MiB</span>}
-        <Button size="sm" variant="outline" onClick={() => picker.current?.click()}><FolderOpen />{source ? "Change file" : "Choose file"}</Button>
+        </> : <span className="mr-auto text-muted-foreground">{tr("From this device · up to 8 MiB")}</span>}
+        <Button size="sm" variant="outline" onClick={() => picker.current?.click()}><FolderOpen />{source ? tr("Change file") : tr("Choose file")}</Button>
       </div>
       {props.capture && !source && <div className="grid gap-1.5 border-t border-border pt-3">
-        <span>Or read a file from this machine</span>
+        <span>{tr("Or read a file from this machine")}</span>
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs text-muted-foreground">~/project/</span>
-          <Input aria-label="Machine file path" spellCheck={false} placeholder="dist/report.json" value={path} onChange={e => setPath(e.target.value)} />
-          <Button size="sm" variant="outline" disabled={!valid} onClick={() => choose()}>Read file</Button>
+          <Input aria-label={tr("Machine file path")} spellCheck={false} placeholder="dist/report.json" value={path} onChange={e => setPath(e.target.value)} />
+          <Button size="sm" variant="outline" disabled={!valid} onClick={() => choose()}>{tr("Read file")}</Button>
         </div>
-        {path && !valid && <p className="text-xs text-destructive">Use a relative path without hidden or sensitive files.</p>}
+        {path && !valid && <p className="text-xs text-destructive">{tr("Use a relative path without hidden or sensitive files.")}</p>}
       </div>}
       {source && <ArtifactPreview source={source} />}
     </div>
-    {file?.shared ? <p className="wrap-anywhere">This adds a version of {file.name}. {props.sharing}</p>
+    {file?.shared ? <p className="wrap-anywhere">{tr("This adds a version of")} {file.name}. {props.sharing}</p>
       : <p className="flex items-center gap-1.5 wrap-anywhere text-muted-foreground"><LockKeyhole className="size-3.5 shrink-0" />
-        {file ? `This adds a private version of ${file.name}.` : "Only you can see this file until you share it. You can’t move it later."}</p>}
+        {file ? tr("This adds a private version of {{0}}.", file.name) : tr("Only you can see this file until you share it. You can’t move it later.")}</p>}
     {(error || quota || !projectValid) && <p role="alert" className="text-destructive">{error || (quota
-      ? "Not enough workspace storage. Choose a smaller file." : "Choose a project you can access.")}</p>}
+      ? tr("Not enough workspace storage. Choose a smaller file.") : tr("Choose a project you can access."))}</p>}
     <div className="flex items-center justify-end gap-2">
       {pending && <p role="status" className="mr-auto text-muted-foreground">{pending}</p>}
-      <Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button>
+      <Button size="sm" variant="ghost" onClick={cancel}>{tr("Cancel")}</Button>
       <Button size="sm" disabled={!source || quota || !projectValid} onClick={save}>
-        <Upload />{file ? file.shared ? "Replace and share" : "Save new version" : "Save privately"}
+        <Upload />{file ? file.shared ? tr("Replace and share") : tr("Save new version") : tr("Save privately")}
       </Button>
     </div>
   </fieldset>;

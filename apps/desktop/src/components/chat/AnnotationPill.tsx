@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { FileCode2, MessageSquareText, Pencil, SquareDashed, Trash2, X } from "lucide-react";
 import { HoverCard } from "radix-ui";
 import { useState } from "react";
@@ -42,6 +43,7 @@ export default function AnnotationPill({
   side?: "top" | "bottom";
   align?: "start" | "end";
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   if (!items.length) return null;
@@ -56,7 +58,7 @@ export default function AnnotationPill({
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline-strong bg-card px-2.5 text-ui text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <MessageSquareText className="size-3.5 text-muted-foreground" />
-            {preparing ? "Preparing " + count + "…" : count}
+            {preparing ? (tr("Preparing") + " ") + count + "…" : count}
           </button>
         </HoverCard.Trigger>
 
@@ -65,7 +67,7 @@ export default function AnnotationPill({
           <button
             type="button"
             onClick={onClear}
-            aria-label={`Remove ${count}`}
+            aria-label={tr("Remove {{0}}", count)}
             className={cn(
               "absolute -top-1.5 -right-1.5 rounded-full border border-border bg-secondary p-0.5 text-secondary-foreground opacity-0 transition-opacity",
               "group-hover/pill:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
@@ -120,6 +122,7 @@ function Row({
   onEditEnd: (note: string | null) => void;
   onDelete?: () => void;
 }) {
+  const tr = useTranslate();
   const [draft, setDraft] = useState(item.note);
 
   return (
@@ -145,7 +148,7 @@ function Row({
         {(onEditStart || onDelete) && !editing && (
           <span className="ml-auto flex shrink-0 items-center">
             {onEditStart && (
-              <Button variant="ghost" size="icon-sm" aria-label="Edit note" onClick={() => {
+              <Button variant="ghost" size="icon-sm" aria-label={tr("Edit note")} onClick={() => {
                 setDraft(item.note);
                 onEditStart();
               }}>
@@ -153,7 +156,7 @@ function Row({
               </Button>
             )}
             {onDelete && (
-              <Button variant="ghost" size="icon-sm" aria-label="Delete annotation" onClick={onDelete}>
+              <Button variant="ghost" size="icon-sm" aria-label={tr("Delete annotation")} onClick={onDelete}>
                 <Trash2 />
               </Button>
             )}
@@ -191,6 +194,7 @@ function Row({
 
 /// What the annotation points at, in the muted line above its note.
 function Target({ target, url }: { target: AnnotationTarget; url: string }) {
+  const tr = useTranslate();
   const where = hostOf(url);
   if (target.kind === "element") {
     return (
@@ -204,7 +208,7 @@ function Target({ target, url }: { target: AnnotationTarget; url: string }) {
   }
   return (
     <span className="min-w-0 truncate text-ui text-muted-foreground" title={url}>
-      {target.kind === "region" ? "Selected region" : "Visible page"}
+      {target.kind === "region" ? tr("Selected region") : tr("Visible page")}
       {where && ` · ${where}`}
     </span>
   );
@@ -212,13 +216,14 @@ function Target({ target, url }: { target: AnnotationTarget; url: string }) {
 
 /// `Hero.tsx:42 · Hero ← App`, with the whole path and position on hover.
 function Source({ source }: { source: AnnotationSource }) {
+  const tr = useTranslate();
   const at = source.line ? `:${source.line}` : "";
   const full = `${source.file}${at}${source.line && source.column ? `:${source.column}` : ""}`;
   const chain = source.components.join(" ← ");
   return (
     <span
       className="flex min-w-0 items-center gap-1.5 text-ui text-muted-foreground"
-      title={chain ? `${full} in ${source.components.map((c) => `<${c}>`).join(" ← ")}` : full}
+      title={chain ? tr("{{0}} in {{1}}", full, source.components.map((c) => `<${c}>`).join(" ← ")) : full}
     >
       <FileCode2 className="size-3.5 shrink-0" />
       <span className="truncate">

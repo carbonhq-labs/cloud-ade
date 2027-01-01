@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import PickerMenu from "@/components/composer/PickerMenu";
 import { ambiguousTitles } from "@/lib/sessionTag";
 import type { SessionIndexItem } from "@/types/events";
@@ -35,6 +36,7 @@ export default function SessionMentionMenu({
   onHover: (index: number) => void;
   below?: boolean;
 }) {
+  const tr = useTranslate();
   const ambiguous = ambiguousTitles(sessions);
 
   return (
@@ -42,7 +44,7 @@ export default function SessionMentionMenu({
       groups={[{ label: null, items: sessions }]}
       // What a screen reader announces, so it takes the reader's word rather
       // than the index's: this app says task everywhere it speaks out loud.
-      label="Tasks"
+      label={tr("Tasks")}
       keyOf={(session) => session.sessionId}
       activeIndex={activeIndex}
       onPick={onPick}

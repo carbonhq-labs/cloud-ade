@@ -63,9 +63,9 @@ struct PrUnavailable: Decodable, Equatable {
     /// The desktop panel's words; `other` carries `gh`'s own sentence.
     var sentence: String {
         switch kind {
-        case "no_cli": "GitHub CLI (gh) is not installed on this server. Run `carbon setup` there to install it."
-        case "not_authenticated": "GitHub CLI is not logged in on this server. Run `gh auth login` there to see pull requests here."
-        case "no_remote": "This directory has no GitHub remote."
+        case "no_cli": localized("GitHub CLI (gh) is not installed on this server. Run `carbon setup` there to install it.")
+        case "not_authenticated": localized("GitHub CLI is not logged in on this server. Run `gh auth login` there to see pull requests here.")
+        case "no_remote": localized("This directory has no GitHub remote.")
         default: detail ?? kind
         }
     }
@@ -108,17 +108,17 @@ func mergeVerdict(state: String, isDraft: Bool, mergeable: String, mergeStateSta
 /// The verdict in the reader's words: a label, and a line of why where one helps.
 func readiness(_ pr: PullRequest) -> (label: String, detail: String?) {
     switch pr.verdict {
-    case .merged: ("Merged", nil)
-    case .closed: ("Closed without merging", nil)
-    case .conflict: ("Conflicts with base", "Resolve against \(pr.baseRefName) before merging.")
-    case .unknown: ("Checking mergeability…", nil)
-    case .draft: ("Draft", "Mark ready to request review and merge.")
-    case .behind: ("Behind \(pr.baseRefName)", "Update the branch before merging.")
-    case .blocked: ("Blocked", pr.reviewDecision == "CHANGES_REQUESTED" ? "Changes were requested."
-        : pr.reviewDecision == "REVIEW_REQUIRED" ? "A review is required."
-        : "A required check or rule is not satisfied.")
-    case .unstable: ("Checks not passing", "Merging is allowed, but something is red.")
-    case .ready: ("Ready to merge", nil)
+    case .merged: (localized("Merged"), nil)
+    case .closed: (localized("Closed without merging"), nil)
+    case .conflict: (localized("Conflicts with base"), localized("Resolve against {{0}} before merging.", pr.baseRefName))
+    case .unknown: (localized("Checking mergeability…"), nil)
+    case .draft: (localized("Draft"), localized("Mark ready to request review and merge."))
+    case .behind: (localized("Behind {{0}}", pr.baseRefName), localized("Update the branch before merging."))
+    case .blocked: (localized("Blocked"), pr.reviewDecision == "CHANGES_REQUESTED" ? localized("Changes were requested.")
+        : pr.reviewDecision == "REVIEW_REQUIRED" ? localized("A review is required.")
+        : localized("A required check or rule is not satisfied."))
+    case .unstable: (localized("Checks not passing"), localized("Merging is allowed, but something is red."))
+    case .ready: (localized("Ready to merge"), nil)
     }
 }
 

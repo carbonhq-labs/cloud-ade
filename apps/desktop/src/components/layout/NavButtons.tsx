@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import ShortcutKeys from "@/components/ShortcutKeys";
@@ -17,12 +18,13 @@ export default function NavButtons({
   onBack: () => void;
   onForward: () => void;
 }) {
+  const tr = useTranslate();
   return (
     <>
-      <NavButton label="Back" shortcut="nav.back" enabled={canBack} onClick={onBack}>
+      <NavButton label={tr("Back")} shortcut="nav.back" enabled={canBack} onClick={onBack}>
         <ArrowLeft className="size-4" />
       </NavButton>
-      <NavButton label="Forward" shortcut="nav.forward" enabled={canForward} onClick={onForward}>
+      <NavButton label={tr("Forward")} shortcut="nav.forward" enabled={canForward} onClick={onForward}>
         <ArrowRight className="size-4" />
       </NavButton>
     </>

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import { Inbox, Folder, MessageCircle } from "lucide-react";
 import { useBoardOwner } from "@/components/board/BoardOwner";
@@ -14,19 +15,21 @@ import type { PrMark, Project, SessionIndexItem as Thread } from "@/types/events
 import { ThreadActivity } from "./ThreadActivity";
 
 export function OwnerAvatar() {
+  const tr = useTranslate();
   const owner = useBoardOwner() ?? readUserProfile();
   return <ProfileAvatar name={owner?.name ?? ""} avatar={owner?.avatar ?? null}
-    label={owner?.name || "You"} size={16} className="managed-user rounded-[5px] font-normal" />;
+    label={owner?.name || tr("You")} size={16} className="managed-user rounded-[5px] font-normal" />;
 }
 
 function PreviewList<T>({ title, items, children }: {
   title: string; items: T[]; children: (item: T) => ReactNode;
 }) {
+  const tr = useTranslate();
   if (!items.length) return null;
   return <section className="mt-2.5">
     <h4 className="mb-1 text-[11px]">{title}</h4>
     {items.slice(0, 3).map(children)}
-    {items.length > 3 && <div className="mt-1 text-[11px]">{items.length - 3} more</div>}
+    {items.length > 3 && <div className="mt-1 text-[11px]">{items.length - 3} {tr("more")}</div>}
   </section>;
 }
 
@@ -45,6 +48,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
   children: Thread[];
   busy: (thread: Thread) => boolean;
 }) {
+  const tr = useTranslate();
   const mods = useMods("session.jump");
   const sessionId = thread?.sessionId ?? atom?.sessionId;
   if (!sessionId) return null;
@@ -55,7 +59,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
     <div className="flex items-center gap-1.5">
       <OwnerAvatar />
       {atom ? <AtomAvatar look={atom.look} size={16} presence={working ? "working" : "idle"} railIcon />
-        : working && <ThreadActivity sessionId={sessionId} label="Working" />}
+        : working && <ThreadActivity sessionId={sessionId} label={tr("Working")} />}
       {code}
       {jumpSlot !== undefined && !registryHolder(mods, jumpSlot) &&
         <kbd className="ml-auto rounded bg-foreground/10 px-1 font-sans text-muted-foreground">{modCaps(mods).join("")}{(jumpSlot + 1) % 10}</kbd>}
@@ -72,7 +76,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
       {labels.folders.map(name => <span key={name} className="flex items-center gap-1"><Folder className="size-3" />{name}</span>)}
       {labels.tags.map(name => <span key={"tag-" + name}>#{name}</span>)}
     </div>}
-    <PreviewList title="Pull requests" items={pulls}>
+    <PreviewList title={tr("Pull requests")} items={pulls}>
       {pr => <div key={pr.key ?? pr.number} className="flex h-[26px] items-center gap-2">
         <span className="managed-number inline-flex shrink-0 items-center"><PrStateIcon pr={pr} className="size-3" />#{pr.number}</span>
         <span className="managed-title thread-fade min-w-0 flex-1 text-ui leading-5">{pr.title}</span>
@@ -81,21 +85,21 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
         {pr.author && <ProfileAvatar name={pr.author} avatar={pr.avatarUrl ?? null} size={16} label={pr.author} />}
       </div>}
     </PreviewList>
-    <PreviewList title="Threads" items={children}>
+    <PreviewList title={tr("Threads")} items={children}>
       {child => <div key={child.sessionId} className="flex h-7 items-center gap-2">
         <span className="grid size-4 shrink-0 place-items-center">
-          {busy(child) ? <ThreadActivity sessionId={child.sessionId} label="Working" /> : <MessageCircle size={13} />}
+          {busy(child) ? <ThreadActivity sessionId={child.sessionId} label={tr("Working")} /> : <MessageCircle size={13} />}
         </span>
         <span className="managed-title thread-fade flex-1 text-ui leading-5">{child.title}</span>
       </div>}
     </PreviewList>
-    <PreviewList title="Subagents" items={agents}>
+    <PreviewList title={tr("Subagents")} items={agents}>
       {agent => <div key={agent.id} className="mt-2 grid grid-cols-[16px_1fr] items-center gap-x-2">
         {machine.icon}
         <span className="managed-title thread-fade text-ui leading-5">{agent.title}</span>
         <div className="col-start-2 flex flex-wrap items-center gap-x-2">
           {model}
-          <span>Subagent {agent.number}</span>
+          <span>{tr("Subagent")} {agent.number}</span>
           <RowAge iso={agent.ts} />
         </div>
       </div>}

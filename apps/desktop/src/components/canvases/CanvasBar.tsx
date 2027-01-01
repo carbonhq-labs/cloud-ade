@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { createContext, useContext, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Check, Users } from "lucide-react";
@@ -52,15 +53,16 @@ export const CanvasRailSlot = createContext<{
 
 /** The editor's File menu, layers toggle, page settings and saving status. `run` sends a press to it. */
 export function CanvasBar({ bar, run, focus }: { bar: CanvasBarState | null; run: (command: string) => void; focus: () => void }) {
+  const tr = useTranslate();
   const rail = useContext(CanvasRailSlot);
   const toggleLayers = () => run("layers");
   useHotkey("sidebar.toggle", toggleLayers, { enabled: !!rail?.start && !!bar, page: true });
 
   const end = bar && (
-    <div role="group" aria-label="Canvas tools" className="flex shrink-0 items-center gap-1">
+    <div role="group" aria-label={tr("Canvas tools")} className="flex shrink-0 items-center gap-1">
       {bar.status && <Status status={bar.status} onPress={() => run("status")} />}
       <FileMenu entries={bar.menu} run={run} focus={focus} />
-      <HeaderIconButton label="Page color and theme variables" expanded={!!bar.page} disabled={bar.page === null} onClick={() => run("page")}>
+      <HeaderIconButton label={tr("Page color and theme variables")} expanded={!!bar.page} disabled={bar.page === null} onClick={() => run("page")}>
         <Glyph d={icons.PAGE} />
       </HeaderIconButton>
     </div>
@@ -76,7 +78,7 @@ export function CanvasBar({ bar, run, focus }: { bar: CanvasBarState | null; run
   }
   return (
     <div className="flex h-9 shrink-0 items-center gap-0.5 px-2">
-      <HeaderIconButton label="Toggle layers" expanded={bar?.layers ?? false} disabled={!bar} onClick={toggleLayers}>
+      <HeaderIconButton label={tr("Toggle layers")} expanded={bar?.layers ?? false} disabled={!bar} onClick={toggleLayers}>
         <PanelLeftIcon className="size-4" />
       </HeaderIconButton>
       <span className="flex-1" />
@@ -90,17 +92,18 @@ function Glyph({ d }: { d: string }) {
 }
 
 function FileMenu({ entries, run, focus }: { entries: CanvasBarState["menu"]; run: (command: string) => void; focus: () => void }) {
+  const tr = useTranslate();
   // Some of these open a dialog in the editor, which then needs the keyboard.
   const picked = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" className="ce-chip shrink-0 px-[11px] text-xs font-normal">
-          File
+          {tr("File")}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        aria-label="File"
+        aria-label={tr("File")}
         align="end"
         sideOffset={6}
         className="ce-menu w-auto min-w-[178px]"
@@ -128,11 +131,12 @@ function FileMenu({ entries, run, focus }: { entries: CanvasBarState["menu"]; ru
 }
 
 function Status({ status, onPress }: { status: NonNullable<CanvasBarState["status"]>; onPress: () => void }) {
+  const tr = useTranslate();
   const content = (
     <>
       <span aria-hidden className="ce-status-dot size-[7px] shrink-0 rounded-full" data-tone={status.tone} />
       {status.text}
-      {status.people > 0 && <span className="flex items-center gap-1" aria-label={`Open in ${status.people} places`}><Users className="size-3.5" />{status.people}</span>}
+      {status.people > 0 && <span className="flex items-center gap-1" aria-label={tr("Open in {{0}} places", status.people)}><Users className="size-3.5" />{status.people}</span>}
     </>
   );
   const shown = status.press

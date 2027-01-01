@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 import { X } from "lucide-react"
@@ -31,6 +32,7 @@ function DialogContent({
   /// overlay do nothing, and the overlay stops promising otherwise.
   dismissible?: boolean
 }) {
+  const tr = useTranslate();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -68,7 +70,7 @@ function DialogContent({
             className="absolute top-5 right-5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             <X className="size-4" />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{tr("Close")}</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>

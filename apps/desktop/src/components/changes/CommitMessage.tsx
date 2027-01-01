@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ import type { Commit } from "@/types/events";
 /// "Show more" is the reader asking for the whole message, and a scrollbox
 /// inside a pane makes them ask twice for the rest of it.
 export default function CommitMessage({ commit }: { commit: Commit }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const body = useRef<HTMLParagraphElement>(null);
   const [clipped, setClipped] = useState(false);
@@ -66,7 +68,7 @@ export default function CommitMessage({ commit }: { commit: Commit }) {
           onClick={() => setOpen((prev) => !prev)}
           className="mt-1 text-ui text-muted-foreground hover:text-foreground"
         >
-          {open ? "Show less" : "Show more"}
+          {open ? tr("Show less") : tr("Show more")}
         </button>
       )}
     </div>

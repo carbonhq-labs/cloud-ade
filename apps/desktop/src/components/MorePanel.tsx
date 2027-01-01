@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import SubagentPanel from "@/components/SubagentPanel";
@@ -34,6 +35,7 @@ export default function MorePanel({
   live: boolean;
   subagents: React.ComponentProps<typeof SubagentPanel>;
 }) {
+  const tr = useTranslate();
   return (
     // One scroller for the tab, not one per section. With the checklist
     // uncapped a section of its own would take whatever it needed and leave the
@@ -53,7 +55,7 @@ export default function MorePanel({
 
       {subagents.runs.length > 0 && (
         <>
-          <SectionTitle>Background Tasks</SectionTitle>
+          <SectionTitle>{tr("Background Tasks")}</SectionTitle>
           <SubagentPanel {...subagents} />
         </>
       )}
@@ -98,8 +100,8 @@ const MAX_TILES = COLUMNS * 2;
 
 type MediaFilter = "all" | "you" | "ai";
 const MEDIA_FILTERS: { id: MediaFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "you", label: "You" },
+  { id: "all", get label() { return translate("All"); } },
+  { id: "you", get label() { return translate("You"); } },
   { id: "ai", label: "AI" },
 ];
 
@@ -108,6 +110,7 @@ const MEDIA_FILTERS: { id: MediaFilter; label: string }[] = [
 /// never pushes Background Tasks off the pane; past that the last cell is a
 /// count opening the viewer where the cells stop.
 function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId: string }) {
+  const tr = useTranslate();
   // The open picture by its source, not its position: the list is newest first,
   // so a screenshot landing while the viewer is open would shift every index.
   const [openSrc, setOpenSrc] = useState<string | null>(null);
@@ -136,7 +139,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
 
   return (
     <div className="flex shrink-0 flex-col gap-2 pt-3 pb-3">
-      <div role="group" aria-label="Show attachments from" className="flex gap-3 px-3">
+      <div role="group" aria-label={tr("Show attachments from")} className="flex gap-3 px-3">
         {MEDIA_FILTERS.map(({ id, label }) => (
           <button
             key={id}
@@ -156,7 +159,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
         ))}
       </div>
       {items.length === 0 ? (
-        <p className="px-3 py-2 text-ui text-muted-foreground">Nothing here.</p>
+        <p className="px-3 py-2 text-ui text-muted-foreground">{tr("Nothing here.")}</p>
       ) : (
         // Edge to edge, with the panel's own sides as the outer frame.
         <div className="grid grid-cols-6 border-t-[0.5px] border-border">
@@ -165,7 +168,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
               key={item.src}
               type="button"
               onClick={() => setOpenSrc(item.src)}
-              aria-label={item.video ? `Play ${item.name}` : `Open ${item.name}`}
+              aria-label={item.video ? tr("Play {{0}}", item.name) : tr("Open {{0}}", item.name)}
               // A wash laid over the picture rather than a fill behind it,
               // which the picture would cover.
               className={cn(
@@ -180,7 +183,7 @@ function AttachmentGrid({ media, sessionId }: { media: SessionMedia[]; sessionId
             <button
               type="button"
               onClick={() => setOpenSrc(items[shown].src)}
-              aria-label={`Show ${hidden} more`}
+              aria-label={tr("Show {{0}} more", hidden)}
               className={cn(
                 cell,
                 "bg-muted/60 text-chat text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",

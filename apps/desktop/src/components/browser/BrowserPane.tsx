@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu, type MenuOptions } from "@tauri-apps/api/menu";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -144,6 +145,7 @@ export default function BrowserPane({
   onExpand?: () => void;
   onCollapse?: () => void;
 }) {
+  const tr = useTranslate();
   const tabs = useBrowserTabs(sessionId) ?? [];
   const pending = usePendingTab(sessionId);
   const current = pending ? null : (tabs.find((t) => t.active) ?? null);
@@ -211,10 +213,10 @@ export default function BrowserPane({
   if (standingAside) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-ui text-muted-foreground">
-        <span>Open in the full view.</span>
+        <span>{tr("Open in the full view.")}</span>
         {onCollapse && (
           <Button variant="outline" size="sm" onClick={onCollapse}>
-            Bring it back here
+            {tr("Bring it back here")}
           </Button>
         )}
       </div>
@@ -356,6 +358,7 @@ function Chrome({
   onExpand?: () => void;
   onCollapse?: () => void;
 }) {
+  const tr = useTranslate();
   const openError = useOpenError(sessionId);
   const inputRef = useRef<HTMLInputElement>(null);
   const annotating = useAnnotating(sessionId);
@@ -431,14 +434,14 @@ function Chrome({
                   variant="ghost"
                   size="icon-sm"
                   className={ROUND_BTN}
-                  aria-label="Back"
+                  aria-label={tr("Back")}
                   disabled={!current?.canGoBack}
                   onClick={() => void navigate(sessionId, "back")}
                 >
                   <ArrowLeft className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side={TIP_SIDE}>Back</TooltipContent>
+              <TooltipContent side={TIP_SIDE}>{tr("Back")}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -447,14 +450,14 @@ function Chrome({
                   size="icon-sm"
                   // At the narrowest the address needs the room more.
                   className={cn(ROUND_BTN, !current?.canGoForward && "@max-[360px]:hidden")}
-                  aria-label="Forward"
+                  aria-label={tr("Forward")}
                   disabled={!current?.canGoForward}
                   onClick={() => void navigate(sessionId, "forward")}
                 >
                   <ArrowRight className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side={TIP_SIDE}>Forward</TooltipContent>
+              <TooltipContent side={TIP_SIDE}>{tr("Forward")}</TooltipContent>
             </Tooltip>
             <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-foreground/15" />
             <Tooltip>
@@ -463,7 +466,7 @@ function Chrome({
                   variant="ghost"
                   size="icon-sm"
                   className={ROUND_BTN}
-                  aria-label={current?.loading ? "Stop" : "Reload"}
+                  aria-label={current?.loading ? tr("Stop") : tr("Reload")}
                   disabled={!current}
                   onClick={(e) =>
                     void navigate(
@@ -476,7 +479,7 @@ function Chrome({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side={TIP_SIDE}>
-                {current?.loading ? "Stop" : "Reload"}
+                {current?.loading ? tr("Stop") : tr("Reload")}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -485,7 +488,7 @@ function Chrome({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label="Ask"
+                aria-label={tr("Ask")}
                 aria-pressed={annotating}
                 disabled={!current}
                 className={cn(
@@ -496,11 +499,11 @@ function Chrome({
                 onClick={() => void annotate(sessionId, !annotating)}
               >
                 <SquareDashedMousePointer className="pointer-events-none size-4 shrink-0" />
-                <span className="@max-md:hidden">Ask</span>
+                <span className="@max-md:hidden">{tr("Ask")}</span>
               </button>
             </TooltipTrigger>
             <TooltipContent side={TIP_SIDE}>
-              {annotating ? "Stop annotating" : "Click or drag on the page to annotate it"}
+              {annotating ? tr("Stop annotating") : tr("Click or drag on the page to annotate it")}
             </TooltipContent>
           </Tooltip>
         </div>
@@ -518,8 +521,8 @@ function Chrome({
             // At rest the pill names the host, the half a lookalike fakes;
             // focused it holds the whole address to edit.
             value={draft ?? (focused || !url ? url : hostOf(url))}
-            placeholder="Search or enter a URL"
-            aria-label="Address"
+            placeholder={tr("Search or enter a URL")}
+            aria-label={tr("Address")}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -597,7 +600,7 @@ function Chrome({
             sessionId={sessionId}
             url={url}
             hasPage={!!current}
-            swap={swap && { label: mode === "panel" ? "Open full view" : "Back to the panel", run: swap }}
+            swap={swap && { label: mode === "panel" ? tr("Open full view") : tr("Back to the panel"), run: swap }}
           />
           <ExtensionsButton sessionId={sessionId} className={END_BUTTON} />
           <VaultButton sessionId={sessionId} tab={current ?? undefined} className={END_BUTTON} />
@@ -685,6 +688,7 @@ function MoreMenu({
   hasPage: boolean;
   swap?: { label: string; run: () => void };
 }) {
+  const tr = useTranslate();
   const viewport = useViewport(sessionId);
   const responsive = useResponsive(sessionId);
   const saved = useCustomDevices();
@@ -714,7 +718,7 @@ function MoreMenu({
           variant="ghost"
           size="icon"
           className={cn(END_BUTTON, open && "bg-foreground/12")}
-          aria-label="More"
+          aria-label={tr("More")}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={(e) => void show(e.currentTarget).catch(console.error)}
@@ -722,7 +726,7 @@ function MoreMenu({
           <MoreHorizontal className="size-4" />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side={TIP_SIDE}>More</TooltipContent>
+      <TooltipContent side={TIP_SIDE}>{tr("More")}</TooltipContent>
     </Tooltip>
   );
 }
@@ -750,6 +754,7 @@ function SaveSizeBar({
   sessionId: string;
   size: { width: number; height: number };
 }) {
+  const tr = useTranslate();
   const [width, setWidth] = useState(String(size.width));
   const [height, setHeight] = useState(String(size.height));
   const [name, setName] = useState("");
@@ -787,7 +792,7 @@ function SaveSizeBar({
     <div className={BAR}>
       <input
         type="number"
-        aria-label="Width"
+        aria-label={tr("Width")}
         value={width}
         onChange={(e) => setWidth(e.target.value)}
         onBlur={commit}
@@ -797,7 +802,7 @@ function SaveSizeBar({
       <span className="text-muted-foreground">×</span>
       <input
         type="number"
-        aria-label="Height"
+        aria-label={tr("Height")}
         value={height}
         onChange={(e) => setHeight(e.target.value)}
         onBlur={commit}
@@ -805,16 +810,16 @@ function SaveSizeBar({
         className={SIZE_INPUT}
       />
       <input
-        aria-label="Name"
+        aria-label={tr("Name")}
         value={name}
-        placeholder="Name (optional)"
+        placeholder={tr("Name (optional)")}
         spellCheck={false}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={onEnter(save)}
         className="h-6 w-32 min-w-0 rounded-md bg-surface-raised px-2 text-ui outline-none focus:ring-1 focus:ring-ring dark:bg-background"
       />
       <Button variant="ghost" size="sm" className={cn("h-6", TOOL_BTN)} onClick={save}>
-        Save
+        {tr("Save")}
       </Button>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -822,13 +827,13 @@ function SaveSizeBar({
             variant="ghost"
             size="icon-sm"
             className={cn("ml-auto", TOOL_BTN)}
-            aria-label="Close"
+            aria-label={tr("Close")}
             onClick={() => setViewport(sessionId, null)}
           >
             <X className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={TIP_SIDE}>Close</TooltipContent>
+        <TooltipContent side={TIP_SIDE}>{tr("Close")}</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -837,6 +842,7 @@ function SaveSizeBar({
 /// The device in use, under the toolbar for as long as one is: its name,
 /// its size, rotate, and delete for a saved one.
 function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewport }) {
+  const tr = useTranslate();
   const saved = useCustomDevices();
   const own = saved.find((d) => d.id === viewport.preset);
   const device = VIEWPORT_PRESETS.find((d) => d.id === viewport.preset) ?? own;
@@ -846,7 +852,7 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
   if (confirming && own) {
     return (
       <div className={BAR}>
-        <span className="min-w-0 truncate">Delete “{own.label}”?</span>
+        <span className="min-w-0 truncate">{tr("Delete “")}{own.label}”?</span>
         <Button
           variant="ghost"
           size="sm"
@@ -856,7 +862,7 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
             apply(null);
           }}
         >
-          Delete
+          {tr("Delete")}
         </Button>
         <Button
           variant="ghost"
@@ -865,7 +871,7 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
           autoFocus
           onClick={() => setConfirming(false)}
         >
-          Cancel
+          {tr("Cancel")}
         </Button>
       </div>
     );
@@ -883,13 +889,13 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
             variant="ghost"
             size="icon-sm"
             className={TOOL_BTN}
-            aria-label="Rotate"
+            aria-label={tr("Rotate")}
             onClick={() => apply({ ...viewport, width: viewport.height, height: viewport.width })}
           >
             <RotateCcw className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={TIP_SIDE}>Rotate</TooltipContent>
+        <TooltipContent side={TIP_SIDE}>{tr("Rotate")}</TooltipContent>
       </Tooltip>
       {own && (
         <Tooltip>
@@ -898,13 +904,13 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
               variant="ghost"
               size="icon-sm"
               className={TOOL_BTN}
-              aria-label={`Delete ${own.label}`}
+              aria-label={tr("Delete {{0}}", own.label)}
               onClick={() => setConfirming(true)}
             >
               <Trash2 className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side={TIP_SIDE}>Delete this size</TooltipContent>
+          <TooltipContent side={TIP_SIDE}>{tr("Delete this size")}</TooltipContent>
         </Tooltip>
       )}
       <Tooltip>
@@ -913,13 +919,13 @@ function SizeBar({ sessionId, viewport }: { sessionId: string; viewport: Viewpor
             variant="ghost"
             size="icon-sm"
             className={cn("ml-auto", TOOL_BTN)}
-            aria-label="Close"
+            aria-label={tr("Close")}
             onClick={() => apply(null)}
           >
             <X className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={TIP_SIDE}>Close</TooltipContent>
+        <TooltipContent side={TIP_SIDE}>{tr("Close")}</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -941,6 +947,7 @@ function EmptyState({ sessionId, active }: { sessionId: string; active: boolean 
 /// reader watches it land. Failed and removed both offer the download; the
 /// bar is only drawn while bytes are moving.
 function ChromiumState({ status }: { status: ChromiumStatus }) {
+  const tr = useTranslate();
   const percent = chromiumPercent(status);
   return (
     <div className="flex h-full items-center justify-center p-8 text-ui">
@@ -957,7 +964,7 @@ function ChromiumState({ status }: { status: ChromiumStatus }) {
         {!chromiumBusy(status) && (
           <div>
             <Button variant="outline" size="sm" onClick={() => void downloadChromium()}>
-              {status.state === "failed" ? "Retry" : "Download Chromium"}
+              {status.state === "failed" ? tr("Retry") : tr("Download Chromium")}
             </Button>
           </div>
         )}
@@ -967,6 +974,7 @@ function ChromiumState({ status }: { status: ChromiumStatus }) {
 }
 
 function Servers({ sessionId, active }: { sessionId: string; active: boolean }) {
+  const tr = useTranslate();
   const [servers, setServers] = useState<LocalServer[]>([]);
   const recent = useHistory(sessionId, active).slice(0, RECENT);
   // Each read is a `ps` and two `lsof`s, and both mounts of this pane stay
@@ -1031,7 +1039,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
         {servers.length > 0 && (
           <section className="flex flex-col gap-1.5">
             <h3 className="px-2 pb-1 text-muted-foreground">
-              {server === LOCAL ? "Running locally" : `Running on ${serverName(server)}`}
+              {server === LOCAL ? tr("Running locally") : tr("Running on {{0}}", serverName(server))}
             </h3>
             <ScrollBlur className="max-h-80">
               <div className="flex flex-col gap-1.5">
@@ -1045,9 +1053,9 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
                         onClick={() => open(s.port)}
                         className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left hover:underline"
                       >
-                        <span className="font-mono">localhost:{s.port}</span>
+                        <span className="font-mono">{tr("localhost:")}{s.port}</span>
                         <span className="truncate text-muted-foreground">{s.process}</span>
-                        {s.mine && <span className="ml-auto shrink-0 text-muted-foreground">this session</span>}
+                        {s.mine && <span className="ml-auto shrink-0 text-muted-foreground">{tr("this session")}</span>}
                       </button>
                       {!s.share && (
                         <Tooltip>
@@ -1063,13 +1071,13 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
                             >
                               {sharing === s.port ? <Spinner className="size-3.5" /> : <Share2 />}
                               {sharing !== s.port
-                                ? "Get public link"
+                                ? tr("Get public link")
                                 : fetching
-                                  ? "Setting up tunnel…"
-                                  : "Creating link…"}
+                                  ? tr("Setting up tunnel…")
+                                  : tr("Creating link…")}
                             </Button>
                           </TooltipTrigger>
-                          <TooltipContent>A link anyone can open, until you stop it</TooltipContent>
+                          <TooltipContent>{tr("A link anyone can open, until you stop it")}</TooltipContent>
                         </Tooltip>
                       )}
                     </div>
@@ -1095,7 +1103,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
         )}
         {recent.length > 0 && (
           <section className="flex flex-col gap-0.5">
-            <h3 className="px-2 pb-1 text-muted-foreground">Recently visited</h3>
+            <h3 className="px-2 pb-1 text-muted-foreground">{tr("Recently visited")}</h3>
             {recent.map((visit) => (
               <button
                 key={visit.url}
@@ -1117,7 +1125,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
           </section>
         )}
         <p className="px-2 text-muted-foreground">
-          Search or enter a URL above, or open a link from the chat.
+          {tr("Search or enter a URL above, or open a link from the chat.")}
         </p>
       </div>
     </div>
@@ -1140,6 +1148,7 @@ function SharedLink({
   onCopy: () => void;
   onStop: () => void;
 }) {
+  const tr = useTranslate();
   return (
     <div className="flex items-center gap-1.5 border-t border-border p-1 pl-2.5">
       <Globe className="size-3.5 shrink-0 text-muted-foreground" />
@@ -1153,19 +1162,19 @@ function SharedLink({
       </button>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="Copy link" onClick={onCopy}>
+          <Button variant="ghost" size="icon-xs" aria-label={tr("Copy link")} onClick={onCopy}>
             {copied ? <Check /> : <Copy />}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{copied ? "Copied" : "Copy link"}</TooltipContent>
+        <TooltipContent>{copied ? tr("Copied") : tr("Copy link")}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="Stop sharing" onClick={onStop}>
+          <Button variant="ghost" size="icon-xs" aria-label={tr("Stop sharing")} onClick={onStop}>
             <X />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Stop sharing</TooltipContent>
+        <TooltipContent>{tr("Stop sharing")}</TooltipContent>
       </Tooltip>
     </div>
   );

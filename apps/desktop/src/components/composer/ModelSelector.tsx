@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Sliders } from "lucide-react";
 import AgentIcon, { ModelIcon, ProviderIcon } from "@/components/AgentIcon";
@@ -117,10 +118,11 @@ function ProviderRow({
   onPick: (id: string) => void;
   className?: string;
 }) {
+  const tr = useTranslate();
   const row = (
     <div
       role="radiogroup"
-      aria-label="Provider"
+      aria-label={tr("Provider")}
       // Dimmed on the group rather than per button, so the moving thumb goes
       // with it — a lit thumb over dead buttons reads as one of them still
       // being pressable. On the group and not the track it shares, or a turn in
@@ -170,7 +172,7 @@ function ProviderRow({
           menu is 200px and the default `max-w-xs` wraps a sentence this long
           onto two rows. */}
       <TooltipContent side="top" className="max-w-none whitespace-nowrap">
-        Provider can't be changed mid-stream
+        {tr("Provider can't be changed mid-stream")}
       </TooltipContent>
     </Tooltip>
   );
@@ -241,6 +243,7 @@ export default function ModelSelector({
   onSeedProvider: (provider: string) => void;
   loadingModels: boolean;
 }) {
+  const tr = useTranslate();
   // Controlled so a click on a submenu trigger can close the whole menu; Radix
   // otherwise keeps the parent open for the submenu it just opened on hover.
   const [open, setOpen] = useState(false);
@@ -450,7 +453,7 @@ export default function ModelSelector({
               a hint. */}
           <div className="flex px-1.5 py-1">
             {effortLocked ? (
-              <span className="text-ui text-muted-foreground">Can't change mid-turn</span>
+              <span className="text-ui text-muted-foreground">{tr("Can't change mid-turn")}</span>
             ) : (
               <ShortcutKeys ids={["effort.next"]} />
             )}
@@ -507,7 +510,7 @@ export default function ModelSelector({
                   draw, so the placeholder stands in. pi is the one harness
                   that reaches this: Carbon names no default for it, and the
                   spawn omits the flag so pi's own settings decide. */}
-              <span>{isAcp(harness) ? acpLabel(harness, server) : selected?.label ?? (isUnsetModel(modelId) ? "Select Model" : modelId)}</span>
+              <span>{isAcp(harness) ? acpLabel(harness, server) : selected?.label ?? (isUnsetModel(modelId) ? tr("Select Model") : modelId)}</span>
               {effort && (
                 <span className="text-muted-foreground/60">{EFFORT_LABELS[effort]}</span>
               )}
@@ -518,7 +521,7 @@ export default function ModelSelector({
                   wanting the reader. A glyph was the other try; among two words
                   it read as a badge stuck on the label. */}
               {!cloud && fast && offersFast(harness, selected) && (
-                <span className="text-muted-foreground/60">Fast</span>
+                <span className="text-muted-foreground/60">{tr("Fast")}</span>
               )}
             </Button>
           </DropdownMenuTrigger>
@@ -529,10 +532,10 @@ export default function ModelSelector({
             `max-w-xs` would wrap. */}
         <TooltipContent side="top" className="max-w-none whitespace-nowrap">
           {modelLocked ? (
-            "Model can't be changed mid-turn"
+            tr("Model can't be changed mid-turn")
           ) : (
             <>
-              Switch model
+              {tr("Switch model")}
               <ShortcutKeys ids={["model.next"]} />
             </>
           )}
@@ -574,7 +577,7 @@ export default function ModelSelector({
                 the track cuts. `--accent` is a white veil on glass, which over
                 a scrim is a few percent of light and read as nothing. */}
             {showAgents && (
-              <div role="radiogroup" aria-label="Agent" className="relative flex items-center">
+              <div role="radiogroup" aria-label={tr("Agent")} className="relative flex items-center">
                 <span
                   aria-hidden
                   className="absolute top-0 left-0 size-6 rounded-sm bg-surface-thumb shadow-(--shadow-button) transition-transform duration-150 ease-out"
@@ -596,7 +599,7 @@ export default function ModelSelector({
                       role="radio"
                       aria-checked={agent.id === (switchingTo ?? harness)}
                       aria-label={
-                        missing ? `${agent.label} (not installed)` : agent.label
+                        missing ? tr("{{0}} (not installed)", agent.label) : agent.label
                       }
                       disabled={!isNewSession && (busy || missing || !!switchingTo)}
                       onClick={() => onHarnessChange(agent.id)}
@@ -673,11 +676,11 @@ export default function ModelSelector({
             select, and one would take arrow focus. */}
         {shown.length === 0 && (
           <p className="px-2 py-1.5 text-ui text-muted-foreground">
-            {switchingTo ? "Switching agent…" : loadingModels || blanked
-              ? "Loading models…"
+            {switchingTo ? tr("Switching agent…") : loadingModels || blanked
+              ? tr("Loading models…")
               : models.length === 0
-                ? (isAcp(harness) ? "Agent settings appear beside this picker when available" : "No models available")
-                : "No models shortlisted yet"}
+                ? (isAcp(harness) ? tr("Agent settings appear beside this picker when available") : tr("No models available"))
+                : tr("No models shortlisted yet")}
           </p>
         )}
 
@@ -709,7 +712,7 @@ export default function ModelSelector({
                 onFastChange(!fast);
               }}
             >
-              Fast mode
+              {tr("Fast mode")}
               <ShortcutKeys ids={["composer.fast"]} />
               <Switch checked={fast} tabIndex={-1} aria-hidden className="pointer-events-none ml-auto" />
             </DropdownMenuItem>
@@ -731,7 +734,7 @@ export default function ModelSelector({
             left guessing. Plain text for `fastNote`'s reason: nothing to pick. */}
         {!cloud && fastRetired(harness, selected) && (
           <p className="px-2 py-1.5 text-ui text-muted-foreground">
-            Fast mode is retired on {selected?.label}. Opus 5.5 has it.
+            {tr("Fast mode is retired on")} {selected?.label}{tr(". Opus 5.5 has it.")}
           </p>
         )}
 
@@ -741,7 +744,7 @@ export default function ModelSelector({
           onSelect={() => setLibraryOpen(true)}
         >
           <Sliders className="size-3.5" />
-          Shortlist models
+          {tr("Shortlist models")}
         </DropdownMenuItem>
       </DropdownMenuContent>
 

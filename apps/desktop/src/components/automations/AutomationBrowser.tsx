@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode, type RefObject } from "react";
 import { ListFilter, Plus, Search, SlidersHorizontal, UserRoundPen, X } from "lucide-react";
 import { useBoardEnabled } from "@/lib/board/enabled";
@@ -17,11 +18,12 @@ export function AutomationTab({ viewsHost, alignX, page, title, create, close }:
   create?: () => void;
   close?: () => void;
 }) {
+  const tr = useTranslate();
   return viewsHost && createPortal(
-    <TabStrip alignX={alignX} label="Automation views">
+    <TabStrip alignX={alignX} label={tr("Automation views")}>
       <ItemTab active icon={<Mark source="Schedule" />} label={title}
         onPick={() => page.current?.scrollTo(0, 0)} onClose={close} />
-      {create && <IconButton label="Create from scratch" onClick={create}><Plus className="size-3.5" /></IconButton>}
+      {create && <IconButton label={tr("Create from scratch")} onClick={create}><Plus className="size-3.5" /></IconButton>}
     </TabStrip>, viewsHost);
 }
 
@@ -45,6 +47,7 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const tr = useTranslate();
   const { details, setDetails, library, setLibrary, filters, setFilters, search, setSearch, sorted, setSorted } = state;
   const boardOn = useBoardEnabled();
   const views: View[] = personal ? ["My automations", "All automations", "Scheduled"] : ["All automations", "Scheduled", ...boardOn ? ["Board" as const] : []];
@@ -57,17 +60,17 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
     { key: "status", name: "Status", options: personal ? ["Active", "Paused"] : ["Active", "Paused", "Finished"] },
   ] as const;
   const hideSearch = () => { setSearch(false); patch({ query: "" }); };
-  return <main className="auto-page" aria-label="Automations">
+  return <main className="auto-page" aria-label={tr("Automations")}>
     <header>
-      <h1 className="mr-auto">Automations</h1>
+      <h1 className="mr-auto">{tr("Automations")}</h1>
       {actions}
-      {search && <input type="search" aria-label="Search automations" autoFocus className="auto-search"
-        placeholder="Search automations and templates" value={filters.query} onChange={e => patch({ query: e.target.value })}
+      {search && <input type="search" aria-label={tr("Search automations")} autoFocus className="auto-search"
+        placeholder={tr("Search automations and templates")} value={filters.query} onChange={e => patch({ query: e.target.value })}
         onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hideSearch(); } }} />}
-      <IconButton label={search ? "Close search" : "Search automations"} onClick={search ? hideSearch : () => setSearch(true)}>
+      <IconButton label={search ? tr("Close search") : tr("Search automations")} onClick={search ? hideSearch : () => setSearch(true)}>
         {search ? <X /> : <Search />}
       </IconButton>
-      <IconButton label="New automation" onClick={create}><Plus /></IconButton>
+      <IconButton label={tr("New automation")} onClick={create}><Plus /></IconButton>
     </header>
     <div ref={page} className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay p-2">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -75,9 +78,9 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
           onClick={() => patch({ view, source: personal ? filters.source : undefined })}>{view}</button>)}
         <div className="ml-auto flex gap-1.5">
           <DropdownMenu>
-            <DropdownMenuTrigger className="auto-pill" aria-label="Filter automations"><ListFilter /></DropdownMenuTrigger>
+            <DropdownMenuTrigger className="auto-pill" aria-label={tr("Filter automations")}><ListFilter /></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="workspace-menu w-44">
-              <DropdownMenuLabel>Filter by</DropdownMenuLabel>
+              <DropdownMenuLabel>{tr("Filter by")}</DropdownMenuLabel>
               {groups.map(({ name, key, options }) => <DropdownMenuSub key={key}>
                 <DropdownMenuSubTrigger>{name}</DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="workspace-menu w-44">
@@ -88,35 +91,35 @@ export function AutomationBrowser({ page, state, projects, personal, create, cho
                 </DropdownMenuSubContent>
               </DropdownMenuSub>)}
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => setFilters({ view: "All automations", query: "" })}>Clear filters</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setFilters({ view: "All automations", query: "" })}>{tr("Clear filters")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <DropdownMenu>
-            <DropdownMenuTrigger className="auto-pill" aria-label="Display options"><SlidersHorizontal /></DropdownMenuTrigger>
+            <DropdownMenuTrigger className="auto-pill" aria-label={tr("Display options")}><SlidersHorizontal /></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="workspace-menu w-52">
-              <DropdownMenuCheckboxItem checked={details} onCheckedChange={setDetails}>Show descriptions</DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem checked={library} onCheckedChange={setLibrary}>Show templates</DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem checked={sorted} onCheckedChange={setSorted}>Sort by name</DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem checked={details} onCheckedChange={setDetails}>{tr("Show descriptions")}</DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem checked={library} onCheckedChange={setLibrary}>{tr("Show templates")}</DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem checked={sorted} onCheckedChange={setSorted}>{tr("Sort by name")}</DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
-        {filters.view === "My automations" && <button className="auto-filter" aria-label="Remove creator filter" onClick={() => patch({ view: "All automations" })}>
-          <UserRoundPen /> Creator <span>is</span> Me <X />
+        {filters.view === "My automations" && <button className="auto-filter" aria-label={tr("Remove creator filter")} onClick={() => patch({ view: "All automations" })}>
+          <UserRoundPen /> {tr("Creator")} <span>{tr("is")}</span> {tr("Me")} <X />
         </button>}
-        {groups.map(({ key, name }) => filters[key] && <button className="auto-filter" key={key} aria-label={"Remove " + name + " filter"}
-          onClick={() => patch({ [key]: undefined })}>{name} <span>is</span> {key === "project" ? projectName(filters[key]) : filters[key]} <X /></button>)}
+        {groups.map(({ key, name }) => filters[key] && <button className="auto-filter" key={key} aria-label={(tr("Remove") + " ") + name + " filter"}
+          onClick={() => patch({ [key]: undefined })}>{name} <span>{tr("is")}</span> {key === "project" ? projectName(filters[key]) : filters[key]} <X /></button>)}
       </div>
       {children}
       {library && shown.length > 0 && <section>
-        <h3 className="auto-section">Templates <span className="text-muted-foreground">{shown.length}</span></h3>
+        <h3 className="auto-section">{tr("Templates")} <span className="text-muted-foreground">{shown.length}</span></h3>
         {shown.map(t => <button key={t.name} disabled={!available(t)} className="auto-row auto-template"
           onClick={() => choose(t)}>
           <Mark source={t.source} /><strong>{t.name}</strong>
           {details && <span className="truncate text-muted-foreground">{t.description}</span>}
           <span className="auto-badge ml-auto"><Mark source={t.source} />{t.source}</span>
-          {!available(t) && <span className="auto-badge">{t.source === "Sentry" ? "Coming soon" : "Unavailable"}</span>}
+          {!available(t) && <span className="auto-badge">{t.source === "Sentry" ? tr("Coming soon") : tr("Unavailable")}</span>}
         </button>)}
       </section>}
     </div>

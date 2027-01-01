@@ -1,3 +1,4 @@
+import { useTranslate, translate } from "@/lib/i18n";
 import { IS_MAC } from "@/lib/platform";
 import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
@@ -44,11 +45,6 @@ type SlashState = { from: number; to: number; query: string; index: number; left
 type Floating = { left: number; top: number };
 
 const headingLevels = [1, 2, 3, 4, 5, 6] as const;
-const textStyles = [
-  { value: "paragraph", label: "Text" },
-  ...headingLevels.map((value) => ({ value, label: `Heading ${value}` })),
-] as const;
-
 function Tool({ label, Icon, active, disabled, onClick }: {
   label: string; Icon: LucideIcon; active?: boolean; disabled?: boolean; onClick: () => void;
 }) {
@@ -56,14 +52,20 @@ function Tool({ label, Icon, active, disabled, onClick }: {
 }
 
 function FormatTools({ editor }: { editor: Editor }) {
+  const tr = useTranslate();
   const state = useEditorState({ editor, selector: ({ editor: current }) => ({
     bold: current.isActive("bold"), italic: current.isActive("italic"), strike: current.isActive("strike"), code: current.isActive("code"),
   }) });
-  return <><Tool label="Bold" Icon={Bold} active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()} /><Tool label="Italic" Icon={Italic} active={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()} /><Tool label="Strikethrough" Icon={Strikethrough} active={state.strike} onClick={() => editor.chain().focus().toggleStrike().run()} /><Tool label="Inline code" Icon={Code} active={state.code} onClick={() => editor.chain().focus().toggleCode().run()} /></>;
+  return <><Tool label={tr("Bold")} Icon={Bold} active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()} /><Tool label={tr("Italic")} Icon={Italic} active={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()} /><Tool label={tr("Strikethrough")} Icon={Strikethrough} active={state.strike} onClick={() => editor.chain().focus().toggleStrike().run()} /><Tool label={tr("Inline code")} Icon={Code} active={state.code} onClick={() => editor.chain().focus().toggleCode().run()} /></>;
 }
 
 /// Toolbar subscriptions stay here so typing cannot redraw the Spaces list or Page shell.
 function Toolbar({ editor, input, attach, expanded }: { editor: Editor; input: (kind: InputKind) => void; attach?: () => void; expanded: boolean }) {
+  const tr = useTranslate();
+  const textStyles = [
+    { value: "paragraph", label: tr("Text") },
+    ...headingLevels.map(value => ({ value, label: tr("Heading {{0}}", value) })),
+  ] as const;
   const applyingStyle = useRef(false);
   const state = useEditorState({ editor, selector: ({ editor: current }) => ({
     heading: current.getAttributes("heading").level as number | undefined,
@@ -71,10 +73,10 @@ function Toolbar({ editor, input, attach, expanded }: { editor: Editor; input: (
     undo: current.can().undo(), redo: current.can().redo(),
   }) });
   if (!expanded && !state.table && !state.codeBlock) return null;
-  return <div className="spaces-rich-toolbar" data-contextual={!expanded} role="toolbar" aria-label="Page formatting">
+  return <div className="spaces-rich-toolbar" data-contextual={!expanded} role="toolbar" aria-label={tr("Page formatting")}>
     {expanded && <>
     <SelectField
-      label="Text style"
+      label={tr("Text style")}
       disabled={state.table}
       value={headingLevels.find((level) => level === state.heading) ?? "paragraph"}
       options={textStyles}
@@ -95,30 +97,30 @@ function Toolbar({ editor, input, attach, expanded }: { editor: Editor; input: (
     />
     <span className="spaces-rich-divider" />
     <FormatTools editor={editor} />
-    <Tool label="Link" Icon={Link2} onClick={() => input("link")} />
+    <Tool label={tr("Link")} Icon={Link2} onClick={() => input("link")} />
     <span className="spaces-rich-divider" />
-    <Tool label="Bullet list" disabled={state.table} Icon={List} active={state.bullets} onClick={() => editor.chain().focus().toggleBulletList().run()} />
-    <Tool label="Numbered list" disabled={state.table} Icon={ListOrdered} active={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
-    <Tool label="Checklist" disabled={state.table} Icon={CheckSquare} active={state.tasks} onClick={() => editor.chain().focus().toggleTaskList().run()} />
-    <Tool label="Quote" disabled={state.table} Icon={Quote} active={state.quote} onClick={() => editor.chain().focus().toggleBlockquote().run()} />
-    <Tool label="Code block" disabled={state.table} Icon={SquareCode} active={state.codeBlock} onClick={() => editor.chain().focus().toggleCodeBlock().run()} />
-    <Tool label="Insert table" disabled={state.table} Icon={Table2} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
-    <Tool label="Image" disabled={state.table} Icon={ImagePlus} onClick={() => input("image")} />
-    <Tool label="Math formula" Icon={Sigma} onClick={() => input("inlineMath")} />
-    {attach && <Tool label="Attach file" disabled={state.table} Icon={Paperclip} onClick={attach} />}
+    <Tool label={tr("Bullet list")} disabled={state.table} Icon={List} active={state.bullets} onClick={() => editor.chain().focus().toggleBulletList().run()} />
+    <Tool label={tr("Numbered list")} disabled={state.table} Icon={ListOrdered} active={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
+    <Tool label={tr("Checklist")} disabled={state.table} Icon={CheckSquare} active={state.tasks} onClick={() => editor.chain().focus().toggleTaskList().run()} />
+    <Tool label={tr("Quote")} disabled={state.table} Icon={Quote} active={state.quote} onClick={() => editor.chain().focus().toggleBlockquote().run()} />
+    <Tool label={tr("Code block")} disabled={state.table} Icon={SquareCode} active={state.codeBlock} onClick={() => editor.chain().focus().toggleCodeBlock().run()} />
+    <Tool label={tr("Insert table")} disabled={state.table} Icon={Table2} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
+    <Tool label={tr("Image")} disabled={state.table} Icon={ImagePlus} onClick={() => input("image")} />
+    <Tool label={tr("Math formula")} Icon={Sigma} onClick={() => input("inlineMath")} />
+    {attach && <Tool label={tr("Attach file")} disabled={state.table} Icon={Paperclip} onClick={attach} />}
     <span className="spaces-rich-divider" />
-    <Tool label="Undo" Icon={Undo2} disabled={!state.undo} onClick={() => editor.chain().focus().undo().run()} />
-    <Tool label="Redo" Icon={Redo2} disabled={!state.redo} onClick={() => editor.chain().focus().redo().run()} />
+    <Tool label={tr("Undo")} Icon={Undo2} disabled={!state.undo} onClick={() => editor.chain().focus().undo().run()} />
+    <Tool label={tr("Redo")} Icon={Redo2} disabled={!state.redo} onClick={() => editor.chain().focus().redo().run()} />
     </>}
-    {state.codeBlock && <label className="spaces-rich-code-language">Language<input aria-label="Code language" placeholder="plain text" value={state.language} onChange={(event) => editor.commands.updateAttributes("codeBlock", { language: event.target.value.replace(/\s/g, "") || null })} /></label>}
-    {state.table && <div className="spaces-rich-table-tools" role="group" aria-label="Table actions">
-      <TableAction onClick={() => editor.chain().focus().addRowBefore().run()}>Row above</TableAction>
-      <Tool label="Add row below" Icon={Rows3} onClick={() => editor.chain().focus().addRowAfter().run()} />
-      <TableAction onClick={() => editor.chain().focus().addColumnBefore().run()}>Column before</TableAction>
-      <Tool label="Add column after" Icon={Columns3} onClick={() => editor.chain().focus().addColumnAfter().run()} />
-      <TableAction onClick={() => editor.chain().focus().deleteRow().run()}>Remove row</TableAction>
-      <TableAction onClick={() => editor.chain().focus().deleteColumn().run()}>Remove column</TableAction>
-      <Tool label="Remove table" Icon={Trash2} onClick={() => editor.chain().focus().deleteTable().run()} />
+    {state.codeBlock && <label className="spaces-rich-code-language">{tr("Language")}<input aria-label={tr("Code language")} placeholder={tr("plain text")} value={state.language} onChange={(event) => editor.commands.updateAttributes("codeBlock", { language: event.target.value.replace(/\s/g, "") || null })} /></label>}
+    {state.table && <div className="spaces-rich-table-tools" role="group" aria-label={tr("Table actions")}>
+      <TableAction onClick={() => editor.chain().focus().addRowBefore().run()}>{tr("Row above")}</TableAction>
+      <Tool label={tr("Add row below")} Icon={Rows3} onClick={() => editor.chain().focus().addRowAfter().run()} />
+      <TableAction onClick={() => editor.chain().focus().addColumnBefore().run()}>{tr("Column before")}</TableAction>
+      <Tool label={tr("Add column after")} Icon={Columns3} onClick={() => editor.chain().focus().addColumnAfter().run()} />
+      <TableAction onClick={() => editor.chain().focus().deleteRow().run()}>{tr("Remove row")}</TableAction>
+      <TableAction onClick={() => editor.chain().focus().deleteColumn().run()}>{tr("Remove column")}</TableAction>
+      <Tool label={tr("Remove table")} Icon={Trash2} onClick={() => editor.chain().focus().deleteTable().run()} />
     </div>}
   </div>;
 }
@@ -131,6 +133,7 @@ const INPUT_LABELS: Record<InputKind, string> = { link: "Edit link", image: "Ins
 
 /// A mounted editor owns its draft; echoed Markdown props never reset the caret or undo history.
 const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPageEditor(props, ref) {
+  const tr = useTranslate();
   const callbacks = useRef(props);
   callbacks.current = props;
   const initial = useRef(props.markdown);
@@ -380,21 +383,21 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
   const modifier = IS_MAC ? "⌘" : "Ctrl ";
   const alt = IS_MAC ? "⌥" : "Alt ";
   const commands: SlashItem[] = useMemo(() => [
-    ...([1, 2, 3] as const).map((level) => ({ label: `Heading ${level}`, hint: "Section title", Icon: [Heading1, Heading2, Heading3][level - 1], group: "headings", shortcut: `${modifier}${alt}${level}`, run: (current: Editor) => { current.chain().focus().setHeading({ level }).run(); } })),
-    { label: "Bulleted list", hint: "Bullet list", Icon: List, group: "lists", shortcut: `${modifier}⇧8`, run: (current) => { current.chain().focus().toggleBulletList().run(); } },
-    { label: "Numbered list", hint: "Ordered list", Icon: ListOrdered, group: "lists", shortcut: `${modifier}⇧7`, run: (current) => { current.chain().focus().toggleOrderedList().run(); } },
-    { label: "Checklist", hint: "Tasks and todos", Icon: CheckSquare, group: "lists", shortcut: `${modifier}⇧9`, run: (current) => { current.chain().focus().toggleTaskList().run(); } },
-    { label: "Insert image…", hint: "Image URL media", Icon: ImagePlus, group: "media", run: () => openInput("image") },
-    ...(props.onAttach ? [{ label: "Attach files…", hint: "Upload image or file", Icon: Paperclip, group: "media", run: () => callbacks.current.onAttach?.() }] : []),
-    { label: "Code block", hint: "Fenced code source", Icon: SquareCode, group: "blocks", shortcut: `${modifier}${alt}C`, run: (current) => { current.chain().focus().toggleCodeBlock().run(); } },
-    { label: "Diagram", hint: "Mermaid diagram source", Icon: Workflow, group: "blocks", run: (current) => { current.chain().focus().setCodeBlock({ language: "mermaid" }).run(); } },
-    { label: "LaTeX math block", hint: "Equation block formula", Icon: Sigma, group: "blocks", run: () => openInput("blockMath") },
-    { label: "Table", hint: "Rows and columns", Icon: Table2, group: "blocks", run: (current) => { current.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
-    { label: "Blockquote", hint: "Quote a passage", Icon: Quote, group: "blocks", run: (current) => { current.chain().focus().toggleBlockquote().run(); } },
-    { label: "Divider", hint: "Horizontal rule", Icon: Minus, group: "blocks", run: (current) => { current.chain().focus().setHorizontalRule().run(); } },
-    { label: "Text", hint: "Plain paragraph", Icon: Type, group: "other", shortcut: `${modifier}${alt}0`, run: (current) => { current.chain().focus().setParagraph().run(); } },
-    { label: "Inline math", hint: "Inline formula", Icon: Sigma, group: "other", run: () => openInput("inlineMath") },
-  ], [openInput, props.onAttach, modifier]);
+    ...([1, 2, 3] as const).map((level) => ({ label: tr("Heading {{0}}", level), hint: tr("Section title"), Icon: [Heading1, Heading2, Heading3][level - 1], group: "headings", shortcut: `${modifier}${alt}${level}`, run: (current: Editor) => { current.chain().focus().setHeading({ level }).run(); } })),
+    { label: tr("Bulleted list"), hint: tr("Bullet list"), Icon: List, group: "lists", shortcut: `${modifier}⇧8`, run: (current) => { current.chain().focus().toggleBulletList().run(); } },
+    { label: tr("Numbered list"), hint: tr("Ordered list"), Icon: ListOrdered, group: "lists", shortcut: `${modifier}⇧7`, run: (current) => { current.chain().focus().toggleOrderedList().run(); } },
+    { label: tr("Checklist"), hint: tr("Tasks and todos"), Icon: CheckSquare, group: "lists", shortcut: `${modifier}⇧9`, run: (current) => { current.chain().focus().toggleTaskList().run(); } },
+    { label: tr("Insert image…"), hint: tr("Image URL media"), Icon: ImagePlus, group: "media", run: () => openInput("image") },
+    ...(props.onAttach ? [{ label: tr("Attach files…"), hint: tr("Upload image or file"), Icon: Paperclip, group: "media", run: () => callbacks.current.onAttach?.() }] : []),
+    { label: tr("Code block"), hint: tr("Fenced code source"), Icon: SquareCode, group: "blocks", shortcut: `${modifier}${alt}C`, run: (current) => { current.chain().focus().toggleCodeBlock().run(); } },
+    { label: tr("Diagram"), hint: tr("Mermaid diagram source"), Icon: Workflow, group: "blocks", run: (current) => { current.chain().focus().setCodeBlock({ language: "mermaid" }).run(); } },
+    { label: tr("LaTeX math block"), hint: tr("Equation block formula"), Icon: Sigma, group: "blocks", run: () => openInput("blockMath") },
+    { label: tr("Table"), hint: tr("Rows and columns"), Icon: Table2, group: "blocks", run: (current) => { current.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
+    { label: tr("Blockquote"), hint: tr("Quote a passage"), Icon: Quote, group: "blocks", run: (current) => { current.chain().focus().toggleBlockquote().run(); } },
+    { label: tr("Divider"), hint: tr("Horizontal rule"), Icon: Minus, group: "blocks", run: (current) => { current.chain().focus().setHorizontalRule().run(); } },
+    { label: tr("Text"), hint: tr("Plain paragraph"), Icon: Type, group: "other", shortcut: `${modifier}${alt}0`, run: (current) => { current.chain().focus().setParagraph().run(); } },
+    { label: tr("Inline math"), hint: tr("Inline formula"), Icon: Sigma, group: "other", run: () => openInput("inlineMath") },
+  ], [openInput, props.onAttach, modifier, alt, tr]);
   const filtered = commands.filter((command) => `${command.label} ${command.hint}`.toLowerCase().includes(slash?.query.toLowerCase() ?? ""));
   const activeIndex = filtered.length ? ((slash?.index ?? 0) % filtered.length + filtered.length) % filtered.length : 0;
   const runSlash = (index: number) => {
@@ -412,8 +415,8 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
     event.preventDefault();
     if (!editor || !input) return;
     const value = input.value.trim();
-    if ((input.kind === "image" || input.kind === "link") && value && !/^(?:(?:https?|mailto|tel|carbon-page|carbon-asset):|[^\s:]+(?:\/|$)|[/.#])/i.test(value)) { setInputError("Enter a web address, a Page link, or a relative path."); return; }
-    if (!value && input.kind !== "link") { setInputError("Enter a value first."); return; }
+    if ((input.kind === "image" || input.kind === "link") && value && !/^(?:(?:https?|mailto|tel|carbon-page|carbon-asset):|[^\s:]+(?:\/|$)|[/.#])/i.test(value)) { setInputError(translate("Enter a web address, a Page link, or a relative path.")); return; }
+    if (!value && input.kind !== "link") { setInputError(translate("Enter a value first.")); return; }
     const chain = editor.chain().focus().setTextSelection({ from: input.from, to: input.to });
     if (input.kind === "link") {
       if (!value) chain.extendMarkRange("link").unsetLink().run();
@@ -431,13 +434,13 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
     {editor && <div className={props.showToolbar ? undefined : "spaces-rich-toolbar-anchor"}><Toolbar editor={editor} input={openInput} attach={props.onAttach} expanded={props.showToolbar ?? false} /></div>}
     {pasteMessage && <p className="spaces-rich-paste-message" role="status">{pasteMessage}</p>}
     <EditorContent editor={editor} />
-    {editor && floating && !input && <div className="spaces-rich-floating" role="toolbar" aria-label="Selected text formatting" style={{ left: floating.left, top: floating.top }}><FormatTools editor={editor} /><Tool label="Link selected text" Icon={Link2} onClick={() => openInput("link")} /></div>}
-    {slash && <div className="spaces-rich-slash" id={listId} role="listbox" aria-label="Insert block" style={{ left: slash.left, top: slash.top, maxHeight: slash.maxHeight, transform: slash.above ? "translateY(-100%)" : undefined }}>
-      {filtered.length ? filtered.map((command, index) => <button type="button" key={command.label} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} className={!slash.query && index > 0 && command.group !== filtered[index - 1].group ? "spaces-rich-slash-group" : undefined} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setSlash((previous) => previous?.index === index ? previous : previous ? { ...previous, index } : null)} onClick={() => runSlash(index)}><command.Icon aria-hidden="true" /><span>{command.label}</span>{command.shortcut && <kbd>{command.shortcut}</kbd>}</button>) : <p>No matching blocks</p>}
+    {editor && floating && !input && <div className="spaces-rich-floating" role="toolbar" aria-label={tr("Selected text formatting")} style={{ left: floating.left, top: floating.top }}><FormatTools editor={editor} /><Tool label={tr("Link selected text")} Icon={Link2} onClick={() => openInput("link")} /></div>}
+    {slash && <div className="spaces-rich-slash" id={listId} role="listbox" aria-label={tr("Insert block")} style={{ left: slash.left, top: slash.top, maxHeight: slash.maxHeight, transform: slash.above ? "translateY(-100%)" : undefined }}>
+      {filtered.length ? filtered.map((command, index) => <button type="button" key={command.label} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} className={!slash.query && index > 0 && command.group !== filtered[index - 1].group ? "spaces-rich-slash-group" : undefined} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setSlash((previous) => previous?.index === index ? previous : previous ? { ...previous, index } : null)} onClick={() => runSlash(index)}><command.Icon aria-hidden="true" /><span>{command.label}</span>{command.shortcut && <kbd>{command.shortcut}</kbd>}</button>) : <p>{tr("No matching blocks")}</p>}
     </div>}
     <Dialog open={input !== null} onOpenChange={(open) => { if (!open) { setInput(null); editor?.commands.focus(); } }}>
-      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); editor?.commands.focus(); }}><div className="spaces-rich-editor"><DialogHeader><DialogTitle>{input ? INPUT_LABELS[input.kind] : "Insert"}</DialogTitle><DialogDescription>{input?.kind === "link" ? "Enter a URL. Leave it empty to remove the link." : input?.kind === "image" ? "Use an image URL, or attach an image from the Page toolbar." : "Write the formula in LaTeX."}</DialogDescription></DialogHeader>
-        <form onSubmit={submit} className="spaces-rich-input-form"><label><span className="sr-only">{input ? INPUT_LABELS[input.kind] : "Value"}</span><input autoFocus value={input?.value ?? ""} onChange={(event) => { setInput((previous) => previous ? { ...previous, value: event.target.value } : null); setInputError(null); }} placeholder={input?.kind === "link" || input?.kind === "image" ? "https://…" : "E = mc^2"} /></label>{inputError && <p role="alert">{inputError}</p>}<Button type="submit">{input?.kind === "link" ? "Apply" : "Insert"}</Button></form></div>
+      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); editor?.commands.focus(); }}><div className="spaces-rich-editor"><DialogHeader><DialogTitle>{input ? tr(INPUT_LABELS[input.kind]) : tr("Insert")}</DialogTitle><DialogDescription>{input?.kind === "link" ? tr("Enter a URL. Leave it empty to remove the link.") : input?.kind === "image" ? tr("Use an image URL, or attach an image from the Page toolbar.") : tr("Write the formula in LaTeX.")}</DialogDescription></DialogHeader>
+        <form onSubmit={submit} className="spaces-rich-input-form"><label><span className="sr-only">{input ? tr(INPUT_LABELS[input.kind]) : tr("Value")}</span><input autoFocus value={input?.value ?? ""} onChange={(event) => { setInput((previous) => previous ? { ...previous, value: event.target.value } : null); setInputError(null); }} placeholder={input?.kind === "link" || input?.kind === "image" ? "https://…" : "E = mc^2"} /></label>{inputError && <p role="alert">{inputError}</p>}<Button type="submit">{input?.kind === "link" ? tr("Apply") : tr("Insert")}</Button></form></div>
       </DialogContent>
     </Dialog>
   </div>;

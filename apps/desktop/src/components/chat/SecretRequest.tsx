@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check, CircleSlash, Eye, EyeOff, KeyRound, Lock, TriangleAlert } from "lucide-react";
 
@@ -93,18 +94,19 @@ export default function SecretRequest({
   /// False for a split pane that does not hold focus, as on `QuestionRequest`.
   autoFocus?: boolean;
 }) {
+  const tr = useTranslate();
   const [rejected, setRejected] = useState(false);
   const { status, target } = request;
 
   if (rejected && status === "pending")
-    return <Settled request={{ ...request, status: "unconfirmed", message: "Couldn't reach Carbon. Check the hand-off status before requesting another." }} />;
+    return <Settled request={{ ...request, status: "unconfirmed", message: tr("Couldn't reach Carbon. Check the hand-off status before requesting another.") }} />;
   if (status !== "pending" && status !== "running") return <Settled request={request} />;
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4 shadow-(--shadow-card)">
       <div className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <KeyRound className="size-3.5" aria-hidden />
-        {request.target.kind === "figma_credential" ? "Connect Figma" : request.agent ? `${request.agent} requests a one-time secret` : "One-time secret"}
+        {request.target.kind === "figma_credential" ? tr("Connect Figma") : request.agent ? tr("{{0}} requests a one-time secret", request.agent) : tr("One-time secret")}
       </div>
 
       <Destination target={target} fields={request.fields} />
@@ -141,6 +143,7 @@ function PendingForm({
   onDeny: () => void;
   autoFocus: boolean;
 }) {
+  const tr = useTranslate();
   const { target, fields } = request;
   const formRef = useRef<HTMLFormElement>(null);
   // Which fields hold something, never what. Enough to arm the button.
@@ -189,7 +192,7 @@ function PendingForm({
     <form ref={formRef} data-secret-request onSubmit={submit} autoComplete="off" className="ph-no-capture mt-3 flex flex-col gap-3">
       <div className="flex max-w-md flex-col gap-2.5">
         {!!request.saved?.length && (
-          <div role="group" aria-label="Saved passwords" className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label={tr("Saved passwords")} className="flex flex-wrap items-center gap-1.5">
             {request.saved.map((login) => (
               <Button
                 key={login.id}
@@ -233,10 +236,10 @@ function PendingForm({
           <span className="flex flex-col gap-0.5">
             {/* File-only already shows the path in the box above. */}
             {fileOnly ? (
-              <span>Write and keep this file</span>
+              <span>{tr("Write and keep this file")}</span>
             ) : (
               <span>
-                Keep in <span className="font-mono text-xs">{target.path}</span>
+                {tr("Keep in")} <span className="font-mono text-xs">{target.path}</span>
               </span>
             )}
             <span className="text-xs text-muted-foreground">{request.keepBlocked ?? keepHint(fileOnly, keep)}</span>
@@ -264,7 +267,7 @@ function PendingForm({
             onDeny();
           }}
         >
-          Deny
+          {tr("Deny")}
         </Button>
         {/* Quiet and last: a deadline the reader should know of, not watch. */}
         <span
@@ -273,7 +276,7 @@ function PendingForm({
             remaining < 60_000 && "text-destructive",
           )}
         >
-          {expired ? "Expired" : `Expires in ${formatRemaining(remaining)}`}
+          {expired ? tr("Expired") : tr("Expires in {{0}}", formatRemaining(remaining))}
         </span>
       </div>
     </form>
@@ -295,6 +298,7 @@ function MaskedField({
   onFilled: (has: boolean) => void;
   onCommandEnter: () => void;
 }) {
+  const tr = useTranslate();
   const id = useId();
   const [revealed, setRevealed] = useState(false);
   // Hide again once the card stops taking input, so a value revealed for a
@@ -357,7 +361,7 @@ function MaskedField({
               size="icon-xs"
               variant="ghost"
               disabled={disabled}
-              aria-label={revealed ? `Hide ${field.label}` : `Show ${field.label}`}
+              aria-label={revealed ? tr("Hide {{0}}", field.label) : tr("Show {{0}}", field.label)}
               aria-controls={id}
               aria-pressed={revealed}
               className="absolute top-1 right-1 text-muted-foreground"
@@ -369,7 +373,7 @@ function MaskedField({
               {revealed ? <EyeOff /> : <Eye />}
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{revealed ? "Hide" : "Show"}</TooltipContent>
+          <TooltipContent>{revealed ? tr("Hide") : tr("Show")}</TooltipContent>
         </Tooltip>
       </div>
     </div>
@@ -380,7 +384,8 @@ function MaskedField({
 /// above this card is guaranteed to be on screen, so the destination has to be
 /// here in full.
 function Destination({ target, fields }: { target: SecretTarget; fields: SecretField[] }) {
-  if (target.kind === "figma_credential") return <p>Carbon credentials · Figma personal access token</p>;
+  const tr = useTranslate();
+  if (target.kind === "figma_credential") return <p>{tr("Carbon credentials · Figma personal access token")}</p>;
   if (target.kind === "browser") {
     const labels = new Map(fields.map((field) => [field.id, field.label]));
     const { scheme, host } = splitOrigin(target.origin);
@@ -428,7 +433,7 @@ function Destination({ target, fields }: { target: SecretTarget; fields: SecretF
       )}
       {target.command.length > 0 && (
         <div className="font-mono text-xs wrap-anywhere text-muted-foreground">
-          in {target.cwd}
+          {tr("in")} {target.cwd}
         </div>
       )}
     </div>

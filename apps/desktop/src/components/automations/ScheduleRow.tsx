@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
@@ -20,6 +21,7 @@ export function IntervalField({
   compact?: boolean;
   onChange: (minutes: number) => void;
 }) {
+  const tr = useTranslate();
   const [unit, setUnit] = useState<"minutes" | "hours">(minutes % 60 ? "minutes" : "hours");
   const scale = unit === "hours" ? 60 : 1;
   const [text, setText] = useState(String(minutes / scale));
@@ -33,7 +35,7 @@ export function IntervalField({
   return (
     <div className="flex items-center gap-1.5">
       <Input
-        aria-label="Interval"
+        aria-label={tr("Interval")}
         className={compact ? "auto-value w-16" : undefined}
         type="number"
         required
@@ -48,7 +50,7 @@ export function IntervalField({
         onBlur={() => setText(String(minutes / scale))}
       />
       <SelectField
-        label="Interval unit"
+        label={tr("Interval unit")}
         className={compact ? "auto-value" : "w-full"}
         value={unit}
         options={intervalOptions}
@@ -64,13 +66,14 @@ export function IntervalField({
 }
 
 export function ScheduleRow({ value, update }: { value: Schedule; update: (s: Schedule) => void }) {
+  const tr = useTranslate();
   const { frequency, weekday, time, date, timezone, every } = value;
   const set = (patch: Partial<Schedule>) => update({ ...value, ...patch });
   return (
     <>
       <Pick
         compact
-        label="Frequency"
+        label={tr("Frequency")}
         selected={frequencies[frequency]}
         options={Object.values(frequencies)}
         onPick={(label) => {
@@ -82,35 +85,35 @@ export function ScheduleRow({ value, update }: { value: Schedule; update: (s: Sc
       {frequency === "weekly" && (
         <Pick
           compact
-          label="Day"
+          label={tr("Day")}
           selected={weekdays[weekday ?? 0]}
           options={weekdays}
           onPick={(day) => set({ weekday: weekdays.indexOf(day) })}
         >
-          <span>on</span>
+          <span>{tr("on")}</span>
           {weekdays[weekday ?? 0]}
         </Pick>
       )}
       {frequency === "once" && (
-        <input type="date" required aria-label="Date" value={date ?? ""} onChange={(e) => set({ date: e.target.value })} />
+        <input type="date" required aria-label={tr("Date")} value={date ?? ""} onChange={(e) => set({ date: e.target.value })} />
       )}
       {frequency === "interval" && (
         <>
-          every <IntervalField compact minutes={every ?? 60} onChange={(every) => set({ every })} /> starting
+          {tr("every")} <IntervalField compact minutes={every ?? 60} onChange={(every) => set({ every })} /> {tr("starting")}
         </>
       )}
       <label className="inline-flex items-center gap-1.5">
-        <span className="text-muted-foreground">at</span>
+        <span className="text-muted-foreground">{tr("at")}</span>
         <input
           type="time"
           required
-          aria-label="Time"
+          aria-label={tr("Time")}
           value={time.slice(0, 5)}
           onChange={(e) => set({ time: e.target.value && e.target.value + ":00" })}
         />
       </label>
       <div className="auto-value">
-        <span>in</span>
+        <span>{tr("in")}</span>
         <TimezoneField value={timezone} onChange={(timezone) => set({ timezone })} />
       </div>
     </>

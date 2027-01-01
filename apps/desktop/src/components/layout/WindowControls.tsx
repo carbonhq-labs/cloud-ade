@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow, type Window } from "@tauri-apps/api/window";
 
@@ -32,6 +33,7 @@ const SNAP_HOVER_MS = 500;
 
 /// The Mac keeps its native traffic lights.
 export function WindowControls({ className }: { className?: string }) {
+  const tr = useTranslate();
   const [win] = useState(appWindow);
   const [maximized, setMaximized] = useState(false);
   const snapTimer = useRef<number | undefined>(undefined);
@@ -61,10 +63,10 @@ export function WindowControls({ className }: { className?: string }) {
   };
 
   const buttons = [
-    { id: "minimize", label: "Minimize", onClick: () => void win.minimize(), icon: <MinimizeGlyph /> },
+    { id: "minimize", label: tr("Minimize"), onClick: () => void win.minimize(), icon: <MinimizeGlyph /> },
     {
       id: "maximize",
-      label: maximized ? "Restore" : "Maximize",
+      label: maximized ? tr("Restore") : tr("Maximize"),
       onClick: () => {
         hoverMaximize(false);
         void win.toggleMaximize();
@@ -73,12 +75,12 @@ export function WindowControls({ className }: { className?: string }) {
       onPointerLeave: () => hoverMaximize(false),
       icon: maximized ? <RestoreGlyph /> : <MaximizeGlyph />,
     },
-    { id: "close", label: "Close", onClick: () => void win.close(), icon: <CloseGlyph />, close: true },
+    { id: "close", label: tr("Close"), onClick: () => void win.close(), icon: <CloseGlyph />, close: true },
   ];
   if (IS_WINDOWS) buttons.reverse();
 
   return (
-    <div role="group" aria-label="Window" className={cn(
+    <div role="group" aria-label={tr("Window")} className={cn(
       "window-controls flex h-(--titlebar-h) shrink-0",
       IS_WINDOWS ? "absolute top-0 left-0 z-10 items-stretch" : "items-center gap-2.5 pr-3 pl-1",
       className,

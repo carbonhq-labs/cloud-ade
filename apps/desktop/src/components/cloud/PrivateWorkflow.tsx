@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { readLocalStorage } from "@/hooks/useLocalStorage";
@@ -23,15 +24,15 @@ async function receipt<T>(workspace: string, { requestId, initial }: Pending<T>,
   while (live()) {
     if (current) {
       if (current.state === "succeeded" || current.state === "failed" || current.state === "expired") return current;
-      if (current.state !== "queued" && current.state !== "claimed") throw new Error("Unknown receipt.");
+      if (current.state !== "queued" && current.state !== "claimed") throw new Error(tr("Unknown receipt."));
       await new Promise(resolve => setTimeout(resolve, 1500));
       if (!live()) break;
     }
     current = await request<Receipt<T>>("workflows/receipt", { workspace, requestId }).catch((e): Receipt<T> => {
-      if (e?.status === 410) return { state: "expired", status: 410, message: "Receipt expired. Refresh the history before trying again." };
+      if (e?.status === 410) return { state: "expired", status: 410, message: tr("Receipt expired. Refresh the history before trying again.") };
       throw e;
     });
-    if (!current) throw new Error("Missing receipt.");
+    if (!current) throw new Error(tr("Missing receipt."));
   }
   throw new Error("Closed.");
 }
@@ -49,7 +50,7 @@ function failure(r: Receipt<unknown>) {
 export async function saveSetting<T>(workspace: string,
   action: "instructions" | "organization" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove", data: object) {
   const r = await request<Receipt<T>>("workflows/submit", { workspace, requestId: crypto.randomUUID(), action, data });
-  if (r.state !== "succeeded" || !r.result) throw new Error("Couldn’t confirm the change. Refresh and try again.");
+  if (r.state !== "succeeded" || !r.result) throw new Error(tr("Couldn’t confirm the change. Refresh and try again."));
   return r.result;
 }
 
@@ -70,6 +71,7 @@ export function useTaskWorkflow<T>(overview: Overview | undefined, workspace: st
 }
 
 export function usePrivateWorkflow<T>(overview: Overview | undefined, workspace: string, scope: string, confirmed: (result: T | undefined) => void) {
+  useLanguage();
   const key = `carbon.workflow.${import.meta.env.VITE_CARBON_CLOUD_URL}.${overview?.user.id}.${workspace}.${scope}`;
   const [pending, setPending] = useState<Pending<T> | null>(() => {
     const requestId = hasPrivateWorkflows(overview) && readLocalStorage<string | null>(key, null);
@@ -91,7 +93,7 @@ export function usePrivateWorkflow<T>(overview: Overview | undefined, workspace:
       if (r.state === "succeeded") complete(r.result);
       else setError(failure(r));
     }).catch(() => {
-      if (live) setError("Couldn’t confirm delivery. Check the receipt before trying again.");
+      if (live) setError(tr("Couldn’t confirm delivery. Check the receipt before trying again."));
     });
     return () => { live = false; };
   }, [pending, workspace, key]);
@@ -105,16 +107,16 @@ export function usePrivateWorkflow<T>(overview: Overview | undefined, workspace:
     try {
       localStorage.setItem(key, JSON.stringify(requestId));
     } catch {
-      return setError("Allow local storage to save a delivery receipt before sending.");
+      return setError(tr("Allow local storage to save a delivery receipt before sending."));
     }
     setPending(submit<T>(workspace, action, data, requestId));
   }
   const notice = error ? <div className="sticky bottom-0 grid gap-2 rounded-lg bg-background p-2">
     <p role="alert" className="text-destructive">{error}</p>
     {pending && <div className="flex gap-2">
-      <Button size="sm" onClick={() => { setError(""); setPending({ requestId: pending.requestId }); }}>Check receipt</Button>
-      <Button size="sm" variant="ghost" onClick={() => clear(pending.requestId)}>Dismiss receipt</Button>
+      <Button size="sm" onClick={() => { setError(""); setPending({ requestId: pending.requestId }); }}>{tr("Check receipt")}</Button>
+      <Button size="sm" variant="ghost" onClick={() => clear(pending.requestId)}>{tr("Dismiss receipt")}</Button>
     </div>}
-  </div> : pending && <p role="status" className="text-muted-foreground">Waiting for the private worker… You can close this view and check back later.</p>;
+  </div> : pending && <p role="status" className="text-muted-foreground">{tr("Waiting for the private worker… You can close this view and check back later.")}</p>;
   return { send, notice, pending: !!pending };
 }

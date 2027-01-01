@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw, Search } from "lucide-react";
 
@@ -42,6 +43,7 @@ export default function ModelLibraryDialog({
   onRefresh: () => void;
   loading: boolean;
 }) {
+  const tr = useTranslate();
   const [query, setQuery] = useState("");
 
   const groups = useMemo(
@@ -57,9 +59,9 @@ export default function ModelLibraryDialog({
           where that one is rows to read. */}
       <DialogContent className="flex max-h-[70vh] max-w-120 flex-col gap-3 p-0">
         <DialogHeader className="px-5 pt-5">
-          <DialogTitle>Models</DialogTitle>
+          <DialogTitle>{tr("Models")}</DialogTitle>
           <DialogDescription>
-            Turn on the ones you work with. Only those show in the picker.
+            {tr("Turn on the ones you work with. Only those show in the picker.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -74,7 +76,7 @@ export default function ModelLibraryDialog({
           <Input
             autoFocus
             value={query}
-            placeholder="Search models"
+            placeholder={tr("Search models")}
             spellCheck={false}
             // `dark:bg-transparent` as well as `bg-transparent`: the base input
             // carries `dark:bg-input/30`, the more specific rule, so a plain
@@ -91,13 +93,13 @@ export default function ModelLibraryDialog({
                 variant="ghost"
                 size="icon"
                 className="size-6 text-muted-foreground"
-                aria-label="Refresh"
+                aria-label={tr("Refresh")}
                 onClick={onRefresh}
               >
                 <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Refresh</TooltipContent>
+            <TooltipContent side="top">{tr("Refresh")}</TooltipContent>
           </Tooltip>
         </div>
 
@@ -105,10 +107,10 @@ export default function ModelLibraryDialog({
           {groups.length === 0 && (
             <p className="px-3 py-6 text-center text-ui text-muted-foreground">
               {loading
-                ? "Reading the model list…"
+                ? tr("Reading the model list…")
                 : models.length === 0
-                  ? "No models reported. Log in and refresh."
-                  : `Nothing matches “${query}”.`}
+                  ? tr("No models reported. Log in and refresh.")
+                  : tr("Nothing matches “{{0}}”.", query)}
             </p>
           )}
 

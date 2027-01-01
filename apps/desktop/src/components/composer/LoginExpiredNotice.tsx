@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, KeyRound, SquareTerminal, TriangleAlert } from "lucide-react";
 import { invoke, LOCAL, type ServerId } from "@/lib/transport";
@@ -55,6 +56,7 @@ export default function LoginExpiredNotice({
   onHandoff?: () => void;
   handoffBlocked?: boolean;
 }) {
+  const tr = useTranslate();
   const [copied, copyText] = useCopied();
   const [error, setError] = useState<string | null>(null);
   const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -71,7 +73,7 @@ export default function LoginExpiredNotice({
     } catch (err) {
       // A failed launch must not clear the block: nothing was opened, so the
       // reader has not been handed the cure yet.
-      setError(typeof err === "string" ? err : "Could not open Terminal.");
+      setError(typeof err === "string" ? err : tr("Could not open Terminal."));
       if (errorTimer.current) clearTimeout(errorTimer.current);
       errorTimer.current = setTimeout(() => setError(null), FAILED_MS);
       return;
@@ -106,7 +108,7 @@ export default function LoginExpiredNotice({
             them. */}
         <div className="min-w-0">
           <p className="truncate text-ui text-foreground">
-            {agent.label} isn&rsquo;t logged in
+            {agent.label} {tr("isn’t logged in")}
           </p>
           {agent.loginHint && (
             <p className="truncate text-ui text-muted-foreground">{agent.loginHint}</p>
@@ -115,10 +117,10 @@ export default function LoginExpiredNotice({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {onHandoff && <Button variant="ghost" size="sm" disabled={handoffBlocked} onClick={onHandoff}>Continue with another agent</Button>}
+        {onHandoff && <Button variant="ghost" size="sm" disabled={handoffBlocked} onClick={onHandoff}>{tr("Continue with another agent")}</Button>}
         <Button variant="ghost" size="sm" onClick={() => void copy()}>
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          {copied ? "Copied" : "Copy command"}
+          {copied ? tr("Copied") : tr("Copy command")}
         </Button>
 
         {/* Keyed so a settled failure starts a fresh instance: flipping `open`
@@ -142,11 +144,11 @@ export default function LoginExpiredNotice({
                 // discover after the fact than a copied string is.
                 <SquareTerminal className="size-3.5" />
               )}
-              Log in
+              {tr("Log in")}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom" className={cn(error && "max-w-xs text-wrap")}>
-            {error ?? `Runs ${agent.loginCommand} in Terminal`}
+            {error ?? tr("Runs {{0}} in Terminal", agent.loginCommand)}
           </TooltipContent>
         </Tooltip>
       </div>

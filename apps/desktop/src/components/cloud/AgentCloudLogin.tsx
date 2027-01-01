@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, LoaderCircle } from "lucide-react";
@@ -30,6 +31,7 @@ const cancel = (id: string) => void invoke("cancel_hosted_login", { id }, LOCAL)
 
 /// One agent's sign-in on Cloud: connecting it, replacing it and taking it off.
 export default function AgentCloudLogin({ overview, workspace, id }: { overview: Overview; workspace: string; id: LoginAgent }) {
+  useLanguage();
   const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -65,14 +67,14 @@ export default function AgentCloudLogin({ overview, workspace, id }: { overview:
       } catch {
         if (!live) return;
         setStep(undefined);
-        setError("This sign-in didn’t finish. Start it again.");
+        setError(tr("This sign-in didn’t finish. Start it again."));
       }
     };
     timer = setTimeout(() => void poll(), 1500);
     return () => { live = false; clearTimeout(timer); };
   }, [pending]);
 
-  if (!nativeMac) return <p>Open Carbon on your Mac to connect {name}.</p>;
+  if (!nativeMac) return <p>{tr("Open Carbon on your Mac to connect")} {name}.</p>;
 
   function reset() {
     setHeld(undefined);
@@ -117,40 +119,40 @@ export default function AgentCloudLogin({ overview, workspace, id }: { overview:
   }, "Couldn’t send this code. Start again.");
 
   return <div className="grid min-w-0 gap-2">
-    <p className="text-pretty text-muted-foreground">{offered ? about : `${name} isn’t available on Cloud right now. You can still disconnect it.`}</p>
-    {saved && !step && <p className="flex items-center gap-1.5"><Check className="size-3.5" />Saved in Cloud</p>}
+    <p className="text-pretty text-muted-foreground">{offered ? about : tr("{{0}} isn’t available on Cloud right now. You can still disconnect it.", name)}</p>
+    {saved && !step && <p className="flex items-center gap-1.5"><Check className="size-3.5" />{tr("Saved in Cloud")}</p>}
     {id === "pi" && overview.agentLogins?.includes("grok_subscription") && <p className="text-pretty text-muted-foreground">
-      {overview.versions.grok_subscription ? "Grok models in pi use your Grok Build sign-in on Cloud." : "Connect Grok Build too, and pi can use your Grok subscription on Cloud."}</p>}
+      {overview.versions.grok_subscription ? tr("Grok models in pi use your Grok Build sign-in on Cloud.") : tr("Connect Grok Build too, and pi can use your Grok subscription on Cloud.")}</p>}
     {(!step || step.state === "starting") && <div className="flex flex-wrap gap-2">
       {offered && <Button type="button" size="sm" variant={saved ? "outline" : "default"} disabled={busy} onClick={() => void start()}>
-        {step ? "Starting…" : saved ? browser ? "Sign in again" : "Check for changes" : browser ? "Sign in" : "Check sign-in"}</Button>}
-      {saved && !step && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStep({ state: "removing" })}>Disconnect from Cloud</Button>}
+        {step ? tr("Starting…") : saved ? browser ? tr("Sign in again") : tr("Check for changes") : browser ? tr("Sign in") : tr("Check sign-in")}</Button>}
+      {saved && !step && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setStep({ state: "removing" })}>{tr("Disconnect from Cloud")}</Button>}
     </div>}
     {step?.state === "pending" && <>
-      {step.login.code && <p>Check that the page shows this code: <code className="font-medium select-all">{step.login.code}</code></p>}
+      {step.login.code && <p>{tr("Check that the page shows this code:")} <code className="font-medium select-all">{step.login.code}</code></p>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={() => void openUrl(step.login.url).catch(() => setError("Couldn’t open your browser. Try again."))}>
-          Open sign-in page <ExternalLinkOutline18 /></Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>Cancel</Button>
+        <Button type="button" size="sm" onClick={() => void openUrl(step.login.url).catch(() => setError(tr("Couldn’t open your browser. Try again.")))}>
+          {tr("Open sign-in page")} <ExternalLinkOutline18 /></Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>{tr("Cancel")}</Button>
       </div>
       {!step.login.code && !step.answered && <form className="flex gap-2" onSubmit={e => { e.preventDefault(); void answer(step.login); }}>
-        <Input aria-label="Code from the sign-in page" placeholder="Paste the code from the page" autoComplete="off" spellCheck={false}
+        <Input aria-label={tr("Code from the sign-in page")} placeholder={tr("Paste the code from the page")} autoComplete="off" spellCheck={false}
           value={code} onChange={e => setCode(e.target.value)} />
-        <Button size="sm" variant="outline" disabled={busy || !code.trim()}>Continue</Button>
+        <Button size="sm" variant="outline" disabled={busy || !code.trim()}>{tr("Continue")}</Button>
       </form>}
       {(step.login.code || step.answered) && <p role="status" className="flex items-center gap-2 text-muted-foreground">
-        <LoaderCircle className="size-3.5 animate-spin" />{step.answered ? "Finishing sign-in…" : "Waiting for you to approve it…"}</p>}
+        <LoaderCircle className="size-3.5 animate-spin" />{step.answered ? tr("Finishing sign-in…") : tr("Waiting for you to approve it…")}</p>}
     </>}
     {step?.state === "checked" && <div className="flex flex-wrap items-center gap-2">
       <span className="mr-auto wrap-anywhere">{step.account.label}</span>
-      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>Cancel</Button>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>{tr("Cancel")}</Button>
       <Button type="button" size="sm" disabled={busy} onClick={() => void save(step.account.pin)}>
-        {busy ? "Saving…" : saved ? "Replace in Cloud" : "Use in Cloud"}</Button>
+        {busy ? tr("Saving…") : saved ? tr("Replace in Cloud") : tr("Use in Cloud")}</Button>
     </div>}
     {step?.state === "removing" && <div className="flex flex-wrap items-center gap-2">
-      <p className="mr-auto">New threads lose access. A machine that already has a copy may keep it until it’s deleted.</p>
-      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>Cancel</Button>
-      <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void save(null)}>Disconnect</Button>
+      <p className="mr-auto">{tr("New threads lose access. A machine that already has a copy may keep it until it’s deleted.")}</p>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>{tr("Cancel")}</Button>
+      <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void save(null)}>{tr("Disconnect")}</Button>
     </div>}
     <p className="text-xs text-pretty text-muted-foreground">{kept}</p>
     {error && <p role="alert" className="text-destructive">{error}</p>}

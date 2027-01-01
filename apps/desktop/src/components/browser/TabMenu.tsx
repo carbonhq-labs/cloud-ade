@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { CopyPlus } from "lucide-react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuItem } from "@/components/ui/context-menu";
@@ -13,6 +14,7 @@ export default function TabMenu({
   onDuplicate?: () => void;
   children: React.ReactNode;
 }) {
+  const tr = useTranslate();
   return (
     <ContextMenu>
       {children}
@@ -20,7 +22,7 @@ export default function TabMenu({
         <ContextMenuContent className="w-40">
           <ContextMenuItem className="text-ui" onSelect={onDuplicate}>
             <CopyPlus />
-            Duplicate tab
+            {tr("Duplicate tab")}
           </ContextMenuItem>
         </ContextMenuContent>
       )}
