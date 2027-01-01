@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -72,6 +72,7 @@ test("the private readiness probe is separate from traffic and the role sees onl
     for await (const chunk of req) body += chunk;
     res.end(JSON.stringify({ headers: req.headers, distinct: req.headersDistinct, raw: req.rawHeaders, body, url: req.url }));
   });
+  server.on("upgrade", (_, socket) => socket.on("end", () => socket.end()).resume().write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"));
   edge(server, { ROLE: "boat-api", ...api }, instance, fingerprint);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -83,6 +84,18 @@ test("the private readiness probe is separate from traffic and the role sees onl
   assert.equal(probe.status, 204);
   assert.equal(probe.headers.get("x-carbon-instance"), instance);
   assert.equal(probe.headers.get("x-carbon-build"), fingerprint);
+  const live = async () => (await fetch(url + "/__carbon_ready")).headers.get("x-carbon-live");
+  const open = async given => {
+    const request = get(url + "/spaces/live", { headers: { connection: "upgrade", upgrade: "websocket", ...given } });
+    return (await Promise.race([once(request, "upgrade"), once(request, "response")]))[1] ?? null;
+  };
+  assert.equal(await live(), "0");
+  assert.equal(await open({}), null);
+  const socket = await open(headers);
+  assert.equal(await live(), "1");
+  socket.destroy();
+  for (let i = 0; i < 50 && await live() !== "0"; i++);
+  assert.equal(await live(), "0");
   const denied = await fetch(url + "/__carbon_ready", { headers });
   assert.equal(denied.status, 404);
   assert(!denied.headers.has("x-carbon-instance"));

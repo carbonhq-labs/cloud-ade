@@ -1,5 +1,7 @@
 import { boatWindow } from "../boatWindow.mjs";
 
+/** How long a container runs once nothing asks anything of it. */
+const idle = 180_000;
 const ports = { "boat-api": "4719", "boat-billing": "4720", "boat-setup": "4721", "boat-worker": "4722" };
 const secrets = {
   "boat-api": ["IDENTITY_SECRET", "DISPATCH_SECRET"],
@@ -74,11 +76,27 @@ export async function environment({ ROLE, SHARED, BUILD, ROLE_ENV, MAIL_TOKEN, B
   return env;
 }
 
+const ask = port => port.fetch("http://container/__carbon_ready", { redirect: "manual", signal: AbortSignal.timeout(1000) }).catch(() => null);
+
 export class RoleProcess {
-  constructor(container, bindings, health) {
+  /** `watch` has `stay` called within a minute. */
+  constructor(container, bindings, health, watch = async () => {}) {
     this.container = container;
     this.bindings = bindings;
     this.health = health;
+    this.watch = watch;
+  }
+
+  /**
+   * An open WebSocket only passes through here, which Cloudflare does not count as use: the container would stop under
+   * it. Accepting it here would count, but would also hold in memory whatever a slow reader leaves unread.
+   */
+  async stay() {
+    if (!this.container.running) return;
+    const probe = await ask(this.container.getTcpPort(8080));
+    if (probe && !Number(probe.headers.get("x-carbon-live"))) return;
+    if (probe) await this.container.setInactivityTimeout(idle);
+    await this.watch();
   }
 
   ready() {
@@ -114,20 +132,18 @@ export class RoleProcess {
         await container.interceptOutboundHttp("carbon-files.invalid", this.bindings.WORKSPACE_FILES);
       }
       container.start({ env, enableInternet: true });
-      await container.setInactivityTimeout(180_000);
+      await container.setInactivityTimeout(idle);
     }
     const since = state?.since ?? Date.now();
     const port = container.getTcpPort(8080);
     const deadline = Date.now() + 20_000;
     while (container.running && Date.now() < deadline) {
-      const probe = await port.fetch("http://container/__carbon_ready", {
-        redirect: "manual", signal: AbortSignal.timeout(1000),
-      }).catch(() => null);
+      const probe = await ask(port);
       await probe?.body?.cancel();
       if (probe?.status === 204) {
         if (probe.headers.get("x-carbon-build") !== env.BUILD) return this.stop(state, "build changed");
         if (probe.headers.get("x-carbon-instance") !== env.INSTANCE) return this.stop(state, "settings changed");
-        await container.setInactivityTimeout(180_000);
+        await container.setInactivityTimeout(idle);
         this.health.delete("health");
         return port;
       }
@@ -150,7 +166,9 @@ export class RoleProcess {
     const forwarded = new Request(url, request);
     forwarded.headers.delete("host");
     forwarded.headers.delete("x-carbon-stage");
-    return port.fetch(forwarded, { redirect: "manual" });
+    const response = await port.fetch(forwarded, { redirect: "manual" });
+    if (response.webSocket) await this.watch();
+    return response;
   }
 }
 

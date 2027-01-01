@@ -314,3 +314,31 @@ test("an ambiguous upstream write is never retried", async () => {
   await assert.rejects(process.fetch(webhook()), /reply lost/);
   assert.equal(calls.length, 1);
 });
+
+test("the container stays up while a live connection is open, and rests after", async () => {
+  const { process, port, container } = fixture();
+  let watched = 0, renewed = 0, live = 0;
+  process.watch = async () => { watched++; };
+  const send = port.fetch;
+  port.fetch = async (...args) => {
+    const response = await send(...args);
+    if (args[0] === "http://container/__carbon_ready") response.headers.set("x-carbon-live", String(live));
+    else Object.defineProperty(response, "webSocket", { value: {} });
+    return response;
+  };
+  await process.stay();
+  assert.deepEqual([watched, container.starts], [0, 0]);
+  await process.fetch(webhook());
+  assert.equal(watched, 1);
+  container.setInactivityTimeout = () => { renewed++; };
+  live = 2;
+  await process.stay();
+  assert.deepEqual([watched, renewed], [2, 1]);
+  live = 0;
+  await process.stay();
+  assert.deepEqual([watched, renewed], [2, 1]);
+  // One that gives no answer is asked again, on the time it has left.
+  port.fetch = async () => { throw new Error("busy"); };
+  await process.stay();
+  assert.deepEqual([watched, renewed], [3, 1]);
+});

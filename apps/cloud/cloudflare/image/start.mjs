@@ -51,9 +51,12 @@ export function edge(server, env, instance, build) {
   const [handle] = handlers;
   const origin = new URL(env.CARBON_SPLIT_URL).host;
   const upgrades = server.listeners("upgrade");
+  const live = new Set();
   server.removeAllListeners("upgrade");
   server.on("upgrade", (req, socket, head) => {
     if (!upgrades.length || req.headers["x-carbon-host"] !== origin) return socket.end("HTTP/1.1 421 Refused\r\nConnection: close\r\n\r\n");
+    live.add(socket);
+    socket.once("close", () => live.delete(socket));
     for (const upgrade of upgrades) upgrade(req, socket, head);
   });
   server.off("request", handle);
@@ -62,7 +65,7 @@ export function edge(server, env, instance, build) {
     if (req.url === "/__carbon_ready" && req.method === "GET" && host === undefined) {
       res.setHeader("Cache-Control", "no-store");
       if (!server.listening) return res.writeHead(503).end();
-      return res.writeHead(204, { "x-carbon-instance": instance, "x-carbon-build": build }).end();
+      return res.writeHead(204, { "x-carbon-instance": instance, "x-carbon-build": build, "x-carbon-live": live.size }).end();
     }
     if (req.url === "/__carbon_ready") return res.writeHead(404).end();
     if (env.ROLE === "boat-worker"
