@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { isAbsolutePath } from "@/lib/paths";
 import { useEffect, useMemo, useState } from "react";
 import { FileText, Globe, Image, Video } from "lucide-react";
@@ -18,6 +19,7 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
   /// The Atom's transcript where the store holds none — a demo's.
   atom: Atom; session?: LibrarySession; filter: string; alphabetical: boolean;
 }) {
+  const tr = useTranslate();
   const session = useSession(atom.sessionId) ?? handed;
   const { server, path: folder } = splitPath(atom.folder);
   const there = (path: string) => qualify(path, server);
@@ -45,7 +47,7 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
   if (alphabetical) matches.sort((a, b) => a.label.localeCompare(b.label));
   return (
     <section className="grid grid-cols-1 gap-1">
-      <h3 className="atom-section-label" title="Conversation">Conversation</h3>
+      <h3 className="atom-section-label" title={tr("Conversation")}>{tr("Conversation")}</h3>
       {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
       {matches.length ? <ul className="atom-library-list">
         {matches.map(item => {
@@ -62,7 +64,7 @@ export default function ConversationLibrary({ atom, session: handed, filter, alp
               <span className="truncate" title={item.label}>{item.label}</span></button>
           </li>;
         })}
-      </ul> : !error && <p className="atom-panel-empty">{needsHistory && history === null ? "Loading conversation…" : filter ? "No matching conversation items." : "No shared items yet."}</p>}
+      </ul> : !error && <p className="atom-panel-empty">{needsHistory && history === null ? tr("Loading conversation…") : filter ? tr("No matching conversation items.") : tr("No shared items yet.")}</p>}
       {media && <ImageLightbox images={[media]} index={0} onIndex={() => {}} onClose={() => setMedia(null)} />}
     </section>
   );

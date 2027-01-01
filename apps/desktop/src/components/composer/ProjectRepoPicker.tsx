@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ArrowUpRight, Check, RefreshCw, X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import CarbonIcon from "@/components/CarbonIcon";
@@ -44,6 +45,7 @@ const heading = "px-2.5 py-1.5 text-xs font-medium text-muted-foreground";
 export default function ProjectRepoPicker({
   server, initialQuery, repos, loading, unavailable, attached, selected, onRefresh, onBack, onContinue,
 }: Props) {
+  const tr = useTranslate();
   const id = useId();
   const [query, setQuery] = useState(initialQuery);
   const [picked, setPicked] = useState(() => selected.map(r => r.slug));
@@ -87,7 +89,7 @@ export default function ProjectRepoPicker({
   };
 
   return <>
-    <input autoFocus ref={search} role="combobox" aria-label="Search repositories" placeholder="Search repositories"
+    <input autoFocus ref={search} role="combobox" aria-label={tr("Search repositories")} placeholder={tr("Search repositories")}
       aria-expanded aria-autocomplete="list" aria-controls={id} aria-activedescendant={current && id + current.slug}
       className="h-11 w-full shrink-0 border-b border-hairline px-4 text-ui outline-none placeholder:text-muted-foreground"
       value={query} onChange={event => { setQuery(event.target.value); setActive(""); }}
@@ -113,9 +115,9 @@ export default function ProjectRepoPicker({
       {unavailable?.kind === "no_cli" || unavailable?.kind === "not_authenticated" ?
         <MissingCli kind={unavailable.kind} cwd={qualify("/", server)} loading={loading} refresh={refresh}
           lead={unavailable.kind === "no_cli" ? "Install GitHub CLI on this machine to list repositories." : "Sign in to GitHub CLI on this machine to list repositories."} />
-        : unavailable ? <p role="alert" className="p-2.5 text-destructive">{unavailable.kind === "other" ? unavailable.detail : "Couldn’t load repositories."}</p>
-        : !rows.length && <p role="status" className="p-2.5 text-muted-foreground">{loading ? "Loading repositories…" : term ? "No repositories match." : "No repositories found."}</p>}
-      <div id={id} role="listbox" aria-label="Repositories" aria-multiselectable aria-busy={loading}>
+        : unavailable ? <p role="alert" className="p-2.5 text-destructive">{unavailable.kind === "other" ? unavailable.detail : tr("Couldn’t load repositories.")}</p>
+        : !rows.length && <p role="status" className="p-2.5 text-muted-foreground">{loading ? tr("Loading repositories…") : term ? tr("No repositories match.") : tr("No repositories found.")}</p>}
+      <div id={id} role="listbox" aria-label={tr("Repositories")} aria-multiselectable aria-busy={loading}>
         {rows.map((repo, index) => {
           const pickedAt = recent[repo.slug];
           const age = pickedAt && relativeTime(pickedAt);
@@ -123,7 +125,7 @@ export default function ProjectRepoPicker({
           const checked = picked.includes(repo.slug) && !already;
           const section = !term && (index === 0 || (!pickedAt && recent[rows[index - 1].slug]));
           return <div key={repo.slug} role="presentation">
-            {section && <h3 className={heading}>{pickedAt ? "Recent" : "Repositories"}</h3>}
+            {section && <h3 className={heading}>{pickedAt ? tr("Recent") : tr("Repositories")}</h3>}
             <button type="button" role="option" aria-selected={checked} aria-label={repo.slug}
               id={id + repo.slug} tabIndex={-1} disabled={already}
               className={cn(row, repo === current && "bg-foreground/[0.075]")}
@@ -132,9 +134,9 @@ export default function ProjectRepoPicker({
               <GitHubIcon className="text-muted-foreground" />
               <span className="flex-1 truncate">{repo.slug}</span>
               <span className="shrink-0 text-xs text-muted-foreground">
-                {age && `picked ${age}${/^\d+[mhd]$/.test(age) ? " ago" : ""}`}
+                {age && tr("picked {{0}}{{1}}", age, /^\d+[mhd]$/.test(age) ? " ago" : "")}
                 {age && repo.path && " · "}
-                {already ? "Attached" : repo.path && "Cloned"}
+                {already ? tr("Attached") : repo.path && tr("Cloned")}
               </span>
               <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-sm border border-input bg-background",
                 checked && "bg-primary text-primary-foreground")}>{checked && <Check className="size-3" />}</span>
@@ -147,33 +149,33 @@ export default function ProjectRepoPicker({
         try { await external("https://github.com/settings/applications"); }
         catch (e) { setError(String(e)); }
       }}>
-        <GitHubIcon className="text-muted-foreground" />Manage repository access
+        <GitHubIcon className="text-muted-foreground" />{tr("Manage repository access")}
         <ArrowUpRight className="ml-auto size-4 text-muted-foreground" />
       </button>
       {unavailable?.kind !== "no_cli" && <button type="button" className={row} onClick={connect}>
         <GitHubIcon className="text-muted-foreground" />
-        {unavailable?.kind === "not_authenticated" ? "Sign in to GitHub" : "Sign in to another GitHub account"}
+        {unavailable?.kind === "not_authenticated" ? tr("Sign in to GitHub") : tr("Sign in to another GitHub account")}
         <ArrowUpRight className="ml-auto size-4 text-muted-foreground" />
       </button>}
-      {login && <p role="status" className="px-2.5 text-xs text-muted-foreground">Finish signing in through Terminal, then refresh repositories.</p>}
+      {login && <p role="status" className="px-2.5 text-xs text-muted-foreground">{tr("Finish signing in through Terminal, then refresh repositories.")}</p>}
       {error && <p role="alert" className="px-2.5 text-xs text-destructive">{error}</p>}
       <button type="button" disabled={loading} className={row} onClick={refresh}>
-        <RefreshCw className="size-4 text-muted-foreground" />Refresh repositories
+        <RefreshCw className="size-4 text-muted-foreground" />{tr("Refresh repositories")}
         {loading && <Spinner className="ml-auto" />}
       </button>
     </div>
     {!!hidden.length && !unavailable && <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-hairline px-4 py-2">
-      {hidden.map(repo => <Button key={repo.slug} type="button" size="sm" variant="secondary" aria-label={"Remove " + repo.slug}
+      {hidden.map(repo => <Button key={repo.slug} type="button" size="sm" variant="secondary" aria-label={(tr("Remove") + " ") + repo.slug}
         onClick={() => toggle(repo.slug)}><span className="max-w-40 truncate">{repo.slug}</span><X /></Button>)}
     </div>}
     <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-4 py-1.5 text-xs text-muted-foreground">
       <CarbonIcon className="mr-auto opacity-60" />
       <span role="status" className="truncate">
-        {choices.length ? `${choices.length} selected` : "Select a repository"}
+        {choices.length ? tr("{{0}} selected", choices.length) : tr("Select a repository")}
       </span>
-      <Button type="button" size="sm" variant="ghost" onClick={onBack}>Back <Kbd>Esc</Kbd></Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onBack}>{tr("Back")} <Kbd>Esc</Kbd></Button>
       <Button type="button" size="sm" className="text-button-primary-foreground" disabled={!ready} onClick={() => onContinue(choices)}>
-        Continue <Kbd className="bg-current/10 text-inherit">↵</Kbd>
+        {tr("Continue")} <Kbd className="bg-current/10 text-inherit">↵</Kbd>
       </Button>
     </div>
   </>;

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, ChevronUp, Cloud, Server, Laptop, Link2, LoaderCircle, MonitorSmartphone } from "lucide-react";
 import {
@@ -38,6 +39,7 @@ const padding = 10;
 const row = "rounded-lg! [&+&]:mt-0.5 min-h-7 gap-2 px-2 text-ui [&_svg]:size-3.5 [&_svg]:text-muted-foreground";
 
 function Destinations({ menu, localName }: { menu: MachineMenu; localName: string }) {
+  const tr = useTranslate();
   const manage = !menu.choices.some(choice => !choice.disabled) && menu.settings;
   return <>
     {menu.choices.map(choice => {
@@ -51,23 +53,25 @@ function Destinations({ menu, localName }: { menu: MachineMenu; localName: strin
         </span>
       </DropdownMenuItem>;
     })}
-    {!menu.choices.length && <DropdownMenuLabel className="whitespace-normal">{menu.empty ?? "Link this project on another machine to continue."}</DropdownMenuLabel>}
+    {!menu.choices.length && <DropdownMenuLabel className="whitespace-normal">{menu.empty ?? tr("Link this project on another machine to continue.")}</DropdownMenuLabel>}
     {!!menu.choices.length && (menu.link || manage) && <DropdownMenuSeparator />}
-    {menu.link && <DropdownMenuItem className={row} onSelect={menu.link}><Link2 />Link another machine</DropdownMenuItem>}
-    {manage && <DropdownMenuItem className={row} onSelect={manage}><MonitorSmartphone />Manage machines</DropdownMenuItem>}
+    {menu.link && <DropdownMenuItem className={row} onSelect={menu.link}><Link2 />{tr("Link another machine")}</DropdownMenuItem>}
+    {manage && <DropdownMenuItem className={row} onSelect={manage}><MonitorSmartphone />{tr("Manage machines")}</DropdownMenuItem>}
   </>;
 }
 
 export function MoveProgress({ name }: { name: string }) {
+  const tr = useTranslate();
   return (
     <div role="status" className="mb-3 flex items-center gap-3 text-ui text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
       <MonitorSmartphone className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">Moving to <span className="font-medium text-foreground">{name}</span></span>
+      <span className="min-w-0 truncate">{tr("Moving to")} <span className="font-medium text-foreground">{name}</span></span>
     </div>
   );
 }
 
 export default function ConversationMachine({ server, menu }: { server: string; menu?: MachineMenu }) {
+  const tr = useTranslate();
   const local = useLocalServer();
   const remotes = useServers();
   const machine = server === LOCAL ? local : remotes.find(s => s.id === server);
@@ -121,11 +125,11 @@ export default function ConversationMachine({ server, menu }: { server: string; 
         </TooltipTrigger>
         {!open && <TooltipContent>{label}</TooltipContent>}
       </Tooltip>
-      <DropdownMenuContent side="top" sideOffset={6} collisionPadding={padding} aria-label="Machine"
+      <DropdownMenuContent side="top" sideOffset={6} collisionPadding={padding} aria-label={tr("Machine")}
         style={{ width: menuWidth }} className="p-0 text-ui shadow-lg">
         <div className="flex items-center gap-1.5 px-3 py-2">
           <span className="mr-auto truncate font-medium">{name}</span>
-          {dot}<span className="text-muted-foreground">{status ?? (menu?.toCloud ? "Starting" : connected ? "Awake" : machine ? "Offline" : null)}</span>
+          {dot}<span className="text-muted-foreground">{status ?? (menu?.toCloud ? tr("Starting") : connected ? tr("Awake") : machine ? tr("Offline") : null)}</span>
         </div>
         {connected && server !== LOCAL && <MachineUsage key={server} server={server} />}
         {menu && <div className="border-t p-1">

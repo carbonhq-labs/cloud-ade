@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { IS_MAC } from "@/lib/platform";
 import { useEffect, useRef, type ReactNode } from "react";
 import { CornerDownLeft } from "lucide-react";
@@ -108,6 +109,7 @@ export default function PickerMenu<T>({
   /// Names ⌘⏎ in the hint row, for the one picker that keeps the list open on it.
   keepOpenHint?: boolean;
 }) {
+  const tr = useTranslate();
   const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   /// The last position the pointer was actually at. Compared against, not
@@ -193,21 +195,21 @@ export default function PickerMenu<T>({
       <KbdGroup>
         <Kbd>↑</Kbd>
         <Kbd>↓</Kbd>
-        <span className="ml-0.5">navigate</span>
+        <span className="ml-0.5">{tr("navigate")}</span>
       </KbdGroup>
       <KbdGroup>
         <Kbd>
           <CornerDownLeft strokeWidth={2} />
         </Kbd>
-        <span className="ml-0.5">select</span>
+        <span className="ml-0.5">{tr("select")}</span>
       </KbdGroup>
       {keepOpenHint && (
         <KbdGroup>
-          <Kbd>{IS_MAC ? "⌘" : "Ctrl"}</Kbd>
+          <Kbd>{IS_MAC ? "⌘" : tr("Ctrl")}</Kbd>
           <Kbd>
             <CornerDownLeft strokeWidth={2} />
           </Kbd>
-          <span className="ml-0.5">add another</span>
+          <span className="ml-0.5">{tr("add another")}</span>
         </KbdGroup>
       )}
     </div>

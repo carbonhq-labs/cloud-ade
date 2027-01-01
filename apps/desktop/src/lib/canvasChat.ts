@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import type { ApprovalPolicy, Effort, ModelId, SessionIndexItem } from "@/types/events";
 import { createContext, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { channel } from "./channel";
@@ -87,9 +88,9 @@ export function useCanvasChat(key: string | null) {
 export type CanvasChatDock = NonNullable<ReturnType<typeof useCanvasChat>>;
 
 export function tabTitle(tab: CanvasChatTab, dock: CanvasChatDock, items: SessionIndexItem[]) {
-  if (tab.id === dock.tabs[0].id) return "Canvas chat";
+  if (tab.id === dock.tabs[0].id) return translate("Canvas chat");
   return (
-    items.find((i) => i.sessionId === tab.id)?.title ?? (tab.draft ? "New conversation" : "Conversation")
+    items.find((i) => i.sessionId === tab.id)?.title ?? translate(tab.draft ? "New conversation" : "Conversation")
   );
 }
 

@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { draftTitle } from "@/hooks/useDrafts";
 import { useContext, useEffect, useEffectEvent, useMemo, useState, type ComponentProps, type ContextType } from "react";
 import { ArrowUpRight, Cloud, FolderMinus, Laptop, Server, MessagesSquare, Send, Square, UserRoundX } from "lucide-react";
@@ -181,6 +182,7 @@ function Notices({ cards }: ComponentProps<UI["Notices"]>) {
 
 const subscribe = () => () => {};
 export function useDesktopWorkspace(atoms: Atom[] | undefined, items: Thread[]) {
+  useLanguage();
   const [tabs,setTabs] = useState<Record<string, { ids: string[]; selected?: string; listClosed?: boolean }>>({});
   return useMemo((): UI => {
     const isAtom = (id: string) => !!atoms?.some(a => a.sessionId === id);
@@ -217,7 +219,7 @@ export function useDesktopWorkspace(atoms: Atom[] | undefined, items: Thread[]) 
             }),
           }));
           if (state?.listClosed && current) return childTabs;
-          return [{ key: "threads", label: "Threads", icon: <MessagesSquare size={14}/>, active: !current,
+          return [{ key: "threads", label: tr("Threads"), icon: <MessagesSquare size={14}/>, active: !current,
             pick: () => select(owner), close: () => {
               if (!open.length) return;
               setTabs(prev => ({ ...prev, [owner]: { ...state, selected: current ?? open[0].sessionId, listClosed: true } }));

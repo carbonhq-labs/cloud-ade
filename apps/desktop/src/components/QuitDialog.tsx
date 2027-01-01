@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -27,6 +28,7 @@ import {
 /// nobody builds a habit around. Sessions live in the background server, so
 /// Quit leaves them running and Quit completely stops that server too.
 export default function QuitDialog() {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const [stopError, setStopError] = useState("");
   const [stopping, setStopping] = useState(false);
@@ -79,11 +81,11 @@ export default function QuitDialog() {
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>Quit Carbon?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Quit Carbon?")}</AlertDialogTitle>
           <AlertDialogDescription>
             {tray
-              ? "Hide to tray keeps Carbon running in the background. Quit leaves sessions and terminals running. Quit completely stops them."
-              : "Sessions and terminals keep running in the background. Quit completely stops local sessions and your terminal tabs."}
+              ? tr("Hide to tray keeps Carbon running in the background. Quit leaves sessions and terminals running. Quit completely stops them.")
+              : tr("Sessions and terminals keep running in the background. Quit completely stops local sessions and your terminal tabs.")}
           </AlertDialogDescription>
           {stopError && <p role="alert" className="text-sm text-destructive">{stopError}</p>}
         </AlertDialogHeader>
@@ -103,17 +105,17 @@ export default function QuitDialog() {
               });
             }}
           >
-            Quit completely
+            {tr("Quit completely")}
           </AlertDialogAction>
           <div className="flex gap-2">
-            <AlertDialogCancel disabled={stopping}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={stopping}>{tr("Cancel")}</AlertDialogCancel>
             {tray && (
               <AlertDialogAction disabled={stopping} variant="ghost" onClick={() => void getCurrentWindow().hide()}>
-                Hide to tray
+                {tr("Hide to tray")}
               </AlertDialogAction>
             )}
             <AlertDialogAction disabled={stopping} ref={quitRef} onClick={() => void invoke("confirm_quit", { stopSessions: false })}>
-              Quit
+              {tr("Quit")}
             </AlertDialogAction>
           </div>
         </AlertDialogFooter>

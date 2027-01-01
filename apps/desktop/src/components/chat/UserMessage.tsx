@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Image } from "lucide-react";
 import { useContext, type CSSProperties } from "react";
 
@@ -114,6 +115,7 @@ export default function UserMessage({
   /// the attribution as a plain line rather than hiding it.
   onOpenSession?: (sessionId: string) => void;
 }) {
+  const tr = useTranslate();
   // The recorded one wins where there is one. A fork carries its parent's
   // conversation into a different tree, so a mention resolved against the
   // session's own cwd there would open the fork's copy of the file rather than
@@ -182,11 +184,11 @@ export default function UserMessage({
           disabled={!onOpenSession}
           className="message-sender flex max-w-[85%] cursor-pointer items-center gap-1 text-ui text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
         >
-          {atom && <span className="shrink-0">Message from</span>}
+          {atom && <span className="shrink-0">{tr("Message from")}</span>}
           <SessionAvatar sessionId={from.sessionId} name={from.title} />
           <span className="truncate">
             {from.title}
-            {from.machine && ` on ${from.machine}`}
+            {from.machine && tr(" on {{0}}", from.machine)}
           </span>
         </button>
       )}
@@ -212,7 +214,7 @@ export default function UserMessage({
       {/* Keep the untruncated quote from sizing the grid columns for the reply and its actions. */}
       {reply?.quote && (
         <div className="flex w-full justify-end [contain:inline-size]">
-          <blockquote aria-label="Quoted message" className="atom-quoted-message">{reply.quote}</blockquote>
+          <blockquote aria-label={tr("Quoted message")} className="atom-quoted-message">{reply.quote}</blockquote>
         </div>
       )}
       {body && (
@@ -405,13 +407,13 @@ export default function UserMessage({
       {missing.map((image, i) => (
         <span key={i} className="flex items-center gap-1.5 text-chat text-muted-foreground">
           <Image className="size-3.5 shrink-0" />
-          <span className="truncate">{image.path ? shortenPath(image.path) : "image"}</span>
+          <span className="truncate">{image.path ? shortenPath(image.path) : tr("image")}</span>
         </span>
       ))}
 
       {uploading !== null ? (
         <span className="pr-1 text-ui text-muted-foreground tabular-nums">
-          Uploading {Math.floor(uploading * 100)}%
+          {tr("Uploading")} {Math.floor(uploading * 100)}%
         </span>
       ) : (
         // Markdown and sigils copied raw — what was typed, not what was drawn.

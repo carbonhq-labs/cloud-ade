@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CodeBlock, CodeBlockCopyButton, type CustomRenderer, type CustomRendererProps, type DiagramPlugin } from "streamdown";
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
@@ -112,7 +113,7 @@ export function drawMermaid(code: string, dark: boolean): Promise<string> {
     const template = document.createElement("template");
     template.innerHTML = markup;
     const diagram = template.content.querySelector("svg");
-    if (!diagram) throw new Error("Mermaid drew nothing");
+    if (!diagram) throw new Error(translate("Mermaid drew nothing"));
     const svg = new XMLSerializer().serializeToString(diagram).replaceAll("&nbsp;", "&#160;");
     drawn.set(key, svg);
     if (drawn.size > DRAWN_LIMIT) drawn.delete(drawn.keys().next().value!);
@@ -126,13 +127,15 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 // Keep rendered SVG outside the app DOM, including Mermaid's IDs and styles.
 function DiagramImage({ svg, full = false, onError }: { svg: string; full?: boolean; onError: () => void }) {
+  const tr = useTranslate();
   const src = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, [svg]);
   const width = Number(/\bviewBox="[^ ]+ [^ ]+ ([\d.]+) /.exec(svg)?.[1]);
-  return <img src={src} alt="Mermaid diagram" width={Number.isFinite(width) ? Math.ceil(width) : undefined}
+  return <img src={src} alt={tr("Mermaid diagram")} width={Number.isFinite(width) ? Math.ceil(width) : undefined}
     className={full ? "max-w-none" : "max-w-full"} onError={onError} />;
 }
 
 function MermaidBlock({ code, language, isIncomplete }: CustomRendererProps) {
+  const tr = useTranslate();
   const dark = useTheme().resolvedMode === "dark";
   const key = `${dark ? "dark" : "light"}\n${code}`;
   const [result, setResult] = useState<{ key: string; svg?: string; failed?: boolean }>(() => {
@@ -160,7 +163,7 @@ function MermaidBlock({ code, language, isIncomplete }: CustomRendererProps) {
   if (current?.failed) {
     return (
       <div className="my-3 flex flex-col gap-1.5" data-rich-block="mermaid">
-        <p className="pl-0.5 text-xs text-muted-foreground" role="status">This diagram could not be drawn. Its source is below.</p>
+        <p className="pl-0.5 text-xs text-muted-foreground" role="status">{tr("This diagram could not be drawn. Its source is below.")}</p>
         <Source code={code} language={language} />
       </div>
     );
@@ -170,12 +173,12 @@ function MermaidBlock({ code, language, isIncomplete }: CustomRendererProps) {
     <Frame
       name="Diagram"
       views={[
-        { label: "Diagram", active: !source, onSelect: () => setSource(false) },
-        { label: "Source", active: source, onSelect: () => setSource(true) },
+        { label: tr("Diagram"), active: !source, onSelect: () => setSource(false) },
+        { label: tr("Source"), active: source, onSelect: () => setSource(true) },
       ]}
       actions={
         svg && !source ? (
-          <IconAction label="Expand diagram" onClick={() => setExpanded(true)}>
+          <IconAction label={tr("Expand diagram")} onClick={() => setExpanded(true)}>
             <Maximize2 />
           </IconAction>
         ) : null
@@ -192,17 +195,17 @@ function MermaidBlock({ code, language, isIncomplete }: CustomRendererProps) {
         <Dialog open={expanded} onOpenChange={setExpanded}>
           <DialogContent className="flex max-h-[90vh] w-[90vw] max-w-[90vw] flex-col sm:max-w-[90vw]">
             <DialogHeader>
-              <DialogTitle>Diagram</DialogTitle>
-              <DialogDescription className="sr-only">The diagram at a size you choose.</DialogDescription>
+              <DialogTitle>{tr("Diagram")}</DialogTitle>
+              <DialogDescription className="sr-only">{tr("The diagram at a size you choose.")}</DialogDescription>
             </DialogHeader>
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <IconAction label="Zoom out" onClick={() => setZoom((z) => Math.max(0, z - 1))}>
+              <IconAction label={tr("Zoom out")} onClick={() => setZoom((z) => Math.max(0, z - 1))}>
                 <ZoomOut />
               </IconAction>
               <Button type="button" size="xs" variant="ghost" className="w-12 tabular-nums" onClick={() => setZoom(2)}>
                 {Math.round(ZOOMS[zoom] * 100)}%
               </Button>
-              <IconAction label="Zoom in" onClick={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))}>
+              <IconAction label={tr("Zoom in")} onClick={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))}>
                 <ZoomIn />
               </IconAction>
             </div>
@@ -230,6 +233,7 @@ export function svgImageSrc(code: string): string | null {
 }
 
 function SvgBlock({ code, language, isIncomplete }: CustomRendererProps) {
+  const tr = useTranslate();
   const [source, setSource] = useState(false);
   const [broken, setBroken] = useState<string | null>(null);
   const src = isIncomplete ? null : svgImageSrc(code);
@@ -238,15 +242,15 @@ function SvgBlock({ code, language, isIncomplete }: CustomRendererProps) {
     <Frame
       name="SVG"
       views={[
-        { label: "Image", active: !source, onSelect: () => setSource(false) },
-        { label: "Source", active: source, onSelect: () => setSource(true) },
+        { label: tr("Image"), active: !source, onSelect: () => setSource(false) },
+        { label: tr("Source"), active: source, onSelect: () => setSource(true) },
       ]}
     >
       {source ? (
         <Source code={code} language={language} />
       ) : (
         <div className="flex justify-center rounded-lg border border-border/60 bg-background p-3">
-          <img src={src} alt="SVG preview" className="max-h-96 max-w-full object-contain" onError={() => setBroken(src)} />
+          <img src={src} alt={tr("SVG preview")} className="max-h-96 max-w-full object-contain" onError={() => setBroken(src)} />
         </div>
       )}
     </Frame>
@@ -254,6 +258,7 @@ function SvgBlock({ code, language, isIncomplete }: CustomRendererProps) {
 }
 
 function MarkdownFenceBlock({ code, language, isIncomplete, render }: CustomRendererProps & { render: (text: string) => ReactNode }) {
+  const tr = useTranslate();
   // Source first: a Markdown fence is usually an example meant to be copied.
   const [preview, setPreview] = useState(false);
   if (isIncomplete || !code.trim()) return <Source code={code} language={language} isIncomplete={isIncomplete} />;
@@ -261,8 +266,8 @@ function MarkdownFenceBlock({ code, language, isIncomplete, render }: CustomRend
     <Frame
       name="Markdown"
       views={[
-        { label: "Source", active: !preview, onSelect: () => setPreview(false) },
-        { label: "Preview", active: preview, onSelect: () => setPreview(true) },
+        { label: tr("Source"), active: !preview, onSelect: () => setPreview(false) },
+        { label: tr("Preview"), active: preview, onSelect: () => setPreview(true) },
       ]}
     >
       {preview ? (

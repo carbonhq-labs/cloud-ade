@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useMemo, useRef, type FocusEvent, type ReactNode } from "react";
 import { SettingReport, settingReporter } from "@/lib/settingReport";
 
@@ -42,6 +43,7 @@ export default function SettingRow({
   trailing?: ReactNode;
   children: ReactNode;
 }) {
+  const tr = useTranslate();
   const report = useMemo(() => settingReporter(label), [label]);
   // A text field reports once on leaving it changed, never per keystroke, and
   // never with what was typed.
@@ -64,7 +66,7 @@ export default function SettingRow({
       htmlFor={asGroup ? undefined : id}
       className="text-ui font-medium"
     >
-      {label}
+      {tr(label)}
     </label>
   );
   const descriptionEl = description && (

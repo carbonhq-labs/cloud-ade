@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Plus } from "lucide-react";
 
 import { spaceTabIcon, spaceTabTitle } from "@/components/spaces/sections";
@@ -29,6 +30,7 @@ export default function SpaceTabs({ state, projects, active, onClose, alignX = 0
   onClose: (id: string) => void;
   alignX?: number;
 }) {
+  const tr = useTranslate();
   const { tabs } = state;
   const drag = useDragReorder(
     tabs,
@@ -72,14 +74,14 @@ export default function SpaceTabs({ state, projects, active, onClose, alignX = 0
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label="New tab"
+            aria-label={tr("New tab")}
             onClick={() => editSpaceTabs((s) => addSpaceTab(s, newSpaceTabId()))}
             className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
           >
             <Plus className="size-3.5" />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">New tab</TooltipContent>
+        <TooltipContent side="bottom">{tr("New tab")}</TooltipContent>
       </Tooltip>
     </TabStrip>
   );

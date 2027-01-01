@@ -1,3 +1,4 @@
+import { displayLocale, translate } from "@/lib/i18n";
 import type { SubscriptionUsage } from "@/types/events";
 
 export const USAGE_FRESH_MS = 2 * 60_000;
@@ -48,14 +49,15 @@ export function combinedRemaining(rows: SubscriptionUsage[], now: number): { per
 /// `verb` is "Updates" on the home card, whose one line sits under a combined
 /// figure that moves at the soonest reset without going back to full.
 export function resetLabel(reset: string | null, now: number, verb = "Resets"): string {
-  if (!reset) return "Reset time unavailable";
+  if (!reset) return translate("Reset time unavailable");
   const time = Date.parse(reset);
-  if (!Number.isFinite(time)) return "Reset time unavailable";
+  if (!Number.isFinite(time)) return translate("Reset time unavailable");
   const minutes = Math.ceil((time - now) / 60_000);
-  if (minutes <= 0) return "Reset reached · refresh usage";
-  if (minutes < 60) return `${verb} in ${minutes}m`;
-  if (minutes < 24 * 60) return `${verb} in ${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`;
-  return `${verb} ${new Date(time).toLocaleDateString(undefined, {
+  if (minutes <= 0) return translate("Reset reached · refresh usage");
+  const label = translate(verb);
+  if (minutes < 60) return translate("{{0}} in {{1}}", label, `${minutes}m`);
+  if (minutes < 24 * 60) return translate("{{0}} in {{1}}", label, `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`);
+  return `${label} ${new Date(time).toLocaleDateString(displayLocale(), {
     ...(minutes < 7 * 24 * 60 ? { weekday: "short" as const } : { month: "short" as const, day: "numeric" as const }),
     hour: "numeric", minute: "2-digit",
   })}`;

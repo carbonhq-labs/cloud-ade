@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import {
   createInstance, createReveal, destroyInstance, PRESETS, setInstanceVisible,
   updateInstanceSize, type Instance,
@@ -10,6 +11,7 @@ export default function ImageGenerationEffect({ src, onFinish }: {
   src?: string | null;
   onFinish: () => void;
 }) {
+  const tr = useTranslate();
   const { resolvedMode } = useTheme();
   const card = useRef<HTMLDivElement>(null);
   const shader = useRef<HTMLCanvasElement>(null);
@@ -59,7 +61,7 @@ export default function ImageGenerationEffect({ src, onFinish }: {
     <div
       ref={card}
       role="status"
-      aria-label={src ? "Revealing generated image" : "Generating image"}
+      aria-label={src ? tr("Revealing generated image") : tr("Generating image")}
       className="relative max-w-full self-start overflow-hidden rounded-md"
       style={{
         width: image ? image.naturalWidth * scale : 320,

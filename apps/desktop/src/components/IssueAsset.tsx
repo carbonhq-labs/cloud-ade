@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { invoke } from "@/lib/transport";
@@ -190,6 +191,7 @@ export function IssueImage({ src, alt }: { src: string; alt?: string }) {
 /// the control, so the glyph on the right is a hint about what a click does
 /// rather than a second target to aim at.
 export function IssueFile({ href, name }: { href: string; name: string }) {
+  const tr = useTranslate();
   const { asset, loading } = useAsset(href);
 
   const download = () => {
@@ -219,7 +221,7 @@ export function IssueFile({ href, name }: { href: string; name: string }) {
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-chat">{name}</span>
         <span className="text-ui text-muted-foreground">
-          {loading ? "Loading…" : asset ? formatBytes(asset.bytes) : "Unavailable"}
+          {loading ? tr("Loading…") : asset ? formatBytes(asset.bytes) : tr("Unavailable")}
         </span>
       </span>
 

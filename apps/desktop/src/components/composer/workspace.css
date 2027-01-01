@@ -37,8 +37,8 @@
   }
   & .composer-input-row { padding: 8px; }
   & .workspace-bar button, & [data-composer-toolbar] button, & [data-composer-actions] button { border-radius: 9999px; }
-  & [data-composer-actions] button:enabled:is([aria-label="Send"], [aria-label="Stop and transcribe"]),
-  & [data-composer-actions]:not(:has([aria-label="Send"])) button[aria-label="Dictate"] {
+  & [data-composer-actions] button:enabled:is([data-composer-action="send"], [data-composer-action="transcribe"]),
+  & [data-composer-actions]:not(:has([data-composer-action="send"])) button[data-composer-action="dictate"] {
     color: var(--background);
     background: var(--foreground);
     box-shadow: var(--shadow-button);

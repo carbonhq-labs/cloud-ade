@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useContext, type CSSProperties } from "react";
 
 import { useChatSession } from "@/hooks/useChatSession";
@@ -42,6 +43,7 @@ export default function QueuedMessages({
   messages: QueuedPrompt[];
   onSteer?: (messageId: string) => void;
 }) {
+  const tr = useTranslate();
   const atom = useContext(AtomConversation);
   const { cwd } = useChatSession();
   const inAtom = !!atom || isAtomSession({ projectPath: cwd ?? "" }, null);
@@ -81,7 +83,7 @@ export default function QueuedMessages({
 
               {/* Guarded like the delivered bubble's: a prompt can be an
                   attachment and nothing else. */}
-              {reply?.quote && <blockquote aria-label="Quoted message" className="atom-quoted-message">{reply.quote}</blockquote>}
+              {reply?.quote && <blockquote aria-label={tr("Quoted message")} className="atom-quoted-message">{reply.quote}</blockquote>}
               {body && (
                 <div
                   className="user-bubble max-w-[85%] rounded-xl bg-card px-3 py-2 text-chat text-card-foreground"
@@ -129,7 +131,7 @@ export default function QueuedMessages({
                 gone out, and taking the prompt back would not take it back. */}
             <span className="flex items-center gap-1.5 pr-1 text-ui text-muted-foreground/60">
               {message.steer ? (
-                <span>Steering — stopping this turn</span>
+                <span>{tr("Steering — stopping this turn")}</span>
               ) : (
                 onSteer && (
                   <button
@@ -137,14 +139,14 @@ export default function QueuedMessages({
                     onClick={() => onSteer(message.id)}
                     className="rounded-sm hover:text-foreground"
                   >
-                    Steer
+                    {tr("Steer")}
                   </button>
                 )
               )}
               {i === messages.length - 1 && !message.steer && (
                 <>
                   {onSteer && <span aria-hidden>·</span>}
-                  <span>Esc to cancel</span>
+                  <span>{tr("Esc to cancel")}</span>
                 </>
               )}
             </span>

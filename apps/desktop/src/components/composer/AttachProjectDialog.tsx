@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { openCloudSettings, useCloudAccount } from "@/lib/workspaceCloud";
 import { remoteOf } from "@/lib/projectMachines";
 import { LOCAL_MACHINE_LOWER } from "@/lib/platform";
@@ -58,6 +59,7 @@ export default function AttachProjectDialog({
   /// Every route ends in the list `add_project` answers for `server`.
   onAttached: (server: ServerId, list: Project[]) => void;
 }) {
+  const tr = useTranslate();
   const remotes = useServers().filter((s) => !localOnly && s.status === "connected" && !s.id.startsWith("cloud-"));
   const choices = [LOCAL, ...remotes.map((s) => s.id)].filter((id) =>
     !linkTo || !machinesOf(linkTo).some((p) => serverOfPath(p.path) === id),
@@ -111,7 +113,7 @@ export default function AttachProjectDialog({
 
   const attach = async (run: () => Promise<Project[]>) => {
     if (busy) return;
-    if (!choices.includes(server)) return setFailure("Connect the selected machine first.");
+    if (!choices.includes(server)) return setFailure(tr("Connect the selected machine first."));
     setBusy(true);
     setFailure(null);
     try {
@@ -145,11 +147,11 @@ export default function AttachProjectDialog({
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     e?.stopPropagation();
-    if (typing && path.trim().startsWith("carbon://")) return setFailure("Enter a folder path on the selected machine.");
+    if (typing && path.trim().startsWith("carbon://")) return setFailure(tr("Enter a folder path on the selected machine."));
     if (cloning || !ready) return;
     if (typing && /^https:\/\/github\.com\//i.test(path.trim())) {
       const slug = path.trim().slice(19).replace(/\.git$/, "");
-      if (!/^[\w-]+\/[\w.-]+$/.test(slug)) return setFailure("Use a GitHub repository URL.");
+      if (!/^[\w-]+\/[\w.-]+$/.test(slug)) return setFailure(tr("Use a GitHub repository URL."));
       return attach(() => invoke<Project[]>("clone_github_repo", { slug }, server));
     }
     if (typing) return attach(() => invoke<Project[]>("add_project", { path: path.trim() }, server));
@@ -185,7 +187,7 @@ export default function AttachProjectDialog({
               title's end, and the description keeps its full measure. Drawn
               only once a server is added — with none there is no choice. */}
           <div className="flex min-h-7 items-center gap-2">
-            <DialogTitle>{linkTo ? `Link a machine to ${linkTo.name}` : "Attach project"}</DialogTitle>
+            <DialogTitle>{linkTo ? tr("Link a machine to {{0}}", linkTo.name) : tr("Attach project")}</DialogTitle>
             {(linkTo || remotes.length > 0) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -212,8 +214,8 @@ export default function AttachProjectDialog({
             )}
           </div>
           <DialogDescription>
-            Choose a repository or folder on {where}. Enter a path or a GitHub URL to add it directly.
-            {linkTo && " The same relative source folders must exist on this machine."}
+            {tr("Choose a repository or folder on")} {where}{tr(". Enter a path or a GitHub URL to add it directly.")}
+            {linkTo && tr(" The same relative source folders must exist on this machine.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -235,9 +237,9 @@ export default function AttachProjectDialog({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search repositories"
+                placeholder={tr("Search repositories")}
                 className="text-ui md:text-ui"
-                aria-label="Search repositories"
+                aria-label={tr("Search repositories")}
                 ref={search}
               />
               {/* Padded out past the rows' edges, since a scroll box clips the
@@ -245,14 +247,14 @@ export default function AttachProjectDialog({
                   with the search box. */}
               <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-1">
                 {unavailable ? (
-                  <p className="p-2 text-ui text-destructive">{unavailable.kind === "other" ? unavailable.detail : "Could not read repositories."}</p>
+                  <p className="p-2 text-ui text-destructive">{unavailable.kind === "other" ? unavailable.detail : tr("Could not read repositories.")}</p>
                 ) : !repos ? (
                   <p className="flex items-center gap-2 p-2 text-ui text-muted-foreground">
                     <Spinner className="size-3.5" />
-                    Reading your repositories…
+                    {tr("Reading your repositories…")}
                   </p>
                 ) : !shown.length ? (
-                  <p className="p-2 text-ui text-muted-foreground">{repos.length ? "No repository matches." : "No repositories."}</p>
+                  <p className="p-2 text-ui text-muted-foreground">{repos.length ? tr("No repository matches.") : tr("No repositories.")}</p>
                 ) : (
                   shown.map((r) => (
                     <RepoRow
@@ -277,8 +279,8 @@ export default function AttachProjectDialog({
         </div>
 
         {cloudReady && !localOnly && !linkTo && server === LOCAL && <div className="flex items-center justify-between gap-2 text-ui">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} />Choose workspace access after attaching</label>
-          <Button size="sm" variant="outline" type="button" onClick={() => { onClose(); openCloudSettings.emit("workspaceProjects"); }}>Empty Cloud project</Button>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} />{tr("Choose workspace access after attaching")}</label>
+          <Button size="sm" variant="outline" type="button" onClick={() => { onClose(); openCloudSettings.emit("workspaceProjects"); }}>{tr("Empty Cloud project")}</Button>
         </div>}
         {failure && <p className="text-ui whitespace-pre-wrap text-destructive">{failure}</p>}
 
@@ -289,8 +291,8 @@ export default function AttachProjectDialog({
             <Input
               value={path}
               onChange={(e) => setPath(e.target.value)}
-              placeholder={server === LOCAL ? "~/code/project or GitHub URL" : `A folder on ${where}, like ~/code/project`}
-              aria-label={`Folder on ${where}`}
+              placeholder={server === LOCAL ? "~/code/project or GitHub URL" : tr("A folder on {{0}}, like ~/code/project", where)}
+              aria-label={tr("Folder on {{0}}", where)}
               disabled={busy || !!cloning}
               className="mr-1 flex-1 text-ui md:text-ui"
               autoFocus
@@ -300,15 +302,15 @@ export default function AttachProjectDialog({
             server === LOCAL && (
               <Button type="button" variant="ghost" disabled={busy || !!cloning} onClick={() => void chooseFolder()}>
                 <Folder className="size-3.5 fill-current" />
-                Select folder
+                {tr("Select folder")}
               </Button>
             )
           )}
           <Button type="button" variant="ghost" disabled={busy || !!cloning} onClick={() => setTyping((t) => !t)}>
-            {typing ? "Cancel" : "Enter path"}
+            {typing ? tr("Cancel") : tr("Enter path")}
           </Button>
           <Button type="submit" className="ml-auto" disabled={busy || !!cloning || !ready}>
-            {cloning ? "Cloning…" : linkTo ? "Link machine" : "Attach"}
+            {cloning ? tr("Cloning…") : linkTo ? tr("Link machine") : tr("Attach")}
           </Button>
         </form>
       </DialogContent>
@@ -333,6 +335,7 @@ function RepoRow({
   disabled: boolean;
   onPick: () => void;
 }) {
+  const tr = useTranslate();
   return (
     <button
       type="button"
@@ -364,7 +367,7 @@ function RepoRow({
         </span>
         {(cloning || repo.description) && (
           <span className="truncate text-ui text-muted-foreground">
-            {cloning ? progress || "Cloning…" : repo.description}
+            {cloning ? progress || tr("Cloning…") : repo.description}
           </span>
         )}
       </span>

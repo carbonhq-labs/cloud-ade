@@ -1,3 +1,4 @@
+import { useTranslate, translate } from "@/lib/i18n";
 import { useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2 } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -12,12 +13,13 @@ import { useActivity } from "./useActivity";
 import "./activity.css";
 
 export default function Activity({ w, overview }: { w: Workspace; overview: Overview }) {
+  const tr = useTranslate();
   const { items, entries, errors, loading, retry } = useActivity(w, overview);
   return <>
-    {overview.workspaces.length > 1 && <div className="px-4"><SelectField label="Workspace" value={w.id} size="sm"
+    {overview.workspaces.length > 1 && <div className="px-4"><SelectField label={tr("Workspace")} value={w.id} size="sm"
       options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} onChange={selectWorkspace} /></div>}
     <Dashboard items={items} entries={entries} members={w.members} reviews={!!overview.codeReviews} notice={
-      loading ? "Loading activity…" : errors.length ? <>{errors.join(" and ")} activity may be incomplete. <button onClick={retry}>Retry</button></>
+      loading ? "Loading activity…" : errors.length ? <>{errors.join(" and ")} {tr("activity may be incomplete.")} <button onClick={retry}>{tr("Retry")}</button></>
         : !overview.activityReport ? "Update Carbon Cloud to include organization activity." : null
     } />
     {overview.privateTasks && <OrganizationTasks w={w} overview={overview} />}
@@ -33,6 +35,7 @@ function Avatar({ item, member }: { item?: Option; member: boolean }) {
 function Picker({ member = false, options, value, pick }: {
   member?: boolean; options: Option[]; value: string[]; pick: (value: string[]) => void;
 }) {
+  const tr = useTranslate();
   const [query, search] = useState("");
   const name = member ? "Member" : "Project";
   const all = member ? "Everyone" : "All projects";
@@ -54,7 +57,7 @@ function Picker({ member = false, options, value, pick }: {
       <Avatar member={member} item={selected[0] ?? options[0]} /><span className="truncate">{label}</span><ChevronDown size={11} />
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="activity-menu" align="end" sideOffset={4} collisionPadding={10} aria-label={name + "s"}>
-      <input type="search" aria-label={"Filter " + name.toLowerCase() + "s"} placeholder={"Filter " + name.toLowerCase() + "s"}
+      <input type="search" aria-label={(tr("Filter") + " ") + name.toLowerCase() + "s"} placeholder={(tr("Filter") + " ") + name.toLowerCase() + "s"}
         value={query} onChange={e => search(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && filtered.length === 1) {
@@ -63,36 +66,37 @@ function Picker({ member = false, options, value, pick }: {
             pick(value.includes(id) ? value.filter(v => v !== id) : [...value, id]);
           }
         }} />
-      <div>{option()}<p>{name}s</p>{filtered.map(option)}{!filtered.length && <p>No matches</p>}</div>
+      <div>{option()}<p>{name}s</p>{filtered.map(option)}{!filtered.length && <p>{tr("No matches")}</p>}</div>
     </Popover.Content></Popover.Portal>
   </Popover.Root>;
 }
 
 const ranges: Range[] = ["24h","7d","30d","90d"];
 function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: (patch: Partial<Filters>) => void }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
-  return <div className="activity-dates" role="group" aria-label="Period">
+  return <div className="activity-dates" role="group" aria-label={tr("Period")}>
     {ranges.map(range => <button key={range} aria-pressed={range === filters.range} onClick={() => apply({ range })}>{range}</button>)}
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger aria-pressed={filters.range === "Custom"}>{filters.range === "Custom" ? filters.from + " – " + filters.to : "Custom"}</Popover.Trigger>
-      <Popover.Portal><Popover.Content className="activity-menu" align="start" sideOffset={4} aria-label="Custom dates">
+      <Popover.Trigger aria-pressed={filters.range === "Custom"}>{filters.range === "Custom" ? filters.from + " – " + filters.to : tr("Custom")}</Popover.Trigger>
+      <Popover.Portal><Popover.Content className="activity-menu" align="start" sideOffset={4} aria-label={tr("Custom dates")}>
         <form onSubmit={event => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const from = String(form.get("from")), to = String(form.get("to"));
           if (from > to) {
             const field = event.currentTarget.querySelector<HTMLInputElement>("[name=to]")!;
-            field.setCustomValidity("Choose an end date on or after the start.");
+            field.setCustomValidity(translate("Choose an end date on or after the start."));
             field.reportValidity();
             return;
           }
           apply({ from, to, range: "Custom" });
           setOpen(false);
         }} onInput={e => e.currentTarget.querySelector<HTMLInputElement>("[name=to]")!.setCustomValidity("")}>
-          {(["from","to"] as const).map(key => <label key={key}>{key === "from" ? "From" : "To"}
+          {(["from","to"] as const).map(key => <label key={key}>{key === "from" ? tr("From") : tr("To")}
             <input name={key} type="date" defaultValue={filters[key]} min={day(shift(now,-364))} max={day(now)} required />
           </label>)}
-          <button type="submit">Apply</button>
+          <button type="submit">{tr("Apply")}</button>
         </form>
       </Popover.Content></Popover.Portal>
     </Popover.Root>
@@ -102,6 +106,7 @@ function Dates({ filters, now, apply }: { filters: Filters; now: number; apply: 
 export function Dashboard({ items, members, entries, reviews, notice }: {
   items: Option[]; members: Option[]; entries: Entry[]; reviews: boolean; notice?: ReactNode;
 }) {
+  const tr = useTranslate();
   const now = useMemo(() => Date.now(), [entries]);
   const [filters, set] = useState(() => defaults(now));
   const apply = (patch: Partial<Filters>) => set(prev => ({ ...prev, ...patch }));
@@ -119,9 +124,9 @@ export function Dashboard({ items, members, entries, reviews, notice }: {
     </div>
     <Summary report={report} reviews={reviews} />
     <Calendar annual={report.annual} />
-    <Chart title="Pull requests merged with Carbon vs without" report={report} names={names} kind="pulls" />
-    <Chart title="Feedback loops" report={report} names={names} kind="loops" />
-    <Chart title="Agent hours" report={report} names={names} kind="hours" />
+    <Chart title={tr("Pull requests merged with Carbon vs without")} report={report} names={names} kind="pulls" />
+    <Chart title={tr("Feedback loops")} report={report} names={names} kind="loops" />
+    <Chart title={tr("Agent hours")} report={report} names={names} kind="hours" />
     <Heatmap heat={report.heat} />
   </div>;
 }

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -47,6 +48,7 @@ export function BoardTools({
   /// New tab has no Board tab to host its tools.
   bare?: boolean;
 }) {
+  const tr = useTranslate();
   const [canvasTab, setCanvasTab] = useState(false);
   const library = useCanvasLibrary(projects, active && view === "design");
   const addCanvas = () => { settleNewTab(BOARD_TOOL_ROW, view); setCanvasTab(true); setView("design"); };
@@ -88,19 +90,19 @@ export function BoardTools({
     {active && viewsHost && createPortal(
       <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
         <ViewTabs active={active} sessionId={bare ? NEW_TAB_ROW : BOARD_TOOL_ROW} title={lead.label} chatIcon={lead.icon} closeChat={lead.close}
-          label="Board tabs" tab={lead.active ? view ?? "chat" : null} onChange={(tab) => setView(tab === "chat" ? null : tab)}
+          label={tr("Board tabs")} tab={lead.active ? view ?? "chat" : null} onChange={(tab) => setView(tab === "chat" ? null : tab)}
           alignX={alignX} siblings={siblings} repoTabs={false} onNewTab={onNewTab}
           fullTools={canvasTab && !bare ? ["design"] : EMPTY} fullTerminals={[]} closeTerminal={noop}
           availableTools={bare ? EMPTY : TOOLS} openTool={(tool) => tool === "design" ? addCanvas() : showBrowser()}
           restoreTool={(tool) => { if (tool === "design") setCanvasTab(true); }}
           closeTool={(tool) => { if (tool === "design") setCanvasTab(false); }} />
-        {showTitleTools && <div role="group" aria-label="Board tools" className="ml-auto flex shrink-0 items-center gap-0.5">
-          {onOpenTerminal && <HeaderIconButton label="Terminal" shortcut="terminal.toggle" onClick={() => onOpenTerminal("pane")}>
+        {showTitleTools && <div role="group" aria-label={tr("Board tools")} className="ml-auto flex shrink-0 items-center gap-0.5">
+          {onOpenTerminal && <HeaderIconButton label={tr("Terminal")} shortcut="terminal.toggle" onClick={() => onOpenTerminal("pane")}>
             <NewTabToolIcon tool="terminal" />
           </HeaderIconButton>}
-          <HeaderIconButton label="Browser" expanded={view === "browser"} onClick={() => showBrowser()}><NewTabToolIcon tool="browser" /></HeaderIconButton>
-          <HeaderIconButton label="Canvas" expanded={view === "design"} onClick={addCanvas}><NewTabToolIcon tool="design" /></HeaderIconButton>
-          {pages && <HeaderIconButton label="New Page" onClick={() => void addPage(false)().catch(console.error)}><NewTabToolIcon tool="page" /></HeaderIconButton>}
+          <HeaderIconButton label={tr("Browser")} expanded={view === "browser"} onClick={() => showBrowser()}><NewTabToolIcon tool="browser" /></HeaderIconButton>
+          <HeaderIconButton label={tr("Canvas")} expanded={view === "design"} onClick={addCanvas}><NewTabToolIcon tool="design" /></HeaderIconButton>
+          {pages && <HeaderIconButton label={tr("New Page")} onClick={() => void addPage(false)().catch(console.error)}><NewTabToolIcon tool="page" /></HeaderIconButton>}
         </div>}
       </div>, viewsHost)}
     {mainHost && createPortal(<>

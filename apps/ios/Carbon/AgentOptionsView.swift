@@ -9,7 +9,7 @@ struct AgentOptionPicker: View {
             LabeledContent(option.name, value: option.options.first(where: { $0.value == value })?.label ?? value)
         } else {
             Picker(option.name, selection: $value) {
-                if value.isEmpty { Text("Default").tag("") }
+                if value.isEmpty { Text(localized("Default")).tag("") }
                 if !value.isEmpty && !option.options.contains(where: { $0.value == value }) {
                     Text("\(value) (unavailable)").tag(value)
                 }
@@ -40,7 +40,7 @@ struct AgentControls: View {
             if !visible.isEmpty || failure != nil {
                 Button { showing = true } label: { Image(systemName: "slider.horizontal.3") }
                     .buttonStyle(IconButtonStyle())
-                    .accessibilityLabel("Agent settings")
+                    .accessibilityLabel(localized("Agent settings"))
                     .sheet(isPresented: $showing) { settings }
             } else {
                 // EmptyView would never mount the task that discovers these controls.
@@ -62,24 +62,24 @@ struct AgentControls: View {
                             set: { value in Task { await set(option, value: value) } }
                         ))
                         if option.pendingValue != nil {
-                            Text("Not applied").font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
+                            Text(localized("Not applied")).font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
                             if let rejection = option.rejection {
                                 Text(sentence(rejection)).foregroundStyle(Theme.destructive)
                             }
-                            Button("Discard pick") { Task { await reset(option.id) } }
+                            Button(localized("Discard pick")) { Task { await reset(option.id) } }
                         }
                     }
                     .disabled(busy || writing || !connected)
                     .opacity(busy || writing || !connected ? 0.5 : 1)
-                    if visible.isEmpty && failure == nil { Text("This agent has no settings to change.") }
+                    if visible.isEmpty && failure == nil { Text(localized("This agent has no settings to change.")) }
                 } footer: {
-                    if busy { Text("Agent settings cannot change during a turn.") }
+                    if busy { Text(localized("Agent settings cannot change during a turn.")) }
                 }
                 .listRowBackground(Theme.card)
                 if let failure {
                     Section {
                         Text(sentence(failure)).foregroundStyle(Theme.destructive)
-                        Button("Retry") { Task { await load() } }
+                        Button(localized("Retry")) { Task { await load() } }
                             .disabled(!connected || writing)
                     }
                     .listRowBackground(Theme.card)
@@ -88,10 +88,10 @@ struct AgentControls: View {
             .themedList()
             .page()
             .tint(Theme.secondary)
-            .navigationTitle("Agent settings")
+            .navigationTitle(localized("Agent settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { showing = false } }
+                ToolbarItem(placement: .confirmationAction) { Button(localized("Done")) { showing = false } }
             }
         }
     }

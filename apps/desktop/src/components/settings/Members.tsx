@@ -1,3 +1,4 @@
+import { useTranslate, dateFormatter, displayLocale } from "@/lib/i18n";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Ellipsis, RefreshCw, Search } from "lucide-react";
 import { Dialog as Primitive } from "radix-ui";
@@ -24,20 +25,21 @@ const filters = ["All roles", ...roles].map(label => ({ label, value: label }));
 const columns = ["Name", "Email", "Status", "Joined"] as const;
 type Column = typeof columns[number];
 const roleOf = (m: Member) => m.owner ? "Owner" : m.role === "admin" ? "Admin" : "Member";
-const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" });
+const month = dateFormatter("en-US", { month: "short", year: "numeric" });
 
 function MemberMenu({ member, owner, canEdit, onRole, onRemove }: {
   member: Member; owner: boolean; canEdit: boolean; onRole: (role: string) => void; onRemove: () => void;
 }) {
+  const tr = useTranslate();
   const role = roleOf(member);
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size="icon-sm" aria-label={"Actions for " + member.name}
+      <Button variant="ghost" size="icon-sm" aria-label={(tr("Actions for") + " ") + member.name}
         className="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"><Ellipsis /></Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="member-menu w-48" collisionPadding={8}>
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger className="h-7 px-2 text-ui">Set role</DropdownMenuSubTrigger>
+        <DropdownMenuSubTrigger className="h-7 px-2 text-ui">{tr("Set role")}</DropdownMenuSubTrigger>
         <DropdownMenuSubContent className="member-menu w-36" alignOffset={-4} collisionPadding={8}>
           <DropdownMenuRadioGroup value={role} onValueChange={value => {
             if (value !== role) onRole(value.toLowerCase());
@@ -49,7 +51,7 @@ function MemberMenu({ member, owner, canEdit, onRole, onRemove }: {
       </DropdownMenuSub>
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" className="min-h-7 px-2 text-ui" disabled={!canEdit} onSelect={onRemove}>
-        Remove from organization
+        {tr("Remove from organization")}
       </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -58,6 +60,7 @@ function MemberMenu({ member, owner, canEdit, onRole, onRemove }: {
 type Code = { email: string; code: string };
 
 function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boolean; refresh: () => Promise<void> }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [emails, setEmails] = useState("");
@@ -68,7 +71,7 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
     const addresses = [...new Set(emails.trim().toLowerCase().split(/[,\s]+/).filter(Boolean))];
     if ((hosted && !addresses.length) || addresses.length > 25 || (emails.trim() && !addresses.length) ||
       addresses.some(email => !/^[^@]+@[^@]+\.[^@]+$/.test(email))) {
-      setError("Enter up to 25 valid email addresses.");
+      setError(tr("Enter up to 25 valid email addresses."));
       return;
     }
     setBusy(true);
@@ -78,7 +81,7 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
       if (hosted) {
         const { failed } = await request<{ failed: string[] }>("members/invite", data);
         setEmails(failed.join("\n"));
-        if (failed.length) setError("Couldn’t send to the remaining addresses. Try again.");
+        if (failed.length) setError(tr("Couldn’t send to the remaining addresses. Try again."));
         else setOpen(false);
       } else {
         const result = await request<{ codes?: Code[]; code: string }>("invite", data);
@@ -86,7 +89,7 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
       }
       await refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Couldn’t create invitations.");
+      setError(reason instanceof Error ? reason.message : tr("Couldn’t create invitations."));
     } finally { setBusy(false); }
   }
   return <Dialog open={open} onOpenChange={show => {
@@ -95,23 +98,23 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
     setOpen(show);
   }}>
     <Primitive.Trigger asChild>
-      <Button data-setting="Invitations" className="ml-auto text-ui" variant="outline">Invite</Button>
+      <Button data-setting="Invitations" className="ml-auto text-ui" variant="outline">{tr("Invite")}</Button>
     </Primitive.Trigger>
     <DialogContent className="member-invite max-h-[90dvh] w-[calc(100%-32px)] max-w-md overflow-y-auto rounded-xl pb-4 motion-reduce:animate-none"
       dismissible={!busy} showClose={!busy}>
       <DialogHeader className="gap-2">
-        <DialogTitle className="pr-6 text-sm">Invite members</DialogTitle>
+        <DialogTitle className="pr-6 text-sm">{tr("Invite members")}</DialogTitle>
         <DialogDescription className="leading-tight">{hosted ?
-          "Each address gets an invitation email, paste a list separated by commas or new lines" :
-          codes.length ? "Share each code privately. It works once and expires in 24 hours." :
-          "Separate addresses with commas or new lines. Leave blank for a single unrestricted invite code."}</DialogDescription>
+          tr("Each address gets an invitation email, paste a list separated by commas or new lines") :
+          codes.length ? tr("Share each code privately. It works once and expires in 24 hours.") :
+          tr("Separate addresses with commas or new lines. Leave blank for a single unrestricted invite code.")}</DialogDescription>
       </DialogHeader>
       {codes.length ? <>
-        {codes.map(({ email, code }) => <label key={code} className="grid gap-1 text-ui">{email || "Invite code"}
+        {codes.map(({ email, code }) => <label key={code} className="grid gap-1 text-ui">{email || tr("Invite code")}
           <Input readOnly value={code} onFocus={e => e.target.select()} /></label>)}
-        <Button size="sm" className="justify-self-end" onClick={() => setOpen(false)}>Done</Button>
+        <Button size="sm" className="justify-self-end" onClick={() => setOpen(false)}>{tr("Done")}</Button>
       </> : <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
-        <label className="grid gap-1.5 text-ui leading-[18px]">Emails
+        <label className="grid gap-1.5 text-ui leading-[18px]">{tr("Emails")}
           <textarea className={inputClassName + " h-[78px]! resize-none rounded-md! text-ui! focus-visible:ring-0!"}
             autoFocus autoCapitalize="none" spellCheck={false} required={hosted} disabled={busy} maxLength={4000}
             placeholder={"teammate@example.com\nanother@example.com"} value={emails}
@@ -120,9 +123,9 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
         {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" className="text-xs text-muted-foreground" variant="ghost" size="sm" disabled={busy}
-            onClick={() => setOpen(false)}>Cancel</Button>
+            onClick={() => setOpen(false)}>{tr("Cancel")}</Button>
           <Button type="submit" className="bg-[#4668f6] px-2 text-xs text-white hover:bg-[#395aec]" size="sm" disabled={busy}>
-            {busy ? "Inviting…" : hosted ? "Invite" : "Create codes"}
+            {busy ? tr("Inviting…") : hosted ? tr("Invite") : tr("Create codes")}
           </Button>
         </div>
       </form>}
@@ -131,6 +134,7 @@ function Invite({ workspace, hosted, refresh }: { workspace: string; hosted: boo
 }
 
 export default function Members({ w, overview, embedded = false }: { w: Workspace; overview: Overview; embedded?: boolean }) {
+  const tr = useTranslate();
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("All roles");
   const [sort, setSort] = useState<Column>("Status");
@@ -153,7 +157,7 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
 
   async function refresh() {
     try { await loadOverview(); }
-    catch { setError("Couldn’t refresh members. Refresh the workspace to see the latest changes."); }
+    catch { setError(tr("Couldn’t refresh members. Refresh the workspace to see the latest changes.")); }
   }
   async function change(action: "role" | "remove" | "revoke" | "refresh", data = {}) {
     setBusy(true);
@@ -163,32 +167,32 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
       else if (!readOnly && !overview.hosted && w.owner) await request("sync", { workspace: w.id });
       await refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Couldn’t update members.");
+      setError(reason instanceof Error ? reason.message : tr("Couldn’t update members."));
     } finally { setBusy(false); }
   }
 
   return <fieldset disabled={busy} className="members min-w-0 text-ui" data-setting="Members">
     {!embedded && <SettingsHeaderAction>
-      {overview.workspaces.length > 1 && <SelectField label="Workspace" value={w.id} disabled={busy} className="max-w-60" size="sm"
+      {overview.workspaces.length > 1 && <SelectField label={tr("Workspace")} value={w.id} disabled={busy} className="max-w-60" size="sm"
         onChange={selectWorkspace} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} />}
-      <Button className="members-refresh" size="icon-xs" variant="ghost" aria-label="Refresh workspace" disabled={busy}
+      <Button className="members-refresh" size="icon-xs" variant="ghost" aria-label={tr("Refresh workspace")} disabled={busy}
         onClick={() => change("refresh")}><RefreshCw className={busy ? "animate-spin" : ""} /></Button>
     </SettingsHeaderAction>}
     <div className="member-toolbar mb-5 flex flex-wrap items-center gap-1.5">
       <label className="relative min-w-0 flex-1 basis-40">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/60" />
-        <Input type="search" value={query} className="rounded-md pl-8 placeholder:text-muted-foreground/60" aria-label="Search members"
-          placeholder="Search by name or email" onChange={event => setQuery(event.target.value)} />
+        <Input type="search" value={query} className="rounded-md pl-8 placeholder:text-muted-foreground/60" aria-label={tr("Search members")}
+          placeholder={tr("Search by name or email")} onChange={event => setQuery(event.target.value)} />
       </label>
-      <SelectField label="Filter roles" className="w-28 text-ui" value={role} onChange={setRole} options={filters} />
-      {admin && (readOnly ? <Button data-setting="Invitations" className="ml-auto text-ui" variant="outline" aria-label="Invite members" disabled>Invite</Button> :
+      <SelectField label={tr("Filter roles")} className="w-28 text-ui" value={role} onChange={setRole} options={filters} />
+      {admin && (readOnly ? <Button data-setting="Invitations" className="ml-auto text-ui" variant="outline" aria-label={tr("Invite members")} disabled>{tr("Invite")}</Button> :
         <Invite workspace={w.id} hosted={!!overview.hosted} refresh={refresh} />)}
     </div>
     {readOnly && <p className="mb-3 text-muted-foreground">{overview.hosted?.membership && !w.plan ?
-      "An active plan is required to manage members." : "Membership and roles are read-only in this beta."}</p>}
+      tr("An active plan is required to manage members.") : tr("Membership and roles are read-only in this beta.")}</p>}
     {error && <p role="alert" className="mb-3 text-destructive">{error}</p>}
     <DropdownMenuClass.Provider value={undefined}>
-      <table className="member-table w-full table-fixed text-left text-xs text-muted-foreground" aria-label="Members">
+      <table className="member-table w-full table-fixed text-left text-xs text-muted-foreground" aria-label={tr("Members")}>
         <thead><tr>
           {columns.map(column => <th key={column} scope="col" aria-sort={sort === column ? descending ? "descending" : "ascending" : undefined}>
             <button type="button" className="flex h-8 cursor-pointer items-center gap-0.5 hover:text-foreground" onClick={() => {
@@ -196,10 +200,10 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
               setSort(column);
             }}>{column}{sort === column && (descending ? <ArrowDown className="size-3 text-foreground" /> : <ArrowUp className="size-3 text-foreground" />)}</button>
           </th>)}
-          <th aria-label="Actions" />
+          <th aria-label={tr("Actions")} />
         </tr></thead>
         {!!people.length && <tbody>
-          <tr><th colSpan={5} scope="rowgroup"><div className="member-band">Active <span>{people.length}</span></div></th></tr>
+          <tr><th colSpan={5} scope="rowgroup"><div className="member-band">{tr("Active")} <span>{people.length}</span></div></th></tr>
           {people.map(m => <tr key={m.id} className="member-row">
             <td><div className="flex items-center gap-2.5 text-ui text-foreground">
               <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md text-white"
@@ -208,36 +212,36 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
             </div></td>
             <td className="truncate select-text" title={m.email}>{m.email}</td>
             <td><span className="member-role" data-role={roleOf(m)}>{roleOf(m)}</span></td>
-            <td>{m.joined ? <time dateTime={new Date(m.joined * 1000).toISOString()}>{month.format(m.joined * 1000)}</time> : "—"}</td>
+            <td>{m.joined ? <time dateTime={new Date(m.joined * 1000).toISOString()}>{month(m.joined * 1000)}</time> : "—"}</td>
             <td>{admin && <MemberMenu member={m} owner={w.owner}
               canEdit={!readOnly && !m.owner && m.id !== overview.user.id && (w.owner || m.role !== "admin")}
               onRole={role => change("role", { member: m.id, role })} onRemove={() => setRemove(m)} />}</td>
           </tr>)}
         </tbody>}
         {!!invites.length && <tbody>
-          <tr><th colSpan={5} scope="rowgroup"><div className="member-band">Invited <span>{invites.length}</span></div></th></tr>
+          <tr><th colSpan={5} scope="rowgroup"><div className="member-band">{tr("Invited")} <span>{invites.length}</span></div></th></tr>
           {invites.map(i => <tr key={i.id}><td colSpan={5}>
             <div className="flex min-h-12 flex-wrap items-center gap-2">
-              <span className="mr-auto truncate text-ui text-foreground">{i.email || "Invitation link"}</span>
-              <span>Expires {new Date(i.expires * 1000).toLocaleString()}</span>
-              {!readOnly && <Button variant="outline" size="xs" onClick={() => change("revoke", { id: i.id })}>Revoke</Button>}
+              <span className="mr-auto truncate text-ui text-foreground">{i.email || tr("Invitation link")}</span>
+              <span>{tr("Expires")} {new Date(i.expires * 1000).toLocaleString(displayLocale())}</span>
+              {!readOnly && <Button variant="outline" size="xs" onClick={() => change("revoke", { id: i.id })}>{tr("Revoke")}</Button>}
             </div>
           </td></tr>)}
         </tbody>}
       </table>
     </DropdownMenuClass.Provider>
     {!people.length && !invites.length && <p className="py-3 text-muted-foreground" role="status">{w.members.length || search ?
-      "No matching members." : "The member directory is unavailable for this workspace."}</p>}
+      tr("No matching members.") : tr("The member directory is unavailable for this workspace.")}</p>}
     <AlertDialog open={!!remove} onOpenChange={open => { if (!open) setRemove(undefined); }}>
       <AlertDialogContent className="wrap-anywhere">
-        <AlertDialogTitle>Remove from organization?</AlertDialogTitle>
+        <AlertDialogTitle>{tr("Remove from organization?")}</AlertDialogTitle>
         <AlertDialogDescription>
-          {remove?.name} ({remove?.email}) will lose access to {w.name}.
-          {overview.hosted && " This also deletes their API keys, model settings and thread checkpoints for this organization."}
+          {remove?.name} ({remove?.email}{tr(") will lose access to")} {w.name}.
+          {overview.hosted && tr(" This also deletes their API keys, model settings and thread checkpoints for this organization.")}
         </AlertDialogDescription>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction destructive onClick={() => remove && change("remove", { member: remove.id })}>Remove</AlertDialogAction>
+          <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
+          <AlertDialogAction destructive onClick={() => remove && change("remove", { member: remove.id })}>{tr("Remove")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

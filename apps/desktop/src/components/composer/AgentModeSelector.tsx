@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import type { Harness } from "@/types/events";
 export default function AgentModeSelector({ server, harness, sessionId, locked = false }: {
   server: ServerId; harness: Harness; sessionId: string | null; locked?: boolean;
 }) {
+  const tr = useTranslate();
   const { options, error: readError, retry } = useAgentOptions(server, harness, sessionId);
   const notice = useAgentOptionNotice(server, harness);
   const pending = usePendingAgentOptions(server, harness);
@@ -55,11 +57,11 @@ export default function AgentModeSelector({ server, harness, sessionId, locked =
                     </Button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
-                <TooltipContent>{locked ? "Agent settings cannot change during a turn" : option.pendingValue != null ? `${option.name} · Not applied` : `${option.name}${!sessionId ? " · Last seen; confirmed when the session opens" : ""}`}</TooltipContent>
+                <TooltipContent>{locked ? tr("Agent settings cannot change during a turn") : option.pendingValue != null ? tr("{{0}} · Not applied", option.name) : `${option.name}${!sessionId ? " · Last seen; confirmed when the session opens" : ""}`}</TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="start" className="max-w-72">
-                {!sessionId && pending[option.id] !== undefined && <DropdownMenuItem onSelect={() => resetAgentOption(server, harness, option.id)}>Use agent default</DropdownMenuItem>}
-                {sessionId && option.pendingValue != null && <DropdownMenuItem onSelect={() => void reset(option.id)} disabled={locked || saving}>Discard pick</DropdownMenuItem>}
+                {!sessionId && pending[option.id] !== undefined && <DropdownMenuItem onSelect={() => resetAgentOption(server, harness, option.id)}>{tr("Use agent default")}</DropdownMenuItem>}
+                {sessionId && option.pendingValue != null && <DropdownMenuItem onSelect={() => void reset(option.id)} disabled={locked || saving}>{tr("Discard pick")}</DropdownMenuItem>}
                 <DropdownMenuRadioGroup value={value} onValueChange={(next) => void choose(option.id, next)}>
                   {option.options.map((choice) => (
                     <DropdownMenuRadioItem key={choice.value} value={choice.value} className="text-ui">
@@ -73,11 +75,11 @@ export default function AgentModeSelector({ server, harness, sessionId, locked =
             </div>
           );
         })}
-        {!sessionId && Object.keys(pending).length > 0 && <Button variant="ghost" size="sm" onClick={() => clearAgentOptions(server, harness)}>Use agent default</Button>}
+        {!sessionId && Object.keys(pending).length > 0 && <Button variant="ghost" size="sm" onClick={() => clearAgentOptions(server, harness)}>{tr("Use agent default")}</Button>}
       </div>
       {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
-      {!sessionId && Object.entries(pending).filter(([id, value]) => !options.some((option) => option.id === id && option.options.some((choice) => choice.value === value))).map(([id, value]) => <div key={id} className="flex items-center gap-1 text-xs text-destructive"><span>{value}{options.length ? " is no longer offered." : " selected; confirmed when the session opens."}</span><Button variant="ghost" size="sm" onClick={() => resetAgentOption(server, harness, id)}>Use agent default</Button></div>)}
-      {(error || readError) && <div role="alert" className="flex items-center gap-1 text-xs text-destructive"><span>{error ?? readError}</span><Button variant="ghost" size="sm" disabled={locked || saving} onClick={() => failedPick ? void choose(failedPick.id, failedPick.value) : retry()}>Retry</Button></div>}
+      {!sessionId && Object.entries(pending).filter(([id, value]) => !options.some((option) => option.id === id && option.options.some((choice) => choice.value === value))).map(([id, value]) => <div key={id} className="flex items-center gap-1 text-xs text-destructive"><span>{value}{options.length ? tr(" is no longer offered.") : tr(" selected; confirmed when the session opens.")}</span><Button variant="ghost" size="sm" onClick={() => resetAgentOption(server, harness, id)}>{tr("Use agent default")}</Button></div>)}
+      {(error || readError) && <div role="alert" className="flex items-center gap-1 text-xs text-destructive"><span>{error ?? readError}</span><Button variant="ghost" size="sm" disabled={locked || saving} onClick={() => failedPick ? void choose(failedPick.id, failedPick.value) : retry()}>{tr("Retry")}</Button></div>}
     </div>
   );
 }

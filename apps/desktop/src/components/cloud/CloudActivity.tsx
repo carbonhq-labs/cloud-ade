@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage, displayLocale } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Bell, Check, CheckCheck, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Inbox } from "lucide-react";
 import { Dialog as Primitive } from "radix-ui";
@@ -41,8 +42,9 @@ export function CloudActivity({ w, overview, m, compact }: Props) {
 }
 
 function ActivityDialog({ w, overview, m, compact }: Props) {
+  useLanguage();
   const [open, setOpen] = useState(false);
-  const title = m ? "Activity" : "Inbox";
+  const title = m ? tr("Activity") : tr("Inbox");
   const unread = (m ? m.unread : w.feed?.unread) ?? 0;
   const label = `${compact ? "Cloud " : ""}${title}${unread ? `, ${unread} unread` : ""}`;
   const trigger = <Primitive.Trigger asChild>
@@ -71,8 +73,9 @@ function ActivityDialog({ w, overview, m, compact }: Props) {
 }
 
 function CopyTaskId({ id }: { id: string }) {
+  useLanguage();
   const [status, setStatus] = useState("");
-  const label = status || "Copy task ID";
+  const label = tr(status) || tr("Copy task ID");
   return <Tooltip>
     <TooltipTrigger asChild>
       <Button type="button" size="icon-xs" variant="ghost" className="self-center" aria-label={label} onClick={async () => {
@@ -85,6 +88,7 @@ function CopyTaskId({ id }: { id: string }) {
 }
 
 function useFeed(w: Workspace, m: Machine | undefined, pending: boolean) {
+  useLanguage();
   const workspace = w.id;
   const machine = m?.id;
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -133,7 +137,7 @@ function useFeed(w: Workspace, m: Machine | undefined, pending: boolean) {
       if (event?.type === "offline" || !navigator.onLine || document.hidden) {
         sequence.current++;
         setPage(undefined);
-        setError(document.hidden ? "" : "Reconnect to view updates.");
+        setError(document.hidden ? "" : tr("Reconnect to view updates."));
       } else if (!pending) void refresh();
     }
     sync();
@@ -160,6 +164,7 @@ function useFeed(w: Workspace, m: Machine | undefined, pending: boolean) {
 }
 
 function Updates({ w, overview, m, close }: Props & { close: () => void }) {
+  useLanguage();
   const workspace = w.id;
   const user = overview.user.id;
   const [notice, setNotice] = useState("");
@@ -190,8 +195,8 @@ function Updates({ w, overview, m, close }: Props & { close: () => void }) {
   const Empty = m ? Activity : Inbox;
   return <>
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Segmented label="Filter updates" className="mr-auto [&_button]:cursor-pointer" value={filter}
-        options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread" }]}
+      <Segmented label={tr("Filter updates")} className="mr-auto [&_button]:cursor-pointer" value={filter}
+        options={[{ value: "all", label: tr("All") }, { value: "unread", label: tr("Unread") }]}
         onPick={value => { setNotice(""); pick(value); }} />
       {!!unread.length && <Button type="button" size="sm" variant="ghost" className={press} disabled={pending || more}
         onClick={() => act(async () => {
@@ -199,31 +204,31 @@ function Updates({ w, overview, m, close }: Props & { close: () => void }) {
           for (let i = 0; i < unread.length; i += 100) batches.push(request("taskMarkRead", { workspace, ids: unread.slice(i, i + 100) }));
           await Promise.all(batches);
           await loadOverview();
-        }, "Couldn’t confirm which updates were read. Try again.")}><CheckCheck />Mark {unread.length} as read</Button>}
+        }, "Couldn’t confirm which updates were read. Try again.")}><CheckCheck />{tr("Mark")} {unread.length} {tr("as read")}</Button>}
       {m && page?.following !== undefined && <Button type="button" size="sm" variant="outline" className={press}
         disabled={pending || more} onClick={() => act(async () => {
           await request("taskFollow", { workspace, machine: m.id, following: !page.following });
           await loadOverview();
-        }, "Couldn’t confirm your notification setting. Try again.")}><Bell />{page.following ? "Mute" : "Follow"}</Button>}
+        }, "Couldn’t confirm your notification setting. Try again.")}><Bell />{page.following ? tr("Mute") : tr("Follow")}</Button>}
     </div>
     {notice && <p role="alert" className="text-destructive">{notice}</p>}
     <div key={filter} className="min-h-24 flex-1 overflow-y-auto overscroll-contain border-t border-hairline-strong">
       {error ? <div className="grid justify-items-center gap-3 py-10 text-center">
         <p role="alert" className="text-muted-foreground">{error}</p>
-        <Button type="button" variant="outline" size="sm" className={press} onClick={() => refresh()}>Retry</Button>
-      </div> : !page ? <p role="status" className="py-10 text-center text-muted-foreground">Loading updates…</p> : <>
+        <Button type="button" variant="outline" size="sm" className={press} onClick={() => refresh()}>{tr("Retry")}</Button>
+      </div> : !page ? <p role="status" className="py-10 text-center text-muted-foreground">{tr("Loading updates…")}</p> : <>
         {!rows.length && page.before === null && <div role="status" className="grid h-full content-center justify-items-center gap-1 text-center text-muted-foreground">
           <Empty className="mb-2 size-6" strokeWidth={1.5} />
-          <p className="font-medium text-foreground">{filter === "unread" ? "No unread updates" : m ? "No activity yet" : "No notifications yet"}</p>
-          <p className="max-w-68">{m ? page.following ? "You’ll get notifications in your Cloud inbox." : "Follow to get new notifications in your Cloud inbox."
-            : "Notifications from tasks and Atoms you follow appear here."}</p>
+          <p className="font-medium text-foreground">{filter === "unread" ? tr("No unread updates") : m ? tr("No activity yet") : tr("No notifications yet")}</p>
+          <p className="max-w-68">{m ? page.following ? tr("You’ll get notifications in your Cloud inbox.") : tr("Follow to get new notifications in your Cloud inbox.")
+            : tr("Notifications from tasks and Atoms you follow appear here.")}</p>
         </div>}
         {rows.map((item, i) => <UpdateRow key={item.id} item={item} previous={rows[i - 1]}
           actor={!item.actor ? "System" : item.actor === user ? "You" : w.members.find(p => p.id === item.actor)?.name || "Member"}
           target={subject(w, machines.get(item.machine)!)} open={m ? undefined : open} pending={pending} />)}
         {page.before !== null && <div className="flex justify-center py-2">
           <Button type="button" size="sm" variant="ghost" className={press} disabled={pending || more}
-            onClick={() => refresh(page)}>{more ? "Loading…" : "Load older updates"}</Button>
+            onClick={() => refresh(page)}>{more ? tr("Loading…") : tr("Load older updates")}</Button>
         </div>}
       </>}
     </div>
@@ -239,9 +244,10 @@ const row = "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left";
 function UpdateRow({ item, previous, actor, target, open, pending }: {
   item: CloudUpdate; previous?: CloudUpdate; actor: string; target: string; open?: (item: CloudUpdate) => void; pending: boolean;
 }) {
+  useLanguage();
   const at = new Date(item.created * 1000);
   const day = calendarDay(at.toISOString());
-  const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = at.toLocaleTimeString(displayLocale(), { hour: "numeric", minute: "2-digit" });
   const [Icon, color] = icons[item.alert ?? "activity"];
   const label = safe(item.label, "Cloud update");
   const detail = (open ? `${target} · ` : "") + safe(actor, "Member");
@@ -250,7 +256,7 @@ function UpdateRow({ item, previous, actor, target, open, pending }: {
     <span className="grid min-w-0 flex-1">
       <span className={cn("flex items-center gap-2", item.unread && "font-medium")}>
         {label}
-        {item.unread && <span className="size-1.5 shrink-0 rounded-full bg-accent-update"><span className="sr-only">Unread</span></span>}
+        {item.unread && <span className="size-1.5 shrink-0 rounded-full bg-accent-update"><span className="sr-only">{tr("Unread")}</span></span>}
       </span>
       <span className="truncate text-xs text-muted-foreground">{detail}</span>
     </span>

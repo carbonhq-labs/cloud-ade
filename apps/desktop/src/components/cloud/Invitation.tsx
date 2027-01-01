@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -23,21 +24,23 @@ export function useOpenedInvite() {
 }
 
 export default function Invitation({ code, close }: { code: string; close: () => void }) {
+  const tr = useTranslate();
   const { overview } = useCloudAccount(true);
   if (overview?.hosted?.membership) {
     return <ReviewInvitation key={code + overview.user.id} code={code} email={overview.user.email} close={close} />;
   }
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
     <DialogContent className="max-h-[90dvh] overflow-auto">
-      <DialogTitle>Organization invitation</DialogTitle>
+      <DialogTitle>{tr("Organization invitation")}</DialogTitle>
       {!managedCloud || overview ?
-        <DialogDescription>Open this invitation in a version of Carbon connected to a hosted service that supports invitations.</DialogDescription> :
-        <><DialogDescription>Sign in with the email address that received this invitation.</DialogDescription><SignIn /></>}
+        <DialogDescription>{tr("Open this invitation in a version of Carbon connected to a hosted service that supports invitations.")}</DialogDescription> :
+        <><DialogDescription>{tr("Sign in with the email address that received this invitation.")}</DialogDescription><SignIn /></>}
     </DialogContent>
   </Dialog>;
 }
 
 export function ReviewInvitation({ code, email, close }: { code: string; email?: string; close: () => void }) {
+  const tr = useTranslate();
   const [name, setName] = useState("");
   const [joined, setJoined] = useState("");
   const [error, setError] = useState("");
@@ -60,18 +63,18 @@ export function ReviewInvitation({ code, email, close }: { code: string; email?:
       advanceSignup("setup");
       close();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Couldn’t join the organization.");
+      setError(reason instanceof Error ? reason.message : tr("Couldn’t join the organization."));
     } finally { setBusy(false); }
   }
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
     <DialogContent dismissible={!busy} showClose={!busy} className="wrap-anywhere">
-      <DialogTitle className="pr-6">{joined ? "Joined " + name : name ? "Join " + name + "?" : "Organization invitation"}</DialogTitle>
-      <DialogDescription>{name || error ? "Signed in as " + email : "Checking invitation…"}</DialogDescription>
+      <DialogTitle className="pr-6">{joined ? (tr("Joined") + " ") + name : name ? (tr("Join") + " ") + name + "?" : tr("Organization invitation")}</DialogTitle>
+      <DialogDescription>{name || error ? (tr("Signed in as") + " ") + email : tr("Checking invitation…")}</DialogDescription>
       {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
-        {name ? <Button size="sm" disabled={busy} onClick={join}>{joined ? "Refresh" : "Join organization"}</Button> :
-          error && <Button size="sm" onClick={() => void signOut().catch(reason => setError(reason.message))}>Switch account</Button>}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={close}>{tr("Cancel")}</Button>
+        {name ? <Button size="sm" disabled={busy} onClick={join}>{joined ? tr("Refresh") : tr("Join organization")}</Button> :
+          error && <Button size="sm" onClick={() => void signOut().catch(reason => setError(reason.message))}>{tr("Switch account")}</Button>}
       </div>
     </DialogContent>
   </Dialog>;

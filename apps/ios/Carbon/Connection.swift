@@ -97,14 +97,14 @@ final class Connection {
         generation += 1
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
-        drop("Disconnected")
+        drop(localized("Disconnected"))
     }
 
     private func connect() {
         generation += 1
         let gen = generation
         task?.cancel(with: .goingAway, reason: nil)
-        drop("Reconnecting")
+        drop(localized("Reconnecting"))
         stopped = false
         guard let address = socketURL(url) else {
             stopped = true
@@ -179,7 +179,7 @@ final class Connection {
         switch try await t.receive() {
         case .string(let s): return Data(s.utf8)
         case .data(let d): return d
-        @unknown default: throw CarbonError("Unreadable frame")
+        @unknown default: throw CarbonError(localized("Unreadable frame"))
         }
     }
 
@@ -203,7 +203,7 @@ final class Connection {
     /// Calls a server command, with arguments named as the desktop's `invoke` names them.
     /// `timeout` is how long a silent socket may hold the call.
     func call<T: Decodable>(_ cmd: String, _ args: [String: JSON] = [:], as: T.Type = T.self, timeout: Duration = .seconds(60)) async throws -> T {
-        guard connected, let t = task else { throw CarbonError("Not connected") }
+        guard connected, let t = task else { throw CarbonError(localized("Not connected")) }
         let id = nextId
         nextId += 1
         let frame = try JSONEncoder().encode(Call(id: id, cmd: cmd, args: args))
@@ -216,7 +216,7 @@ final class Connection {
             // A socket that stops answering without closing would otherwise hold the call forever.
             Task { @MainActor in
                 try? await Task.sleep(for: timeout)
-                self.waiting.removeValue(forKey: id)?.resume(throwing: CarbonError("The server took too long to answer \(cmd)"))
+                self.waiting.removeValue(forKey: id)?.resume(throwing: CarbonError(localized("The server took too long to answer {{0}}", cmd)))
             }
         }
         return try JSONDecoder().decode(Reply<T>.self, from: data).ok

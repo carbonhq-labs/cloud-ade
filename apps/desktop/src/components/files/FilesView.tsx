@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { relativePath } from "@/lib/paths";
 import {
@@ -70,6 +71,7 @@ export default function FilesView({
   active: boolean;
   revision: string;
 }) {
+  const tr = useTranslate();
   const { open, active: activePath } = useOpenFiles(sessionId);
   useOpenFilesWatcher(sessionId);
 
@@ -82,7 +84,7 @@ export default function FilesView({
     initial: DEFAULT_WIDTH,
     min: MIN_WIDTH,
     edge: side === "left" ? "right" : "left",
-    label: "Resize the file list",
+    label: tr("Resize the file list"),
     floor: VIEWER_MIN,
   });
 
@@ -179,7 +181,7 @@ export default function FilesView({
       {filtering && (
         <div className="min-h-0 flex-1 overflow-auto py-1">
           {matches.length === 0 ? (
-            <p className="px-3 py-6 text-ui text-muted-foreground">No files match.</p>
+            <p className="px-3 py-6 text-ui text-muted-foreground">{tr("No files match.")}</p>
           ) : (
             matches.map((match, i) => (
               <button
@@ -264,6 +266,7 @@ function Filter({
   onSide: (next: Side) => void;
   onShown: (next: boolean) => void;
 }) {
+  const tr = useTranslate();
   const other: Side = side === "left" ? "right" : "left";
   const Icon = side === "left" ? PanelRight : PanelLeft;
 
@@ -305,7 +308,7 @@ function Filter({
               if (picked) onPick(picked.path);
             }
           }}
-          placeholder="Search files"
+          placeholder={tr("Search files")}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
         />
@@ -315,14 +318,14 @@ function Filter({
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={`Move list to the ${other}`}
+            aria-label={tr("Move list to the {{0}}", other)}
             onClick={() => onSide(other)}
             className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground"
           >
             <Icon className="size-3.5" strokeWidth={1.5} />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">Move list to the {other}</TooltipContent>
+        <TooltipContent side="bottom">{tr("Move list to the")} {other}</TooltipContent>
       </Tooltip>
 
       <ShowHide side={side} shown onShown={onShown} />
@@ -340,7 +343,8 @@ function ShowHide({
   shown: boolean;
   onShown: (next: boolean) => void;
 }) {
-  const label = shown ? "Hide file list" : "Show file list";
+  const tr = useTranslate();
+  const label = shown ? tr("Hide file list") : tr("Show file list");
   const Icon = shown
     ? side === "left"
       ? PanelLeftClose

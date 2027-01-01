@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mcpRowMatches } from "@/lib/board/context";
 
@@ -90,14 +91,14 @@ const TRANSPORT_LABEL: Record<McpTransport, string> = {
 /// Green, yellow, red and grey — the sidebar rail's pair plus the two this
 /// page needs, so a dot here reads the way the Models tab's already do.
 const STATUS: Record<McpStatus, { label: string; dot: string; hint?: string }> = {
-  connected: { label: "Connected", dot: "bg-accent-add" },
+  connected: { get label() { return translate("Connected"); }, dot: "bg-accent-add" },
   needs_auth: {
-    label: "Needs sign-in",
+    get label() { return translate("Needs sign-in"); },
     dot: "bg-accent-command",
-    hint: "Sign in once here to use this server with every agent.",
+    get hint() { return translate("Sign in once here to use this server with every agent."); },
   },
-  failed: { label: "Failed to connect", dot: "bg-destructive" },
-  disabled: { label: "Off", dot: "bg-muted-foreground/40" },
+  failed: { get label() { return translate("Failed to connect"); }, dot: "bg-destructive" },
+  disabled: { get label() { return translate("Off"); }, dot: "bg-muted-foreground/40" },
 };
 
 function statusKey(owner: Harness, project: string | null, name: string) {
@@ -107,8 +108,8 @@ function statusKey(owner: Harness, project: string | null, name: string) {
 /// What a group is called: the agent, then where the file is.
 function describe(source: McpSource): { title: string; detail: string } {
   if (source.file === "carbon") return {
-    title: source.project ? baseName(source.project) : "All projects",
-    detail: "Available to every agent",
+    title: source.project ? baseName(source.project) : translate("All projects"),
+    detail: translate("Available to every agent"),
   };
   const title = AGENT_NAMES[source.owner];
   if (!source.file) return { title, detail: source.label ?? "" };
@@ -142,6 +143,7 @@ export default function McpSettings({ projects, focus, onFocused }: {
   focus?: { key: string; n: number };
   onFocused?: (n: number) => void;
 }) {
+  const tr = useTranslate();
   const { sources, status, busy, checking, error, refresh, save, remove, logout } = useMcpServers();
   const [lit, setLit] = useState<string | null>(null);
   const focused = useRef(0);
@@ -195,7 +197,7 @@ export default function McpSettings({ projects, focus, onFocused }: {
     <div className="settings-stack">
       <SettingsHeaderAction>
         {editing ? (
-          <Button variant="ghost" size="icon-sm" aria-label="Back" className="-order-1" onClick={() => setEditing(null)}>
+          <Button variant="ghost" size="icon-sm" aria-label={tr("Back")} className="-order-1" onClick={() => setEditing(null)}>
             <ArrowLeftOutline12 className="size-3.5" />
           </Button>
         ) : (
@@ -212,14 +214,14 @@ export default function McpSettings({ projects, focus, onFocused }: {
               }}
             >
               <PlusOutline12 className="size-3" />
-              Add server
+              {tr("Add server")}
             </Button>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Refresh"
+                  aria-label={tr("Refresh")}
                   disabled={busy || checking}
                   onClick={refresh}
                 >
@@ -230,7 +232,7 @@ export default function McpSettings({ projects, focus, onFocused }: {
                   )}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{checking ? "Checking connections…" : "Refresh"}</TooltipContent>
+              <TooltipContent>{checking ? tr("Checking connections…") : tr("Refresh")}</TooltipContent>
             </Tooltip>
           </>
         )}
@@ -253,7 +255,7 @@ export default function McpSettings({ projects, focus, onFocused }: {
       ) : sources === null ? (
         <div className="flex items-center gap-2 py-4 text-ui text-muted-foreground">
           <Spinner className="size-3.5" />
-          Finding your MCP servers&hellip;
+          {tr("Finding your MCP servers…")}
         </div>
       ) : (
         <>
@@ -278,16 +280,16 @@ export default function McpSettings({ projects, focus, onFocused }: {
                           </span>
                         </TooltipTrigger>
                         <TooltipContent>
-                          {AGENT_NAMES[source.owner]} reports these; change them where they come from.
+                          {AGENT_NAMES[source.owner]} {tr("reports these; change them where they come from.")}
                         </TooltipContent>
                       </Tooltip>
                     )
                   }
                 />
                 {source.error ? (
-                  <Quiet tone="error">Couldn't read this file: {source.error}</Quiet>
+                  <Quiet tone="error">{tr("Couldn't read this file:")} {source.error}</Quiet>
                 ) : source.servers.length === 0 ? (
-                  <Quiet>No servers yet.</Quiet>
+                  <Quiet>{tr("No servers yet.")}</Quiet>
                 ) : (
                   source.servers.map((server) => {
                     const id = `${source.id}\n${server.name}`;
@@ -327,7 +329,7 @@ export default function McpSettings({ projects, focus, onFocused }: {
                   })
                 )}
                 {failed && source.file && !source.project && (
-                  <Quiet>Couldn't ask {AGENT_NAMES[source.owner]} for status: {failed}</Quiet>
+                  <Quiet>{tr("Couldn't ask")} {AGENT_NAMES[source.owner]} {tr("for status:")} {failed}</Quiet>
                 )}
               </section>
             );
@@ -377,6 +379,7 @@ function ServerRow({
   onSignOut: () => void;
   onToggle: () => void;
 }) {
+  const tr = useTranslate();
   const target =
     server.transport === "stdio" ? [server.command, ...server.args].filter(Boolean).join(" ") : server.url ?? "";
   const shown = status ? STATUS[status] : null;
@@ -393,7 +396,7 @@ function ServerRow({
               {server.name}
             </span>
             {signingIn ? (
-              <span role="status" className="flex items-center gap-1.5 text-muted-foreground"><Spinner className="size-3" />Waiting for sign-in…</span>
+              <span role="status" className="flex items-center gap-1.5 text-muted-foreground"><Spinner className="size-3" />{tr("Waiting for sign-in…")}</span>
             ) : shown ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -410,38 +413,38 @@ function ServerRow({
           </p>
           <p className="truncate text-ui text-muted-foreground">
             {TRANSPORT_LABEL[server.transport]}
-            {server.inherited ? " · Uses global definition" : target && ` · ${tildePath(target)}`}
+            {server.inherited ? tr(" · Uses global definition") : target && ` · ${tildePath(target)}`}
           </p>
         </div>
 
         {server.transport !== "stdio" && !readOnly && !confirming && status === "needs_auth" && (
-          <Button variant="secondary" size="sm" disabled={signingIn} onClick={onSignIn}>Sign in</Button>
+          <Button variant="secondary" size="sm" disabled={signingIn} onClick={onSignIn}>{tr("Sign in")}</Button>
         )}
         {confirming ? (
           <CancelOrConfirm verb="Remove" onConfirm={onRemove} onCancel={onCancelRemove} autoFocus className="gap-1">
-            <span className="text-ui text-muted-foreground">Remove {server.name}?</span>
+            <span className="text-ui text-muted-foreground">{tr("Remove")} {server.name}?</span>
           </CancelOrConfirm>
         ) : (
           !readOnly && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={`${server.name} options`}>
+                <Button variant="ghost" size="icon-sm" aria-label={tr("{{0}} options", server.name)}>
                   <DotsOutline12 className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-36">
                 {server.transport !== "stdio" && <>
-                  <DropdownMenuItem onSelect={onSignIn} disabled={signingIn}>Sign in</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={onSignOut} disabled={signingIn}>{server.url === "https://mcp.figma.com/mcp" ? "Sign out here and in Codex" : "Sign out"}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onSignIn} disabled={signingIn}>{tr("Sign in")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onSignOut} disabled={signingIn}>{server.url === "https://mcp.figma.com/mcp" ? tr("Sign out here and in Codex") : tr("Sign out")}</DropdownMenuItem>
                 </>}
-                <DropdownMenuItem onSelect={onToggle} disabled={signingIn}>{server.enabled ? "Turn off" : "Turn on"}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={onToggle} disabled={signingIn}>{server.enabled ? tr("Turn off") : tr("Turn on")}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={onEdit} disabled={!editable}>
                   <PenOutline12 className="size-3" />
-                  {server.inherited ? "Edit global definition" : "Edit"}
+                  {server.inherited ? tr("Edit global definition") : tr("Edit")}
                 </DropdownMenuItem>
                 <DropdownMenuItem variant="destructive" onSelect={onAskRemove}>
                   <TrashOutline12 className="size-3" />
-                  Remove
+                  {tr("Remove")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -476,6 +479,7 @@ function ServerForm({
   onCancel: () => void;
   onSave: (target: McpTarget, server: McpServerEntry) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [target, setTarget] = useState<McpTarget>(initialTarget);
   const [draft, setDraft] = useState<McpServerEntry>(() => server ?? blankServer("stdio"));
   const [argsText, setArgsText] = useState(() => (server?.args ?? []).join("\n"));
@@ -493,7 +497,7 @@ function ServerForm({
     path ? (projects.find((p) => p.path === path)?.name ?? baseName(path)) : null;
   const items = targets.map((t) => ({
     id: targetKey(t),
-    label: t.file === "carbon" ? projectName(t.project) ?? "Every project" : AGENT_NAMES[FILE_OWNER[t.file]],
+    label: t.file === "carbon" ? projectName(t.project) ?? tr("Every project") : AGENT_NAMES[FILE_OWNER[t.file]],
     detail: [projectName(t.project), FILE_SCOPE[t.file]].filter(Boolean).join(" · "),
     icon: t.file === "carbon" ? undefined : <AgentIcon harness={FILE_OWNER[t.file]} className="size-3.5 text-muted-foreground" />,
   }));
@@ -521,10 +525,10 @@ function ServerForm({
           .finally(() => setSaving(false));
       }}
     >
-      <span className="text-ui font-medium">{server ? `Edit ${server.name}` : "Add an MCP server"}</span>
+      <span className="text-ui font-medium">{server ? tr("Edit {{0}}", server.name) : tr("Add an MCP server")}</span>
 
       <Picker
-        label={target.file === "carbon" ? "Available in" : "Agent"}
+        label={target.file === "carbon" ? tr("Available in") : tr("Agent")}
         value={targetKey(target)}
         items={items}
         disabled={server !== null}
@@ -536,11 +540,11 @@ function ServerForm({
       <p className="-mt-1.5 text-ui text-muted-foreground @md:pl-27">{whereItGoes(target)}</p>
 
       <label className={FIELD}>
-        <span className={FIELD_LABEL}>Name</span>
+        <span className={FIELD_LABEL}>{tr("Name")}</span>
         <input
           value={draft.name}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          placeholder="linear"
+          placeholder={tr("linear")}
           className={cn(inputClassName, "min-w-0 flex-1")}
           autoComplete="off"
           spellCheck={false}
@@ -549,8 +553,8 @@ function ServerForm({
       </label>
 
       <div className={FIELD}>
-        <span className={FIELD_LABEL}>Type</span>
-        <div role="radiogroup" aria-label="Transport" className="flex gap-1">
+        <span className={FIELD_LABEL}>{tr("Type")}</span>
+        <div role="radiogroup" aria-label={tr("Transport")} className="flex gap-1">
           {transports.map((t) => (
             <Button
               key={t}
@@ -561,7 +565,7 @@ function ServerForm({
               size="sm"
               onClick={() => setDraft({ ...draft, transport: t })}
             >
-              {t === "stdio" ? "Local command" : t === "http" ? "HTTP" : "SSE"}
+              {t === "stdio" ? tr("Local command") : t === "http" ? "HTTP" : tr("SSE")}
             </Button>
           ))}
         </div>
@@ -570,18 +574,18 @@ function ServerForm({
       {local ? (
         <>
           <label className={FIELD}>
-            <span className={FIELD_LABEL}>Command</span>
+            <span className={FIELD_LABEL}>{tr("Command")}</span>
             <input
               value={draft.command ?? ""}
               onChange={(e) => setDraft({ ...draft, command: e.target.value })}
-              placeholder="npx"
+              placeholder={tr("npx")}
               className={cn(inputClassName, "min-w-0 flex-1 font-mono")}
               autoComplete="off"
               spellCheck={false}
             />
           </label>
           <label className={FIELD}>
-            <span className={FIELD_LABEL}>Arguments</span>
+            <span className={FIELD_LABEL}>{tr("Arguments")}</span>
             <textarea
               value={argsText}
               onChange={(e) => setArgsText(e.target.value)}
@@ -591,9 +595,9 @@ function ServerForm({
               spellCheck={false}
             />
           </label>
-          <p className="-mt-1.5 text-ui text-muted-foreground @md:pl-27">One per line.</p>
+          <p className="-mt-1.5 text-ui text-muted-foreground @md:pl-27">{tr("One per line.")}</p>
           <PairsField
-            label="Environment"
+            label={tr("Environment")}
             noun="variable"
             pairs={draft.env}
             onChange={(env) => setDraft({ ...draft, env })}
@@ -613,7 +617,7 @@ function ServerForm({
             />
           </label>
           <PairsField
-            label="Headers"
+            label={tr("Headers")}
             noun="header"
             pairs={draft.headers}
             onChange={(headers) => setDraft({ ...draft, headers })}
@@ -629,13 +633,13 @@ function ServerForm({
       )}
 
       <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-ui text-muted-foreground">New sessions pick this up.</span>
+        <span className="mr-auto text-ui text-muted-foreground">{tr("New sessions pick this up.")}</span>
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button type="submit" variant="secondary" size="sm" disabled={!ready || saving}>
           {saving && <Spinner className="size-3" />}
-          {server ? "Save" : "Add server"}
+          {server ? tr("Save") : tr("Add server")}
         </Button>
       </div>
     </form>
@@ -683,6 +687,7 @@ function PairsField({
   pairs: KeyValue[];
   onChange: (pairs: KeyValue[]) => void;
 }) {
+  const tr = useTranslate();
   const set = (i: number, next: Partial<KeyValue>) =>
     onChange(pairs.map((kv, j) => (j === i ? { ...kv, ...next } : kv)));
 
@@ -695,18 +700,18 @@ function PairsField({
             <input
               value={kv.name}
               onChange={(e) => set(i, { name: e.target.value })}
-              placeholder={noun === "header" ? "Authorization" : "API_KEY"}
-              aria-label={`${noun} name`}
+              placeholder={noun === "header" ? tr("Authorization") : "API_KEY"}
+              aria-label={tr("{{0}} name", noun)}
               className={cn(inputClassName, "w-2/5 font-mono")}
               autoComplete="off"
               spellCheck={false}
             />
-            <SecretInput value={kv.value} onChange={(value) => set(i, { value })} label={`${noun} value`} />
+            <SecretInput value={kv.value} onChange={(value) => set(i, { value })} label={tr("{{0}} value", noun)} />
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label={`Remove ${noun}`}
+              aria-label={tr("Remove {{0}}", noun)}
               className="text-muted-foreground hover:text-foreground"
               onClick={() => onChange(pairs.filter((_, j) => j !== i))}
             >
@@ -722,7 +727,7 @@ function PairsField({
           onClick={() => onChange([...pairs, { name: "", value: "" }])}
         >
           <PlusOutline12 className="size-3" />
-          Add {noun}
+          {tr("Add")} {noun}
         </Button>
       </div>
     </div>
@@ -730,6 +735,7 @@ function PairsField({
 }
 
 function SecretInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  const tr = useTranslate();
   const [shown, setShown] = useState(false);
   return (
     <div className="relative min-w-0 flex-1">
@@ -746,14 +752,14 @@ function SecretInput({ value, onChange, label }: { value: string; onChange: (val
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={shown ? "Hide value" : "Show value"}
+            aria-label={shown ? tr("Hide value") : tr("Show value")}
             onClick={() => setShown(!shown)}
             className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
           >
             {shown ? <EyeSlashOutline18 className="size-3.5" /> : <EyeOutline18 className="size-3.5" />}
           </button>
         </TooltipTrigger>
-        <TooltipContent>{shown ? "Hide" : "Show"}</TooltipContent>
+        <TooltipContent>{shown ? tr("Hide") : tr("Show")}</TooltipContent>
       </Tooltip>
     </div>
   );

@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -22,8 +23,8 @@ export default class CrashScreen extends Component<{ children: ReactNode }, { cr
     if (!this.state.crashed) return this.props.children;
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 bg-background text-center text-ui text-muted-foreground">
-        <p>Carbon hit an error and stopped drawing. Your sessions are still running.</p>
-        <Button onClick={() => window.location.reload()}>Reload</Button>
+        <p>{translate("Carbon hit an error and stopped drawing. Your sessions are still running.")}</p>
+        <Button onClick={() => window.location.reload()}>{translate("Reload")}</Button>
       </div>
     );
   }

@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { savedSignIns } from "./cloudAccounts";
 import { useSyncExternalStore } from "react";
 import type { Atom } from "@/components/atoms/types";
@@ -183,13 +184,13 @@ export type CloudTerms = {
 /// The terms for a start, or the one sentence saying what is missing.
 export function cloudTerms(overview: Overview, w: Workspace, projectId: string, sizeId: string | undefined, harness: string, model?: string | null): CloudTerms | string {
   const project = w.projects.find(p => p.id === projectId);
-  if (!project || !w.owner || project.creator !== overview.user.id || project.audience !== "private") return "Choose your own Cloud project.";
+  if (!project || !w.owner || project.creator !== overview.user.id || project.audience !== "private") return translate("Choose your own Cloud project.");
   return terms(overview, w, project, sizeId, harness, model);
 }
 
 /// The same for an Atom, which has a machine but no project.
 export function atomTerms(overview: Overview | undefined, w: Workspace | undefined, harness: string): CloudTerms | string {
-  if (!w?.owner || !w.plan || !hasHostedDelivery(overview)) return "Choose a Cloud plan in Settings to use Cloud.";
+  if (!w?.owner || !w.plan || !hasHostedDelivery(overview)) return translate("Choose a Cloud plan in Settings to use Cloud.");
   return terms(overview!, w, undefined, undefined, harness);
 }
 
@@ -202,17 +203,17 @@ function signInFor(overview: Overview, harness: string, model?: string | null) {
 function terms(overview: Overview, w: Workspace, project: Workspace["projects"][number] | undefined, sizeId: string | undefined, harness: string, wanted?: string | null): CloudTerms | string {
   const sizes = overview.sizes.filter(s => sizeAllowed(w, s));
   const size = sizeId ? sizes.find(s => s.id === sizeId) : defaultSize(sizes, w, project);
-  if (sizeId && !size && canLaunchOnSize(overview, sizes[0])) return "This machine size is unavailable. Choose another in Task options.";
-  if (!canLaunchOnSize(overview, size)) return "Cloud machines are unavailable right now.";
+  if (sizeId && !size && canLaunchOnSize(overview, sizes[0])) return translate("This machine size is unavailable. Choose another in Task options.");
+  if (!canLaunchOnSize(overview, size)) return translate("Cloud machines are unavailable right now.");
   const { versions } = overview;
   const personal = w.modelSettings?.allowPersonal !== false;
   const signIn = personal ? signInFor(overview, harness, wanted) : undefined;
   const agent = signIn ? signIn.agent : personal && harness === "claude_code" && versions.anthropic ? undefined : null;
   const route = agent === null ? w.modelSettings?.routes.find(r => r.harness === harness) : undefined;
-  if (agent === null && !route) return "Connect this agent in Settings → Models to use it on Cloud.";
-  if (agent === "pi" && wanted && !/^(anthropic|openai|xai)\//.test(wanted)) return "Cloud runs pi on Anthropic, OpenAI and xAI models. Choose one of those.";
-  if (agent === "pi_grok" && wanted && !wanted.startsWith("xai/")) return "Choose a Grok model, or save your pi keys for Cloud in Settings → Models.";
-  if (!versions.github) return "Connect GitHub in Settings → Models to use Cloud.";
+  if (agent === null && !route) return translate("Connect this agent in Settings → Models to use it on Cloud.");
+  if (agent === "pi" && wanted && !/^(anthropic|openai|xai)\//.test(wanted)) return translate("Cloud runs pi on Anthropic, OpenAI and xAI models. Choose one of those.");
+  if (agent === "pi_grok" && wanted && !wanted.startsWith("xai/")) return translate("Choose a Grok model, or save your pi keys for Cloud in Settings → Models.");
+  if (!versions.github) return translate("Connect GitHub in Settings → Models to use Cloud.");
   const model = route?.pin ?? signIn?.version ?? versions.anthropic;
   const move = project && w.modelSettings ? automaticMove(transferScope(overview.user.id, w.id)) : undefined;
   return { overview, workspace: w.id, project: project?.id ?? "", repo: project?.repo ?? "", branch: project?.branch ?? null,

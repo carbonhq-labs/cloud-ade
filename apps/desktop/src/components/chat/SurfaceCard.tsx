@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { AppWindow, ChevronRight } from "lucide-react";
 
@@ -37,6 +38,7 @@ export default function SurfaceCard({
   resultByCallId: Map<string, ToolResult>;
   editsByCallId?: Map<string, FileEdit[]>;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const { sessionId } = useChatSession();
   const onServer = useSessionPath();
@@ -45,10 +47,10 @@ export default function SurfaceCard({
   const canvas = view.canvas && { ...view.canvas, project: onServer(view.canvas.project) };
   const folded = settled && !view.pending;
 
-  const where = browser ? "In-app browser" : canvas ? `Canvas · ${canvas.name}` : "Canvas";
+  const where = browser ? tr("In-app browser") : canvas ? `Canvas · ${canvas.name}` : "Canvas";
   const Icon = browser ? AppWindow : PenNib2Outline18;
   const verb = view.pending ? (browser ? "Using the browser" : "Using the canvas") : (browser ? "Used the browser" : "Used the canvas");
-  const steps = `${view.steps} ${view.steps === 1 ? "step" : "steps"}`;
+  const steps = tr(view.steps === 1 ? "{{0}} step" : "{{0}} steps", view.steps);
 
   const openIt = () => {
     if (!sessionId) return;
@@ -61,7 +63,7 @@ export default function SurfaceCard({
     view.frame ? (
       <img
         src={fileSrc(onServer(view.frame.path))}
-        alt={view.frame.title ?? view.frame.url ?? "The agent's tab"}
+        alt={view.frame.title ?? view.frame.url ?? tr("The agent's tab")}
         draggable={false}
         className={cn("w-full object-cover object-top", folded ? "h-full" : "max-h-[307px] rounded-lg border border-hairline")}
       />
@@ -85,7 +87,7 @@ export default function SurfaceCard({
       {view.title}
     </span>
   );
-  const label = `${view.title}. ${browser ? "Open the browser" : "Open the canvas"}`;
+  const label = `${view.title}. ${tr(browser ? "Open the browser" : "Open the canvas")}`;
 
   const calls = open && (
     <div className="flex flex-col gap-1.5 border-l border-border/60 pl-3">
@@ -117,7 +119,7 @@ export default function SurfaceCard({
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
-            aria-label={open ? `Hide the ${steps}` : `Show the ${steps}`}
+            aria-label={open ? tr("Hide the {{0}}", steps) : tr("Show the {{0}}", steps)}
             className="group/chevron mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <ChevronRight
@@ -162,7 +164,7 @@ export default function SurfaceCard({
         aria-expanded={open}
         className="group/surface flex w-fit items-center gap-2 text-left text-chat text-muted-foreground"
       >
-        <span>{verb}</span>
+        <span>{tr(verb)}</span>
         {view.steps > 1 && <span className="tabular-nums">{steps}</span>}
         <ChevronRight
           className={cn(

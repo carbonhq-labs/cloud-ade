@@ -398,7 +398,7 @@ fn window_plist(bundle: &str) -> String {
 
 /// Clicking the item brings the existing window back, even when minimized.
 #[tauri::command]
-pub fn set_menu_bar(app: tauri::AppHandle, visible: bool, count: Option<u32>) -> Result<(), String> {
+pub fn set_menu_bar(app: tauri::AppHandle, visible: bool, count: Option<u32>, tooltip: Option<String>) -> Result<(), String> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::Manager;
     const ID: &str = "carbon-threads";
@@ -422,6 +422,7 @@ pub fn set_menu_bar(app: tauri::AppHandle, visible: bool, count: Option<u32>) ->
             })
             .build(&app).map_err(|e| e.to_string())?,
     };
+    item.set_tooltip(Some(tooltip.as_deref().unwrap_or("Open Carbon"))).map_err(|e| e.to_string())?;
     item.set_title(count.map(|n| n.to_string())).map_err(|e| e.to_string())
 }
 

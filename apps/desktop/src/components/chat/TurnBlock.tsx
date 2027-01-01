@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { messageTime } from "@/lib/format";
 import { useChatSession } from "@/hooks/useChatSession";
 import { ThreadWork } from "./ThreadWork";
@@ -61,6 +62,7 @@ export function CrewUpdates({ updates, onExpand, ...props }: Omit<TurnBlockProps
   updates: Turn[];
   onExpand: (button: HTMLButtonElement) => void;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -75,7 +77,7 @@ export function CrewUpdates({ updates, onExpand, ...props }: Omit<TurnBlockProps
     <section className="thread-turn mt-4">
       <button ref={button} type="button" className="work-toggle self-start scroll-mt-6"
         aria-expanded={open} onClick={() => setOpen(!open)}>
-        {updates.length === 1 ? "1 crew update" : `${updates.length} crew updates`}
+        {updates.length === 1 ? tr("1 crew update") : tr("{{0}} crew updates", updates.length)}
         <ChevronRight size={13} className={open ? "rotate-90" : undefined} />
       </button>
       {open && updates.map(turn => <WorkTurn key={turn.key} {...props} turn={turn} />)}
@@ -91,6 +93,7 @@ export default memo(function TurnBlock(props: TurnBlockProps) {
 /// A turn as an Atom draws it: the prompt the user typed, then each message and
 /// each thing a tool made, in order. No tool row, no summary line, nothing folds.
 function MessageTurn({ turn, resultByCallId, editsByCallId, onOpenSession, footer, stamps }: TurnBlockProps) {
+  const tr = useTranslate();
   const stampFor = (key: string) => {
     const stamp = stamps?.get(key);
     return stamp && <TimeStamp key={`${key}-stamp`} {...stamp} />;
@@ -147,7 +150,7 @@ function MessageTurn({ turn, resultByCallId, editsByCallId, onOpenSession, foote
   }
   if (footer) group.push(<Fragment key="live">{footer}</Fragment>);
   if (turn.completed?.payload.type === "turn_completed" && turn.completed.payload.stopReason === "interrupted") {
-    group.push(<span key="stopped" className="atom-progress">Stopped</span>);
+    group.push(<span key="stopped" className="atom-progress">{tr("Stopped")}</span>);
   }
   flush();
   return <div className="chat-turn atom-turn live-atom">{rows}</div>;
@@ -167,6 +170,7 @@ function WorkTurn({
   thinkingTokens,
   writingAt,
 }: TurnBlockProps) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
 
   const running = turn.completed === null;
@@ -274,7 +278,7 @@ function WorkTurn({
         <AssistantMessage text={turn.finalText} ts={turn.completed?.ts} />}
 
       {turn.completed?.payload.type === "turn_completed" && turn.completed.payload.stopReason === "interrupted" &&
-        <span className="text-muted-foreground">Stopped</span>}
+        <span className="text-muted-foreground">{tr("Stopped")}</span>}
       {footer}
 
       {turn.completed && (

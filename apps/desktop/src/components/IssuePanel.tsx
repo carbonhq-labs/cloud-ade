@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -169,6 +170,7 @@ function IssueRow({
   collapsible: boolean;
   onUnlink?: () => void;
 }) {
+  const tr = useTranslate();
   const [collapsed, setCollapsed] = useState(!defaultOpen);
   const open = !collapsible || !collapsed;
   const toggle = () => setCollapsed((prev) => !prev);
@@ -257,7 +259,7 @@ function IssueRow({
         {detail ? (
           <StatusMenu issue={target(issue, detail)} state={detail.state} states={detail.states} />
         ) : (
-          <IssueStateIcon kind="other" label={loading ? "Loading" : "Unknown"} />
+          <IssueStateIcon kind="other" label={loading ? tr("Loading") : tr("Unknown")} />
         )}
 
         {/* The link's own title until the read lands, then the tracker's — a
@@ -273,7 +275,7 @@ function IssueRow({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Remove ${issue.identifier}`}
+                  aria-label={tr("Remove {{0}}", issue.identifier)}
                   // Shown on hover and on focus, like every other row-level control
                   // here: untagging is rare, and a button on every row at rest is
                   // one more thing between the reader and what the row says.
@@ -286,14 +288,14 @@ function IssueRow({
                   <Unlink className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Remove {issue.identifier} from this session</TooltipContent>
+              <TooltipContent side="top">{tr("Remove")} {issue.identifier} {tr("from this session")}</TooltipContent>
             </Tooltip>
           )}
 
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Open ${issue.identifier} in the browser`}
+            aria-label={tr("Open {{0}} in the browser", issue.identifier)}
             className="text-muted-foreground"
             onClick={(e) => {
               e.stopPropagation();
@@ -319,10 +321,11 @@ function IssueRow({
 /// issue's description is somebody else's, and it is the whole reason the tab
 /// exists.
 function IssueBody({ detail, loading }: { detail: IssueDetail | null; loading: boolean }) {
+  const tr = useTranslate();
   if (!detail) {
     return (
       <p className="px-3 pb-3 text-ui text-muted-foreground">
-        {loading ? "Reading the issue…" : "Could not read this issue."}
+        {loading ? tr("Reading the issue…") : tr("Could not read this issue.")}
       </p>
     );
   }
@@ -338,7 +341,7 @@ function IssueBody({ detail, loading }: { detail: IssueDetail | null; loading: b
         {detail.author && (
           <span className="flex items-center gap-1.5">
             <Avatar src={detail.author.avatar} name={detail.author.name} />
-            {detail.author.name} opened this
+            {detail.author.name} {tr("opened this")}
           </span>
         )}
 
@@ -363,7 +366,7 @@ function IssueBody({ detail, loading }: { detail: IssueDetail | null; loading: b
         {/* Last, because it is the least of the four and the one that keeps
             changing — a row that reflows as the clock moves is worse at the
             left edge than at the right. */}
-        {detail.updatedAt && <span>Updated {relativeTime(detail.updatedAt)}</span>}
+        {detail.updatedAt && <span>{tr("Updated")} {relativeTime(detail.updatedAt)}</span>}
       </div>
 
       {detail.labels.length > 0 && (
@@ -386,7 +389,7 @@ function IssueBody({ detail, loading }: { detail: IssueDetail | null; loading: b
           <Markdown components={ASSETS}>{detail.description}</Markdown>
         </div>
       ) : (
-        <p className="text-ui text-muted-foreground">No description.</p>
+        <p className="text-ui text-muted-foreground">{tr("No description.")}</p>
       )}
 
       {detail.comments.length > 0 && (

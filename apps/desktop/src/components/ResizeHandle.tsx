@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import {
   createContext,
   useCallback,
@@ -276,12 +277,13 @@ export function useResizable({
 export const SIDEBAR_MIN = 240;
 
 export function useSidebarResize({ reserveChatSpace = false } = {}) {
+  const tr = useTranslate();
   return useResizable({
     storageKey: "ade.sidebarWidth",
     initial: SIDEBAR_MIN,
     min: SIDEBAR_MIN,
     edge: "right",
-    label: "Resize the sidebar",
+    label: tr("Resize the sidebar"),
     pane: "sidebar",
     publish: reserveChatSpace,
   });

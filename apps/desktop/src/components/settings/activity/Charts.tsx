@@ -1,3 +1,4 @@
+import { useTranslate, dateFormatter } from "@/lib/i18n";
 import { Fragment, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { contribution, type Report } from "./report";
@@ -13,8 +14,8 @@ export function Choice<T extends string>({ label, options, value, pick }: {
 const teal = "var(--activity-teal)";
 const red = "#de6166";
 const palette = [teal, "#5788e9", "#bc8ae3", "#e7a74f", "#da7399", "#7dba61"];
-const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const month = new Intl.DateTimeFormat("en-US", { month: "short" });
+const date = dateFormatter("en-US", { month: "short", day: "numeric" });
+const month = dateFormatter("en-US", { month: "short" });
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const clock = (h: number) => String(h).padStart(2, "0");
 const number = (v: number) => Number(v.toFixed(1)).toLocaleString();
@@ -37,6 +38,7 @@ function curve(values: number[], max: number) {
 
 type Metric = { name: string; note: string; now: number | null; last: number | null; values?: number[]; unit?: "%" | "h" };
 function MetricCell({ name, note, now, last, values, unit }: Metric) {
+  const tr = useTranslate();
   const format = (v: number) => unit === "h" ? hours(v) : number(v) + (unit || "");
   const delta = now === null || last === null ? null : now - last;
   const peak = values && Math.max(...values, 0.001);
@@ -52,23 +54,24 @@ function MetricCell({ name, note, now, last, values, unit }: Metric) {
     </svg> : values ? <div className="activity-mini" aria-hidden>
       {values.map((v, i) => <i key={i} style={{ height: v * 100 / peak! + "%" }} />)}
     </div> : <div className="activity-comparison">{[now, last].map((v,i) =>
-      <div key={i}>{i ? "Last" : "Now"}<i><b style={{ width: (v || 0) * 100 / Math.max(now || 0, last || 0, 1) + "%" }} /></i></div>)}</div>}
-    <span>{delta === null ? last === null ? "No last period" : "No merged PRs" :
-      (delta > 0 ? "+" : delta < 0 ? "−" : "") + (unit === "%" ? Math.abs(delta) + " pp" : format(Math.abs(delta))) + " vs last period"}</span>
+      <div key={i}>{i ? tr("Last") : tr("Now")}<i><b style={{ width: (v || 0) * 100 / Math.max(now || 0, last || 0, 1) + "%" }} /></i></div>)}</div>}
+    <span>{delta === null ? last === null ? tr("No last period") : tr("No merged PRs") :
+      (delta > 0 ? "+" : delta < 0 ? "−" : "") + (unit === "%" ? Math.abs(delta) + " pp" : format(Math.abs(delta))) + (" " + tr("vs last period"))}</span>
   </div>;
 }
 
 export function Summary({ report: { current: c, last: l, bins }, reviews }: { report: Report; reviews: boolean }) {
-  return <section className="activity-summary settings-card" style={{ "--metrics": reviews ? 6 : 5 } as CSSProperties} aria-label="Period comparison">
-    <MetricCell name="Carbon contribution" note="Share of merged pull requests linked to Carbon sessions, deliveries or reviews."
+  const tr = useTranslate();
+  return <section className="activity-summary settings-card" style={{ "--metrics": reviews ? 6 : 5 } as CSSProperties} aria-label={tr("Period comparison")}>
+    <MetricCell name="Carbon contribution" note={tr("Share of merged pull requests linked to Carbon sessions, deliveries or reviews.")}
       now={contribution(c)} last={contribution(l)} unit="%" values={bins.map(b => contribution(b) ?? 0)} />
-    {reviews && <MetricCell name="Issues detected" note="Distinct findings last seen in Carbon code reviews during this period." now={c.issues} last={l.issues} />}
-    <MetricCell name="PRs contributed to" note="Distinct pull requests linked to Carbon branches, reviews or deliveries."
+    {reviews && <MetricCell name="Issues detected" note={tr("Distinct findings last seen in Carbon code reviews during this period.")} now={c.issues} last={l.issues} />}
+    <MetricCell name="PRs contributed to" note={tr("Distinct pull requests linked to Carbon branches, reviews or deliveries.")}
       now={c.pulls.size} last={l.pulls.size} />
-    <MetricCell name="PRs merged" note="Pull requests merged with Carbon contributions." now={c.merged} last={l.merged} values={bins.map(b => b.merged)} />
-    <MetricCell name="Feedback loops" note="Agent follow-ups triggered by pull request reviews, comments, conflicts or CI."
+    <MetricCell name="PRs merged" note={tr("Pull requests merged with Carbon contributions.")} now={c.merged} last={l.merged} values={bins.map(b => b.merged)} />
+    <MetricCell name="Feedback loops" note={tr("Agent follow-ups triggered by pull request reviews, comments, conflicts or CI.")}
       now={c.loops} last={l.loops} values={bins.map(b => b.loops)} />
-    <MetricCell name="Agent hours" note="Time spent on completed turns. Older Cloud records use elapsed time from request to completion."
+    <MetricCell name="Agent hours" note={tr("Time spent on completed turns. Older Cloud records use elapsed time from request to completion.")}
       now={c.hours} last={l.hours} unit="h" values={bins.map(b => b.hours)} />
   </section>;
 }
@@ -86,7 +89,8 @@ function shade(value: number, heat = false) {
 }
 
 function Legend({ heat = false }) {
-  return <span className="activity-key">Less{[0,1,2,3,4].map(i => <i key={i} style={shade((i / 4) ** 2, heat)} />)}More</span>;
+  const tr = useTranslate();
+  return <span className="activity-key">{tr("Less")}{[0,1,2,3,4].map(i => <i key={i} style={shade((i / 4) ** 2, heat)} />)}{tr("More")}</span>;
 }
 
 function positionTileHint(event: PointerEvent<HTMLDivElement>) {
@@ -97,21 +101,22 @@ function positionTileHint(event: PointerEvent<HTMLDivElement>) {
 }
 
 export function Calendar({ annual }: Pick<Report, "annual">) {
+  const tr = useTranslate();
   const offset = new Date(annual[0].at).getDay();
   const columns = Math.ceil((offset + annual.length) / 7);
   const max = Math.max(1, ...annual.map(d => d.count));
   const total = annual.reduce((n, d) => n + d.count, 0);
-  return <Section title="Contribution">
+  return <Section title={tr("Contribution")}>
     <div className="activity-overflow">
       <div className="activity-calendar" style={{ gridTemplateColumns: `30px repeat(${columns}, minmax(0,1fr))` }}>
         {["Mon","Wed","Fri"].map((s, i) => <span key={s} style={{ gridArea: `${3 + 2*i} / 1` }}>{s}</span>)}
         {annual.map(({ at, count }, i) => {
           const col = 2 + Math.floor((i + offset) / 7);
           const row = (i + offset) % 7 + 2;
-          const text = date.format(at) + " · " + count + (count === 1 ? " touch" : " touches");
+          const text = date(at) + " · " + count + (count === 1 ? " touch" : " touches");
           return <Fragment key={at}>
             {(!i || (new Date(at).getDate() === 1 && col <= columns && col > 3)) &&
-              <span style={{ gridArea: "1 / " + col }}>{month.format(at)}</span>}
+              <span style={{ gridArea: "1 / " + col }}>{month(at)}</span>}
             <div aria-label={text} className="activity-tile" onPointerEnter={positionTileHint} style={{ gridArea: row + " / " + col, ...shade(count / max) }} />
           </Fragment>;
         })}
@@ -119,9 +124,9 @@ export function Calendar({ annual }: Pick<Report, "annual">) {
     </div>
     <footer>
       <Tooltip><TooltipTrigger asChild>
-        <span tabIndex={0}>{total.toLocaleString()} {total === 1 ? "touch" : "touches"} in the last 365 days</span>
+        <span tabIndex={0}>{total.toLocaleString()} {total === 1 ? tr("touch") : tr("touches")} {tr("in the last 365 days")}</span>
       </TooltipTrigger><TooltipContent className="max-w-64">
-        Each completed turn or review counts as one touch. Each Mac automatically shares hourly totals and linked PR activity with the selected organization.
+        {tr("Each completed turn or review counts as one touch. Each Mac automatically shares hourly totals and linked PR activity with the selected organization.")}
       </TooltipContent></Tooltip>
       <Legend />
     </footer>
@@ -129,8 +134,9 @@ export function Calendar({ annual }: Pick<Report, "annual">) {
 }
 
 export function Heatmap({ heat }: Pick<Report, "heat">) {
+  const tr = useTranslate();
   const max = Math.max(0.001, ...heat);
-  return <Section title="Agent hours by weekday and hour">
+  return <Section title={tr("Agent hours by weekday and hour")}>
     <div className="activity-overflow"><div className="activity-heat">
       {weekdays.map((d, i) => <span key={d} style={{ gridArea: `${i+1} / 1` }}>{d}</span>)}
       {heat.map((v, i) => <div key={i} className="activity-tile" onPointerEnter={positionTileHint} style={shade(v / max, true)}
@@ -151,6 +157,7 @@ function breakdown(report: Report, key: "authors" | "others" | "agents" | "respo
 export function Chart({ title, report, names, kind }: {
   title: string; report: Report; names: Map<string,string>; kind: "pulls" | "loops" | "hours";
 }) {
+  const tr = useTranslate();
   const initial = kind === "loops" ? "By trigger" : "Total";
   const [mode, setMode] = useState<string>(initial);
   const byMember = mode === "By member";
@@ -158,13 +165,13 @@ export function Chart({ title, report, names, kind }: {
   let series: Series[];
   if (kind === "pulls") series = byMember ? [
     ...breakdown(report, "authors", names, " · with Carbon"), ...breakdown(report, "others", names, " · without Carbon"),
-  ] : [{ label: "With Carbon", color: teal, values: bins.map(b => b.merged) },
-    { label: "Without Carbon", color: red, values: bins.map(b => b.without) }];
+  ] : [{ label: tr("With Carbon"), color: teal, values: bins.map(b => b.merged) },
+    { label: tr("Without Carbon"), color: red, values: bins.map(b => b.without) }];
   else if (kind === "loops") series = breakdown(report, byMember ? "responders" : "triggers", names);
   else series = byMember ? breakdown(report, "agents", names) : [{ label: title, color: teal, values: bins.map(b => b.hours) }];
   const empty = !series.length || !series.some(s => s.values.some(Boolean));
   return <Section title={title} control={<Choice label={title} value={mode} options={[initial, "By member"]} pick={setMode} />}>
-    {empty ? <div className="activity-empty">No {kind === "pulls" ? "merged pull requests" : title.toLowerCase()} in selected period</div> :
+    {empty ? <div className="activity-empty">{tr("No")} {kind === "pulls" ? tr("merged pull requests") : title.toLowerCase()} {tr("in selected period")}</div> :
       <Plot report={report} series={series} line={kind === "pulls"} duration={kind === "hours"} legend={kind !== "hours" || byMember} />}
   </Section>;
 }
@@ -172,6 +179,7 @@ export function Chart({ title, report, names, kind }: {
 function Plot({ report, series, line, duration, legend }: {
   report: Report; series: Series[]; line: boolean; duration: boolean; legend: boolean;
 }) {
+  const tr = useTranslate();
   const { bins, hourly, first } = report;
   const [hover, setHover] = useState<number>();
   const peak = Math.max(...bins.map((_,i) => series.reduce((v,s) => line ? Math.max(v,s.values[i]) : v + s.values[i], 0)));
@@ -179,7 +187,7 @@ function Plot({ report, series, line, duration, legend }: {
   const rawStep = scale * ([1,2,2.5,5,10].find(n => n * scale * 4 >= peak) ?? 10);
   const step = duration ? rawStep : Math.ceil(rawStep);
   const max = step * 4;
-  const label = (at: number) => hourly ? clock(new Date(at).getHours()) + ":00" : date.format(at);
+  const label = (at: number) => hourly ? clock(new Date(at).getHours()) + ":00" : date(at);
   const stride = Math.ceil(bins.length / 15);
   const point = (i: number) => (line && bins.length > 1 ? i / (bins.length-1) : (i+0.5) / bins.length) * 100;
   const marker = bins.reduce((idx,b,i) => b.at <= first ? i : idx, -1);
@@ -196,7 +204,7 @@ function Plot({ report, series, line, duration, legend }: {
         <span>{tick(step * i)}</span>
       </div>)}
       {line && marker >= 0 && marker < bins.length - 1 && <div className="activity-marker" style={{ left: point(marker) + "%" }}>
-        <span style={point(marker) < 40 ? { left: 5 } : { right: 5 }}>First Carbon activity</span>
+        <span style={point(marker) < 40 ? { left: 5 } : { right: 5 }}>{tr("First Carbon activity")}</span>
       </div>}
       {line ? <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden>
         {series.map((s,i) => <path key={i} d={curve(s.values, max)} stroke={s.color} fill="none" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
@@ -210,7 +218,7 @@ function Plot({ report, series, line, duration, legend }: {
       </div>}
     </div>
     {legend && <div className="activity-legend">{series.map((s, i) => <span key={i}><i style={{ background: s.color }} />{s.label}</span>)}</div>}
-    <table className="sr-only"><thead><tr><th>Time</th>{series.map((s,i) => <th key={i}>{s.label}</th>)}</tr></thead>
+    <table className="sr-only"><thead><tr><th>{tr("Time")}</th>{series.map((s,i) => <th key={i}>{s.label}</th>)}</tr></thead>
       <tbody>{bins.map((b,i) => <tr key={i}><th>{label(b.at)}</th>{series.map((s,j) => <td key={j}>{duration ? hours(s.values[i]) : s.values[i]}</td>)}</tr>)}</tbody>
     </table>
   </div>;

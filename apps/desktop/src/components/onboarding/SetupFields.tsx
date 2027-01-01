@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
@@ -24,6 +25,7 @@ export function Choice({ selected, pick, children }: { selected: boolean; pick: 
 export function Profile({ profile, change, loading, setLoading }: {
   profile: UserProfile; change: (next: UserProfile) => void; loading: boolean; setLoading: (loading: boolean) => void;
 }) {
+  const tr = useTranslate();
   const [error, setError] = useState("");
   async function photo(file: File) {
     setLoading(true);
@@ -31,17 +33,17 @@ export function Profile({ profile, change, loading, setLoading }: {
     try {
       change({ ...profile, avatar: await readSquareImage(file, 256) });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not open this photo.");
+      setError(reason instanceof Error ? reason.message : tr("Could not open this photo."));
     } finally {
       setLoading(false);
     }
   }
   return <>
-    <Heading title="Set up your profile">This is how you’ll appear in Carbon.</Heading>
+    <Heading title={tr("Set up your profile")}>{tr("This is how you’ll appear in Carbon.")}</Heading>
     <ProfileAvatar {...profile} size={100} className="mx-auto ring-1 ring-border ring-offset-8 ring-offset-background" />
     <div className="mt-5 mb-6 flex items-center justify-center gap-2">
       <label className="cursor-pointer rounded-full px-3 py-1 text-[13px] hover:bg-muted focus-within:ring-2">
-        {loading ? "Opening photo…" : profile.avatar ? "Change photo" : "Choose photo"}
+        {loading ? tr("Opening photo…") : profile.avatar ? tr("Change photo") : tr("Choose photo")}
         <input type="file" className="sr-only" accept={PROJECT_IMAGE_TYPES} disabled={loading} onChange={event => {
           const file = event.target.files?.[0];
           if (file) void photo(file);
@@ -49,12 +51,12 @@ export function Profile({ profile, change, loading, setLoading }: {
         }} />
       </label>
       {profile.avatar && <Button type="button" variant="ghost" size="sm" disabled={loading}
-        onClick={() => { change({ ...profile, avatar: null }); setError(""); }}>Remove</Button>}
+        onClick={() => { change({ ...profile, avatar: null }); setError(""); }}>{tr("Remove")}</Button>}
     </div>
     {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
-    <label className="mx-auto block max-w-xs text-left text-sm">Display name
+    <label className="mx-auto block max-w-xs text-left text-sm">{tr("Display name")}
       <Input autoFocus required autoComplete="name" disabled={loading} maxLength={MAX_PROFILE_NAME_LENGTH}
-        className="mt-2 h-10 rounded-xl" placeholder="Your name" value={profile.name}
+        className="mt-2 h-10 rounded-xl" placeholder={tr("Your name")} value={profile.name}
         onChange={event => change({ ...profile, name: event.target.value })} />
     </label>
   </>;

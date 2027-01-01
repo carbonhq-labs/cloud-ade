@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ChevronDown, ChevronLeft, Copy, Ellipsis, Eye, EyeOff, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -26,6 +27,7 @@ export default function LoginDetail({ login, run, onBack, onOpen, onFill, onEdit
   onChanged: () => void;
   onRemove: () => void;
 }) {
+  const tr = useTranslate();
   const [shown, setShown] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -49,25 +51,25 @@ export default function LoginDetail({ login, run, onBack, onOpen, onFill, onEdit
   return (
     <>
       <div className="flex h-11 shrink-0 items-center gap-1 px-2">
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Back to the list" className="@min-[30rem]:hidden" onClick={onBack}>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("Back to the list")} className="@min-[30rem]:hidden" onClick={onBack}>
           <ChevronLeft />
         </Button>
         <span className="flex-1" />
         {onOpen && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Open website" onClick={onOpen}><SquareArrowOutUpRight /></Button>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("Open website")} onClick={onOpen}><SquareArrowOutUpRight /></Button>
             </TooltipTrigger>
-            <TooltipContent side="top" className="z-[80]">Open website</TooltipContent>
+            <TooltipContent side="top" className="z-[80]">{tr("Open website")}</TooltipContent>
           </Tooltip>
         )}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="More for this login"><Ellipsis /></Button>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("More for this login")}><Ellipsis /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="z-[70] w-max">
-            <DropdownMenuItem onSelect={onEdit}>Edit</DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>Delete</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onEdit}>{tr("Edit")}</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>{tr("Delete")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -76,50 +78,50 @@ export default function LoginDetail({ login, run, onBack, onOpen, onFill, onEdit
           <SiteIcon login={login} className="mb-2 size-12 rounded-xl text-lg" />
           <h3 className="max-w-full truncate text-base font-medium">{loginName(login)}</h3>
           <p className="max-w-full truncate text-ui text-muted-foreground">{address.before}{address.site}</p>
-          {onFill && <Button type="button" size="sm" className="mt-2" onClick={onFill}>Fill on this page</Button>}
+          {onFill && <Button type="button" size="sm" className="mt-2" onClick={onFill}>{tr("Fill on this page")}</Button>}
         </div>
         {removing && (
-          <div role="alertdialog" aria-label="Delete this login?" className="flex items-center gap-2 rounded-xl bg-foreground/6 py-2 pr-2 pl-3 text-ui">
-            <span className="flex-1">Delete this login?</span>
-            <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setRemoving(false)}>Cancel</Button>
-            <Button type="button" variant="destructive" size="sm" onClick={onRemove}>Delete</Button>
+          <div role="alertdialog" aria-label={tr("Delete this login?")} className="flex items-center gap-2 rounded-xl bg-foreground/6 py-2 pr-2 pl-3 text-ui">
+            <span className="flex-1">{tr("Delete this login?")}</span>
+            <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setRemoving(false)}>{tr("Cancel")}</Button>
+            <Button type="button" variant="destructive" size="sm" onClick={onRemove}>{tr("Delete")}</Button>
           </div>
         )}
 
-        <Section title="Credentials">
+        <Section title={tr("Credentials")}>
           {login.provider ? (
-            <Row label={`Sign in with ${login.provider}`}><span className="truncate">{login.username || "Account not noted"}</span></Row>
+            <Row label={tr("Sign in with {{0}}", login.provider)}><span className="truncate">{login.username || tr("Account not noted")}</span></Row>
           ) : (
             <>
-              <Row label="Username" action={login.username && (
-                <Act label="Copy username" done={copied === "username"} onClick={() => copy("username", navigator.clipboard.writeText(login.username))}><Copy /></Act>
+              <Row label={tr("Username")} action={login.username && (
+                <Act label={tr("Copy username")} done={copied === "username"} onClick={() => copy("username", navigator.clipboard.writeText(login.username))}><Copy /></Act>
               )}>
-                <span className="truncate">{login.username || "None"}</span>
+                <span className="truncate">{login.username || tr("None")}</span>
               </Row>
-              <Row label="Password" action={<>
-                <Act label={shown === null ? "Show password" : "Hide password"} onClick={() => {
+              <Row label={tr("Password")} action={<>
+                <Act label={shown === null ? tr("Show password") : tr("Hide password")} onClick={() => {
                   if (shown !== null) setShown(null);
                   else void run(revealPassword(login.id).then(setShown));
                 }}>{shown === null ? <Eye /> : <EyeOff />}</Act>
-                <Act label="Copy password" done={copied === "password"} onClick={() => copy("password", vaultAction({ kind: "copyPassword", id: login.id }))}><Copy /></Act>
+                <Act label={tr("Copy password")} done={copied === "password"} onClick={() => copy("password", vaultAction({ kind: "copyPassword", id: login.id }))}><Copy /></Act>
               </>}>
                 {shown === null
-                  ? <span aria-label="Hidden" className="tracking-[0.3em]">••••••••••</span>
+                  ? <span aria-label={tr("Hidden")} className="tracking-[0.3em]">••••••••••</span>
                   : <span className="font-mono break-all select-text">{shown}</span>}
               </Row>
             </>
           )}
           {login.hasCode && (
-            <Row label="Two-factor code" action={code && codes && <>
+            <Row label={tr("Two-factor code")} action={code && codes && <>
               <CodeRing code={code} at={codes.at} />
-              <Act label="Copy code" done={copied === "code"} onClick={() => copy("code", vaultAction({ kind: "copyCode", id: login.id }))}><Copy /></Act>
+              <Act label={tr("Copy code")} done={copied === "code"} onClick={() => copy("code", vaultAction({ kind: "copyCode", id: login.id }))}><Copy /></Act>
             </>}>
               <span className="tabular-nums">{code ? groupedCode(code.code) : "…"}</span>
             </Row>
           )}
         </Section>
 
-        <Section title="Website">
+        <Section title={tr("Website")}>
           <Row>
             <span className="min-w-0 break-all text-muted-foreground">
               {address.before}<span className="text-foreground">{address.site}</span>{address.after}
@@ -128,11 +130,11 @@ export default function LoginDetail({ login, run, onBack, onOpen, onFill, onEdit
         </Section>
 
         {(!login.provider || login.hasCode) && (
-          <Section title="Agent access" note={login.agentUsed ? `Last used by an agent ${onDay(login.agentUsed)}` : "Never used by an agent"}>
-            <Row label={login.provider ? "Agents using this code" : "Agents signing in with this"} action={
+          <Section title={tr("Agent access")} note={login.agentUsed ? tr("Last used by an agent {{0}}", onDay(login.agentUsed)) : tr("Never used by an agent")}>
+            <Row label={login.provider ? tr("Agents using this code") : tr("Agents signing in with this")} action={
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">Change<ChevronDown /></Button>
+                  <Button type="button" variant="outline" size="sm">{tr("Change")}<ChevronDown /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="z-[70] w-max">
                   <DropdownMenuRadioGroup value={login.agents} onValueChange={(agents) =>
@@ -146,8 +148,8 @@ export default function LoginDetail({ login, run, onBack, onOpen, onFill, onEdit
         )}
 
         <p className="px-1 text-xs/5 text-muted-foreground">
-          {login.edited > login.created && <>Last edited {onDay(login.edited)}<br /></>}
-          Saved {onDay(login.created)}
+          {login.edited > login.created && <>{tr("Last edited")} {onDay(login.edited)}<br /></>}
+          {tr("Saved")} {onDay(login.created)}
         </p>
       </div>
     </>
@@ -177,9 +179,10 @@ function Row({ label, action, children }: { label?: string; action?: ReactNode; 
 }
 
 function Act({ label, done, onClick, children }: { label: string; done?: boolean; onClick: () => void; children: ReactNode }) {
+  const tr = useTranslate();
   return (
     <>
-      {done && <span role="status" className="text-xs text-muted-foreground">Copied</span>}
+      {done && <span role="status" className="text-xs text-muted-foreground">{tr("Copied")}</span>}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button type="button" variant="ghost" size="icon-xs" aria-label={label} onClick={onClick}>{children}</Button>

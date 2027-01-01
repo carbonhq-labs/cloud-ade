@@ -77,18 +77,28 @@ fn render(template: &str, args: &[String]) -> String {
 pub enum Language {
     #[default]
     English,
+    French,
+    Spanish,
+    Italian,
+    German,
+    Portuguese,
     Korean,
     Japanese,
     Chinese,
 }
 
 impl Language {
-    pub const ALL: [Self; 4] = [Self::English, Self::Korean, Self::Japanese, Self::Chinese];
+    pub const ALL: [Self; 9] = [Self::English, Self::French, Self::Spanish, Self::Italian, Self::German, Self::Portuguese,  Self::Korean, Self::Japanese, Self::Chinese];
 
     /// The catalog's id and BCP 47 tag.
     pub fn id(self) -> &'static str {
         match self {
             Self::English => "en",
+            Self::French => "fr",
+            Self::Spanish => "es",
+            Self::Italian => "it",
+            Self::German => "de",
+            Self::Portuguese => "pt-PT",
             Self::Korean => "ko",
             Self::Japanese => "ja",
             Self::Chinese => "zh-Hans",
@@ -99,6 +109,11 @@ impl Language {
     pub fn name(self) -> &'static str {
         match self {
             Self::English => "English",
+            Self::French => "Français",
+            Self::Spanish => "Español",
+            Self::Italian => "Italiano",
+            Self::German => "Deutsch",
+            Self::Portuguese => "Português (Portugal)",
             Self::Korean => "한국어",
             Self::Japanese => "日本語",
             Self::Chinese => "简体中文",

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check, Copy, Ellipsis, FileText, Reply, X } from "lucide-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 
@@ -28,6 +29,7 @@ export default function MessageActions({
   tooltipAlign?: "start" | "end";
   reactionPicker?: ReactNode;
 }) {
+  const tr = useTranslate();
   const atom = useContext(AtomConversation);
   const { sessionId, canReply } = useChatSession();
   const actions = useRef<HTMLDivElement>(null);
@@ -37,7 +39,7 @@ export default function MessageActions({
   const [open, setOpen] = useState(false);
   const [pointerOver, setPointerOver] = useState(false);
   const time = ts ? messageTime(ts) : "";
-  const label = failed ? "Couldn't copy" : copied ? "Copied" : copyLabel;
+  const label = failed ? tr("Couldn't copy") : copied ? tr("Copied") : copyLabel;
   const settled = copied !== null || failed;
 
   return (
@@ -45,7 +47,7 @@ export default function MessageActions({
     // onto one only for the fade, at a fractional offset, then repaints it
     // pixel-snapped once the fade ends, so the icon jumped a pixel after it
     // appeared.
-    <div ref={actions} role="group" aria-label="Message actions"
+    <div ref={actions} role="group" aria-label={tr("Message actions")}
       className={cn(
         thread && "thread-actions",
         "message-actions flex items-center gap-1 opacity-0 will-change-[opacity] transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 has-aria-expanded:opacity-100",
@@ -84,7 +86,7 @@ export default function MessageActions({
       {replyTo && text && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-xs" aria-label="Reply" className="text-muted-foreground"
+            <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Reply")} className="text-muted-foreground"
               onClick={() => {
                 setAtomReply(replyTo, plain());
                 if (atom) atom.editor.current?.focus();
@@ -93,17 +95,17 @@ export default function MessageActions({
               <Reply />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Reply</TooltipContent>
+          <TooltipContent>{tr("Reply")}</TooltipContent>
         </Tooltip>
       )}
       {reactionPicker}
       {thread && <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label="More message actions"><Ellipsis /></Button>
+          <Button variant="ghost" size="icon-xs" aria-label={tr("More message actions")}><Ellipsis /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => void copy(text, true)}><FileText />Copy Markdown</DropdownMenuItem>
-          {!reactionPicker && <DropdownMenuItem disabled>Reactions unavailable</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => void copy(text, true)}><FileText />{tr("Copy Markdown")}</DropdownMenuItem>
+          {!reactionPicker && <DropdownMenuItem disabled>{tr("Reactions unavailable")}</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>}
       <span className="sr-only" aria-live="polite">

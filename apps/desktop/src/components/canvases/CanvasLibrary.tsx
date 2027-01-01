@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { SharedItems, ShareCopy } from "@/components/cloud/SharedItems";
 import { canvasPath } from "@/lib/canvasFile";
 import { useCanvasActivity } from "@/lib/canvasActivity";
@@ -61,6 +62,7 @@ function CanvasPicker({ label, options, value, onChange, filter = false, onAttac
   filter?: boolean;
   onAttach?: () => void;
 }) {
+  const tr = useTranslate();
   const selected = options.find((option) => option.value === value)?.label;
   return (
     <DropdownMenu>
@@ -86,7 +88,7 @@ function CanvasPicker({ label, options, value, onChange, filter = false, onAttac
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onAttach} className="text-ui">
-              <FolderPlus />Attach project…
+              <FolderPlus />{tr("Attach project…")}
             </DropdownMenuItem>
           </>
         )}
@@ -97,8 +99,8 @@ function CanvasPicker({ label, options, value, onChange, filter = false, onAttac
 
 function editedAt(time: number) {
   const age = relativeTime(new Date(time).toISOString());
-  if (age === "now") return "Edited just now";
-  return /^\d+[mhd]$/.test(age) ? `Edited ${age} ago` : `Edited ${age}`;
+  if (age === translate("now")) return translate("Edited just now");
+  return /^\d+[mhd]$/.test(age) ? translate("Edited {{0}} ago", age) : translate("Edited {{0}}", age);
 }
 
 /** A card's preview slot. The picture is asked for once the card nears the screen; until then, nothing. */
@@ -128,10 +130,11 @@ function CanvasTab({ file, active, onPick, onClose, onRename }: {
   onClose: () => void;
   onRename: (name: string) => void;
 }) {
+  const tr = useTranslate();
   const working = useCanvasActivity(file);
   return (
     <ItemTab
-      icon={working ? <TabActivityOrb description="Agent is using this design" /> : <PenNib2Outline18 className="size-3.5" />}
+      icon={working ? <TabActivityOrb description={tr("Agent is using this design")} /> : <PenNib2Outline18 className="size-3.5" />}
       // On the top edge: the lit tab's foot runs into the sheet.
       overlay={<TabActivityBeam active={working} top />}
       label={file.name}
@@ -139,12 +142,13 @@ function CanvasTab({ file, active, onPick, onClose, onRename }: {
       active={active}
       onPick={onPick}
       onClose={onClose}
-      rename={{ title: file.name, save: onRename, label: "Canvas name" }}
+      rename={{ title: file.name, save: onRename, label: tr("Canvas name") }}
     />
   );
 }
 
 export function CanvasTabs({ library, alignX }: { library: Library; alignX: number }) {
+  const tr = useTranslate();
   const keys = [null, ...library.tabs.map(canvasKey)];
   const current = library.active ? canvasKey(library.active) : null;
   useHotkey(
@@ -165,11 +169,11 @@ export function CanvasTabs({ library, alignX }: { library: Library; alignX: numb
     { page: true },
   );
   return (
-    <TabStrip label="Canvas tabs" alignX={alignX}>
+    <TabStrip label={tr("Canvas tabs")} alignX={alignX}>
       <ItemTab
         fixed
         icon={<LayoutGrid className="size-3.5" />}
-        label="Dashboard"
+        label={tr("Dashboard")}
         active={!current}
         onPick={() => library.select(null)}
       />
@@ -225,6 +229,7 @@ export function CanvasLibrary({
   onPeekHover?: (over: boolean) => void;
   onPeekNavigate?: () => void;
 }) {
+  const tr = useTranslate();
   const { scope } = library;
   const { archived } = scope;
   const [query, setQuery] = useState("");
@@ -324,7 +329,7 @@ export function CanvasLibrary({
     requestAnimationFrame(() => search.current?.focus());
   };
   const searchBox = (floating = false) => (
-    <SidebarSearch label="Search canvases" focusOnMount={!floating} onFocus={floating ? activatePeekSearch : undefined} inputRef={floating ? undefined : search} open={searchOpen} value={query}
+    <SidebarSearch label={tr("Search canvases")} focusOnMount={!floating} onFocus={floating ? activatePeekSearch : undefined} inputRef={floating ? undefined : search} open={searchOpen} value={query}
       onOpenChange={(open) => {
         if (open) {
           if (floating) activatePeekSearch();
@@ -340,26 +345,26 @@ export function CanvasLibrary({
   );
   const projectOptions = projects.map((project) => ({ value: project.path, label: projectLabel(project) }));
   const projectFilter = (
-    <CanvasPicker filter label="Filter by project" value={scope.project} onAttach={() => { onPeekNavigate?.(); onAttach(); }}
-      options={[{ value: "", label: "All projects" }, ...projectOptions]}
+    <CanvasPicker filter label={tr("Filter by project")} value={scope.project} onAttach={() => { onPeekNavigate?.(); onAttach(); }}
+      options={[{ value: "", label: tr("All projects") }, ...projectOptions]}
       onChange={(project) => { onPeekNavigate?.(); browse({ project, folder: "" }, archived); }} />
   );
   const collection =
     layout === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-3" : "grid gap-1";
-  const title = archived ? "Archive" : basename(scope.folder) || "Dashboard";
+  const title = archived ? tr("Archive") : basename(scope.folder) || tr("Dashboard");
   return (
-    <main aria-label="Design workspace" className="relative flex min-h-0 min-w-0 flex-1">
+    <main aria-label={tr("Design workspace")} className="relative flex min-h-0 min-w-0 flex-1">
       {(onPeekHover || (!library.active && !collapsed)) && (
         <SidebarFrame onPeekHover={onPeekHover}>
           <aside
-            aria-label="Canvas library navigation"
+            aria-label={tr("Canvas library navigation")}
             style={style}
             className="relative flex min-h-0 shrink-0 flex-col"
           >
             {!collapsed && handle}
             <div className="flex flex-col gap-px px-2 pt-3">
               <Button variant="ghost" size="sm" className={sidebarRow} disabled={library.busy} onClick={() => { onPeekNavigate?.(); create("create"); }}>
-                <Plus />New canvas
+                <Plus />{tr("New canvas")}
                 <ShortcutKeys ids={["session.new"]} className="ml-auto" />
               </Button>
               {searchBox(!!onPeekHover)}
@@ -367,8 +372,8 @@ export function CanvasLibrary({
             <div className="mt-4 px-2 pb-1">{projectFilter}</div>
             <nav className="flex min-h-0 flex-col gap-px overflow-y-auto px-2">
               {[
-                { label: "Dashboard", icon: LayoutGrid, archive: false },
-                { label: "Archive", icon: Archive, archive: true },
+                { label: tr("Dashboard"), icon: LayoutGrid, archive: false },
+                { label: tr("Archive"), icon: Archive, archive: true },
               ].map(({ label, icon: Icon, archive }) => (
                 <Button key={label} variant="ghost" size="sm"
                   aria-current={archived === archive && !library.active ? "page" : undefined}
@@ -406,7 +411,7 @@ export function CanvasLibrary({
                   size="sm"
                   onClick={() => browse({ project: scope.project, folder: "" }, !archived)}
                 >
-                  {archived ? "Dashboard" : "Archive"}
+                  {archived ? tr("Dashboard") : tr("Archive")}
                 </Button>
               </div>
             )}
@@ -418,21 +423,21 @@ export function CanvasLibrary({
                   <>
                     <Button size="sm" disabled={library.busy} onClick={() => create("create")}>
                       <Plus />
-                      New canvas
+                      {tr("New canvas")}
                     </Button>
                     <Button variant="secondary" size="sm" disabled={library.busy} onClick={() => create("folder")}>
                       <FolderPlus />
-                      New folder
+                      {tr("New folder")}
                     </Button>
                   </>
                 )}
                 <Segmented
-                  label="Library layout"
+                  label={tr("Library layout")}
                   value={layout}
                   onPick={setLayout}
                   options={[
-                    { value: "list", label: "List view", content: <List className="size-3.5" /> },
-                    { value: "grid", label: "Grid view", content: <LayoutGrid className="size-3.5" /> },
+                    { value: "list", label: tr("List view"), content: <List className="size-3.5" /> },
+                    { value: "grid", label: tr("Grid view"), content: <LayoutGrid className="size-3.5" /> },
                   ]}
                 />
               </div>
@@ -443,7 +448,7 @@ export function CanvasLibrary({
               <div role="alert" className="mb-3 text-ui text-destructive">
                 {library.errors.join(" · ")}{" "}
                 <Button size="xs" variant="ghost" onClick={library.refresh}>
-                  Retry
+                  {tr("Retry")}
                 </Button>
               </div>
             )}
@@ -471,7 +476,7 @@ export function CanvasLibrary({
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
-                        aria-label={`Actions for folder ${basename(f.folder)}`}
+                        aria-label={tr("Actions for folder {{0}}", basename(f.folder))}
                         variant="ghost"
                         size="icon-xs"
                         disabled={library.busy}
@@ -483,7 +488,7 @@ export function CanvasLibrary({
                     <DropdownMenuContent align="end" className="min-w-40">
                       <DropdownMenuItem className="text-ui" onSelect={() => { setError(""); setRemoving(f); }}>
                         <FolderMinus />
-                        Remove folder…
+                        {tr("Remove folder…")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -496,7 +501,7 @@ export function CanvasLibrary({
                 const editing = renaming === key;
                 const title = editing ? (
                   <span className="-mx-1 block w-fit max-w-full truncate rounded-sm px-1 text-ui font-medium ring-1 ring-ring/60">
-                    <TitleInput title={file.name} label="Canvas name" onDone={() => setRenaming(null)}
+                    <TitleInput title={file.name} label={tr("Canvas name")} onDone={() => setRenaming(null)}
                       onSave={(to) => { setError(""); void library.rename(file, to); }} />
                   </span>
                 ) : (
@@ -537,7 +542,7 @@ export function CanvasLibrary({
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
-                        aria-label={`Actions for ${file.name}`}
+                        aria-label={tr("Actions for {{0}}", file.name)}
                         variant="ghost"
                         size="icon-xs"
                         disabled={library.busy}
@@ -564,7 +569,7 @@ export function CanvasLibrary({
                           }}
                         >
                           <Pencil />
-                          Rename
+                          {tr("Rename")}
                         </DropdownMenuItem>
                       )}
                       {!archived && (
@@ -577,7 +582,7 @@ export function CanvasLibrary({
                           }}
                         >
                           <Folder />
-                          Move to folder…
+                          {tr("Move to folder…")}
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuItem
@@ -591,7 +596,7 @@ export function CanvasLibrary({
                         }
                       >
                         {archived ? <ArchiveRestore /> : <Archive />}
-                        {archived ? "Restore" : "Archive"}
+                        {archived ? tr("Restore") : tr("Archive")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -603,17 +608,17 @@ export function CanvasLibrary({
               <div className="flex min-h-52 flex-col items-center justify-center gap-2 text-center text-ui text-muted-foreground">
                 {archived ? <Archive className="size-6" /> : <PenNib2Outline18 className="size-6" />}
                 {library.loading
-                  ? "Loading canvases…"
+                  ? tr("Loading canvases…")
                   : needle
-                    ? "No matching canvases"
+                    ? tr("No matching canvases")
                     : archived
-                      ? "No archived canvases"
+                      ? tr("No archived canvases")
                       : !projects.length
-                        ? "Attach a project to create a canvas."
-                        : "No canvases yet"}
+                        ? tr("Attach a project to create a canvas.")
+                        : tr("No canvases yet")}
                 {!projects.length && !library.loading && (
                   <Button size="sm" variant="secondary" onClick={() => onAttach()}>
-                    Attach project
+                    {tr("Attach project")}
                   </Button>
                 )}
               </div>
@@ -633,11 +638,11 @@ export function CanvasLibrary({
       >
         <DialogContent {...(!removing && { "aria-describedby": undefined })}>
           <DialogTitle>
-            {removing ? `Remove “${basename(removing.folder)}”?` : moving ? "Move canvas" : creation?.kind === "folder" ? "New folder" : "New canvas"}
+            {removing ? tr("Remove “{{0}}”?", basename(removing.folder)) : moving ? tr("Move canvas") : creation?.kind === "folder" ? tr("New folder") : tr("New canvas")}
           </DialogTitle>
           {removing && (
             <DialogDescription>
-              Canvases and subfolders move up one level. Moved items get a numbered suffix if the parent already has that name.
+              {tr("Canvases and subfolders move up one level. Moved items get a numbered suffix if the parent already has that name.")}
             </DialogDescription>
           )}
           <form
@@ -662,18 +667,18 @@ export function CanvasLibrary({
             {creation && (
               <>
                 {projectOptions.length ? (
-                  <CanvasPicker label="Destination project" value={creation.project} options={projectOptions}
+                  <CanvasPicker label={tr("Destination project")} value={creation.project} options={projectOptions}
                     onChange={(project) => setCreation({ ...creation, project })}
                     onAttach={creation.kind === "create" ? attachForCreation : undefined} />
                 ) : (
                   <Button type="button" variant="secondary" size="sm" onClick={attachForCreation}>
-                    <FolderPlus />Attach project…
+                    <FolderPlus />{tr("Attach project…")}
                   </Button>
                 )}
                 {creation.kind === "folder" && (
                   <Input
-                    aria-label="Folder name"
-                    placeholder="Folder name"
+                    aria-label={tr("Folder name")}
+                    placeholder={tr("Folder name")}
                     autoFocus
                     value={creation.name}
                     onChange={(e) => setCreation({ ...creation, name: e.target.value })}
@@ -682,9 +687,9 @@ export function CanvasLibrary({
               </>
             )}
             {moving && (
-              <CanvasPicker label="Destination folder" value={destination} onChange={setDestination}
+              <CanvasPicker label={tr("Destination folder")} value={destination} onChange={setDestination}
                 options={[
-                  { value: "", label: "Dashboard" },
+                  { value: "", label: tr("Dashboard") },
                   ...(library.libraries[moving.project]?.folders ?? []).map((folder) => ({ value: folder, label: folder })),
                 ]} />
             )}
@@ -696,14 +701,14 @@ export function CanvasLibrary({
             <div className="flex justify-end gap-2">
               {removing && (
                 <Button type="button" variant="secondary" disabled={library.busy} onClick={() => { setRemoving(null); setError(""); }}>
-                  Cancel
+                  {tr("Cancel")}
                 </Button>
               )}
               <Button
                 type="submit"
                 disabled={library.busy || (!!creation && !creation.project) || (creation?.kind === "folder" && !creation.name.trim())}
               >
-                {removing ? "Remove folder" : moving ? "Move" : creation?.kind === "folder" ? "Create folder" : "Create canvas"}
+                {removing ? tr("Remove folder") : moving ? tr("Move") : creation?.kind === "folder" ? tr("Create folder") : tr("Create canvas")}
               </Button>
             </div>
           </form>

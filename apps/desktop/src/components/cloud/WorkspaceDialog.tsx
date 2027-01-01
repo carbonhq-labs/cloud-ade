@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useActivitySync } from "@/components/settings/activity/useActivity";
 import { useEffect, useState } from "react";
 import { Cloud, LoaderCircle, RefreshCw } from "lucide-react";
@@ -38,23 +39,24 @@ function WorkspaceActions() {
 }
 
 function Content({ launch }: { launch: Launch }) {
+  const tr = useTranslate();
   const { overview, w, plan, busy, error, setSelected, run, refresh } = useCloud();
   if (!overview || !w || !plan) return null;
   return <>
     <header className="flex items-center gap-2 border-b border-border px-5 py-4 pr-12">
       <Cloud className="size-4" />
       <DialogTitle>Carbon Cloud</DialogTitle>
-      <span className="text-xs text-muted-foreground">{overview.demo ? "Local test" : "Polar sandbox"}</span>
+      <span className="text-xs text-muted-foreground">{overview.demo ? tr("Local test") : tr("Polar sandbox")}</span>
       <span className="ml-auto" />
-      {busy ? <LoaderCircle aria-label="Working" className="size-4 animate-spin" /> :
-        <Button size="icon-xs" variant="ghost" aria-label="Refresh workspace" onClick={() => run(async () => {
+      {busy ? <LoaderCircle aria-label={tr("Working")} className="size-4 animate-spin" /> :
+        <Button size="icon-xs" variant="ghost" aria-label={tr("Refresh workspace")} onClick={() => run(async () => {
           if (w.owner) await request("sync", { workspace: w.id });
           await refresh();
         })}><RefreshCw /></Button>}
     </header>
     {error && <p role="alert" className="mx-5 mt-3 text-destructive">{error}</p>}
     <fieldset disabled={busy} className="min-w-0 p-5">
-      <SelectField size="sm" label="Workspace" value={w.id} options={overview.workspaces.filter(x => x.plan).map(x => ({ value: x.id, label: x.name }))}
+      <SelectField size="sm" label={tr("Workspace")} value={w.id} options={overview.workspaces.filter(x => x.plan).map(x => ({ value: x.id, label: x.name }))}
         onChange={setSelected} className="mb-4 max-w-56" />
       <Workspace key={w.id} w={w} overview={overview} launch={launch} plan={plan}
         refresh={refresh} run={run} connect={() => openCloudSettings.emit("models")} />

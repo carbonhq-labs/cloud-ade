@@ -22,6 +22,31 @@
       "id": "zh-Hans",
       "tag": "zh-Hans",
       "label": "简体中文"
+    },
+    {
+      "id": "fr",
+      "tag": "fr",
+      "label": "Français"
+    },
+    {
+      "id": "es",
+      "tag": "es",
+      "label": "Español"
+    },
+    {
+      "id": "it",
+      "tag": "it",
+      "label": "Italiano"
+    },
+    {
+      "id": "de",
+      "tag": "de",
+      "label": "Deutsch"
+    },
+    {
+      "id": "pt-PT",
+      "tag": "pt-PT",
+      "label": "Português (Portugal)"
     }
   ]
 }

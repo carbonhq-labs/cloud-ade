@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import {
   Archive,
@@ -52,6 +53,7 @@ export default function SessionMenu({
   /// The trigger.
   children: ReactNode;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const pinned = !!item.pinned;
@@ -93,15 +95,15 @@ export default function SessionMenu({
       >
         {confirming ? (
           <>
-            <p className="px-1.5 py-1 text-ui text-muted-foreground">Delete this task?</p>
+            <p className="px-1.5 py-1 text-ui text-muted-foreground">{tr("Delete this task?")}</p>
             <div className="mt-1 flex gap-1">
-              <DropdownMenuItem className="flex-1 justify-center text-ui">Cancel</DropdownMenuItem>
+              <DropdownMenuItem className="flex-1 justify-center text-ui">{tr("Cancel")}</DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={actions?.onDelete}
                 className="flex-1 justify-center bg-destructive/10 text-ui"
               >
-                Delete
+                {tr("Delete")}
               </DropdownMenuItem>
             </div>
           </>
@@ -110,25 +112,25 @@ export default function SessionMenu({
             {actions && <>
             <DropdownMenuItem className="text-ui" onSelect={actions.onRename}>
               <Pencil />
-              Rename
+              {tr("Rename")}
               <Kbd className="ml-auto">R</Kbd>
             </DropdownMenuItem>
             <DropdownMenuItem className="text-ui" onSelect={pin}>
               {pinned ? <PinOff /> : <Pin />}
-              {pinned ? "Unpin" : "Pin"}
+              {pinned ? tr("Unpin") : tr("Pin")}
               <Kbd className="ml-auto">P</Kbd>
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger disabled={busy} className="text-ui">
                 <GitBranchPlus />
-                Fork
+                {tr("Fork")}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuItem className="text-ui" onSelect={() => actions.onFork(true)}>
-                  Fork in new worktree
+                  {tr("Fork in new worktree")}
                 </DropdownMenuItem>
                 <DropdownMenuItem className="text-ui" onSelect={() => actions.onFork(false)}>
-                  Fork here
+                  {tr("Fork here")}
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
@@ -136,12 +138,12 @@ export default function SessionMenu({
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="text-ui">
                 <Copy />
-                Copy
+                {tr("Copy")}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <CopyItem label="Session ID" text={item.sessionId} />
-                <CopyItem label={actions ? "Working directory" : "Folder"} text={item.cwd} />
-                {item.branch && <CopyItem label="Branch name" text={item.branch} />}
+                <CopyItem label={tr("Session ID")} text={item.sessionId} />
+                <CopyItem label={actions ? tr("Working directory") : tr("Folder")} text={item.cwd} />
+                {item.branch && <CopyItem label={tr("Branch name")} text={item.branch} />}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             {/* No apps here can open a folder that lives on another server. */}
@@ -149,7 +151,7 @@ export default function SessionMenu({
             {actions && <>
             <DropdownMenuItem className="text-ui" onSelect={settle}>
               {settled ? <ArchiveRestore /> : <Archive />}
-              {settled ? "Unsettle" : "Settle"}
+              {settled ? tr("Unsettle") : tr("Settle")}
               <Kbd className="ml-auto">A</Kbd>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -163,7 +165,7 @@ export default function SessionMenu({
               }}
             >
               <Trash2 />
-              Delete
+              {tr("Delete")}
             </DropdownMenuItem>
             </>}
           </>
@@ -184,13 +186,14 @@ function CopyItem({ label, text }: { label: string; text: string }) {
 /// Mounted only while the menu is open, so the app scan runs when it can be
 /// seen and not once per tab switch.
 function OpenInSub({ path }: { path: string }) {
+  const tr = useTranslate();
   const { apps, open } = useOpenApps();
   if (apps.length === 0) return null;
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger className="text-ui">
         <ArrowUpRight />
-        Open in
+        {tr("Open in")}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="min-w-44">
         {apps.map((app) => (

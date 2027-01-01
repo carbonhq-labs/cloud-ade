@@ -1,16 +1,18 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import AtomAvatar from "./AtomAvatar";
 import AtomGlyph from "./AtomGlyph";
 import { ATOM_COLORS, ATOM_LOOKS, atomColor, atomLook } from "./looks";
 
 export default function AtomAppearance({ look, onChange, children }: { look: string; onChange: (look: string) => void; children?: ReactNode }) {
+  const tr = useTranslate();
   const current = atomLook(look);
   const tint = atomColor(look);
   return (
     <div className="grid justify-items-center gap-3">
       <AtomAvatar look={look} presence="idle" size={88} />
       {children}
-      <div role="group" aria-label="Avatar shape" className="grid grid-cols-6 gap-1">
+      <div role="group" aria-label={tr("Avatar shape")} className="grid grid-cols-6 gap-1">
         {ATOM_LOOKS.map(model => (
           <button key={model} type="button" aria-label={model} aria-pressed={model === current}
             onClick={() => onChange(tint ? model + "-" + tint : model)}
@@ -19,7 +21,7 @@ export default function AtomAppearance({ look, onChange, children }: { look: str
           </button>
         ))}
       </div>
-      <div role="group" aria-label="Avatar color" className="flex flex-wrap justify-center gap-1">
+      <div role="group" aria-label={tr("Avatar color")} className="flex flex-wrap justify-center gap-1">
         {Object.entries(ATOM_COLORS).map(([name, color]) => (
           <button type="button" key={name} aria-label={name} aria-pressed={tint === name}
             onClick={() => onChange(current + "-" + name)}

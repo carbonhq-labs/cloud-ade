@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Folder, FolderPlus, Link2 } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -42,6 +43,7 @@ const selected = "bg-foreground/[0.065] font-medium text-foreground hover:bg-for
 const heading = "flex h-7 items-center px-2.5 text-xs font-medium text-muted-foreground";
 
 export default function ProjectDestination({ headline, options, value, open, onOpen, onPick, onAttach, onLink }: Props) {
+  const tr = useTranslate();
   const currentRow = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [offset, setOffset] = useState(4);
@@ -64,7 +66,7 @@ export default function ProjectDestination({ headline, options, value, open, onO
 
   if (!current) return (
     <Button type="button" variant="ghost" size="sm" onClick={onAttach} className="gap-1.5 px-1.5 text-ui text-muted-foreground">
-      <FolderPlus />Attach project
+      <FolderPlus />{tr("Attach project")}
     </Button>
   );
 
@@ -85,10 +87,10 @@ export default function ProjectDestination({ headline, options, value, open, onO
               </button>
             ) : (
               <Button ref={trigger} type="button" variant="ghost" size="sm"
-                aria-label={device ? `Project and machine, ${picked?.project.name}, ${device.name}` : "Select project"}
+                aria-label={device ? tr("Project and machine, {{0}}, {{1}}", picked?.project.name, device.name) : tr("Select project")}
                 className="min-w-0 max-w-56 shrink gap-1.5 px-1.5 text-ui text-muted-foreground aria-expanded:bg-foreground/[0.065] aria-expanded:text-foreground">
                 <Folder className="size-3.5 fill-current" />
-                <span className="truncate">{picked?.project.name ?? "Select project"}</span>
+                <span className="truncate">{picked?.project.name ?? tr("Select project")}</span>
                 {device && <>
                   <ChevronRight className="size-3" />
                   <device.icon className="size-3.5" />
@@ -101,11 +103,11 @@ export default function ProjectDestination({ headline, options, value, open, onO
         </TooltipTrigger>
         {!open && (device || options.length > 1) && <TooltipContent className="flex flex-col items-start gap-1">
           {device && <span className="max-w-72 truncate">{device.label}</span>}
-          {options.length > 1 && <span className="flex items-center gap-2">Next project <ShortcutKeys ids={["project.next"]} /></span>}
+          {options.length > 1 && <span className="flex items-center gap-2">{tr("Next project")} <ShortcutKeys ids={["project.next"]} /></span>}
         </TooltipContent>}
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={offset} collisionPadding={10} aria-label="Project and machine"
+        <Popover.Content align="start" sideOffset={offset} collisionPadding={10} aria-label={tr("Project and machine")}
           onCloseAutoFocus={headline ? (event) => {
             event.preventDefault();
             focusComposer();
@@ -120,7 +122,7 @@ export default function ProjectDestination({ headline, options, value, open, onO
           }}
           className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-[497px] max-w-[calc(100vw-20px)] grid-cols-[40%_60%] overflow-y-auto rounded-xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl max-[440px]:grid-cols-1 sm:overflow-hidden">
           <section className="min-w-0 overflow-y-auto border-r border-border px-1.5 py-[5px] max-[440px]:border-r-0">
-            <h2 className={heading}>Project</h2>
+            <h2 className={heading}>{tr("Project")}</h2>
             <div className="space-y-0.5">
               {options.map((option) => (
                 <button key={option.project.path} type="button" aria-pressed={option === current}
@@ -139,12 +141,12 @@ export default function ProjectDestination({ headline, options, value, open, onO
                 </button>
               ))}
               <button type="button" className={row} onClick={() => { onOpen(false); onAttach(); }}>
-                <FolderPlus className="size-4 text-muted-foreground" />Attach project
+                <FolderPlus className="size-4 text-muted-foreground" />{tr("Attach project")}
               </button>
             </div>
           </section>
           <section key={current.project.path} className="min-w-0 overflow-y-auto px-1.5 py-[5px]">
-            <h2 className={heading}>Run on</h2>
+            <h2 className={heading}>{tr("Run on")}</h2>
             <div className="space-y-0.5">
               {current.machines.map((machine) => {
                 const checked = machine.path === active;
@@ -166,7 +168,7 @@ export default function ProjectDestination({ headline, options, value, open, onO
                 );
               })}
               {current.canLink && <button type="button" className={row} onClick={() => { onOpen(false); onLink(current.project); }}>
-                <Link2 className="size-4 text-muted-foreground" />Link another machine
+                <Link2 className="size-4 text-muted-foreground" />{tr("Link another machine")}
               </button>}
             </div>
           </section>

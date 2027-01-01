@@ -1,4 +1,5 @@
 import { applyChatSize } from "@/lib/viewPreferences";
+import { language, onLanguageChange, savedLanguage, setLanguage, translate } from "@/lib/i18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "streamdown/styles.css";
@@ -6,7 +7,7 @@ import App from "./App";
 import FirstLaunch from "@/components/onboarding/FirstLaunch";
 import CrashScreen from "@/components/CrashScreen";
 import { trackActiveDay } from "@/lib/analytics";
-import { isWebClient } from "@/lib/transport";
+import { invoke, isWebClient } from "@/lib/transport";
 import { sendFromWebClient } from "@/lib/webAnalytics";
 import { onFocusChange } from "@/lib/focus";
 import { startSurveys } from "@/lib/surveys";
@@ -49,10 +50,20 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") e.preventDefault();
 });
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+if ("__TAURI_INTERNALS__" in window) {
+  const keys = ["Open Carbon", "Quit Carbon…", "Quit Carbon", "About Carbon", "Check for Updates…", "Edit", "View",
+    "Window", "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Hide Carbon", "Hide Others", "Show All",
+    "Services", "Enter Full Screen", "Minimize", "Maximize"];
+  onLanguageChange(() => {
+    const labels = language() === "en" ? {} : Object.fromEntries(keys.map(key => [key, translate(key)]));
+    void invoke("localize_menu", { labels }).catch(console.error);
+  });
+}
+
+void setLanguage(savedLanguage() ?? "en", false).then(() => ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <CrashScreen>
       <FirstLaunch><App /></FirstLaunch>
     </CrashScreen>
   </React.StrictMode>,
-);
+));

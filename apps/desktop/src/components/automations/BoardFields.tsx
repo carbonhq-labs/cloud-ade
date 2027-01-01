@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { Lock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -75,6 +76,7 @@ export default function BoardFields({
   onAllow: (allow: boolean) => void;
   onChange: (patch: Partial<BoardTrigger>) => void;
 }) {
+  const tr = useTranslate();
   const [labels, setLabels] = useState(trigger.labels.join(", "));
   const boardOn = useBoardEnabled();
   const worker = trigger.mode === "worker";
@@ -84,26 +86,26 @@ export default function BoardFields({
     return (
       <p role="alert" className="text-ui text-destructive">
         {boardOn
-          ? "Carbon Board isn't running on this server. Update it from Settings → Servers."
-          : "Board is off. Turn it on in Settings → Experiments."}
+          ? tr("Carbon Board isn't running on this server. Update it from Settings → Servers.")
+          : tr("Board is off. Turn it on in Settings → Experiments.")}
       </p>
     );
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Channel">
+        <Field label={tr("Channel")}>
           <Input
             required
-            placeholder="carbon/triage"
+            placeholder={tr("carbon/triage")}
             value={trigger.channel}
             onChange={(e) => onChange({ channel: e.target.value })}
           />
         </Field>
-        <Field label="Runs on">
+        <Field label={tr("Runs on")}>
           <SelectField
-            label="Runs on"
+            label={tr("Runs on")}
             value={trigger.mode}
-            options={[{ value: "events", label: "Each new message" }, { value: "worker", label: "Ready tasks (worker)" }]}
+            options={[{ value: "events", label: tr("Each new message") }, { value: "worker", label: tr("Ready tasks (worker)") }]}
             onChange={(mode) => {
               onChange(mode === "worker" ? { mode, mention: null, schema: null } : { mode });
             }}
@@ -112,12 +114,12 @@ export default function BoardFields({
       </div>
       {!worker && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Messages">
-            <SelectField label="Messages" value={trigger.messages} options={BOARD_MESSAGE_OPTIONS} onChange={(messages) => onChange({ messages })} />
+          <Field label={tr("Messages")}>
+            <SelectField label={tr("Messages")} value={trigger.messages} options={BOARD_MESSAGE_OPTIONS} onChange={(messages) => onChange({ messages })} />
           </Field>
-          <Field label="Mentioning">
+          <Field label={tr("Mentioning")}>
             <Input
-              placeholder="Anyone, me, or a handle"
+              placeholder={tr("Anyone, me, or a handle")}
               value={trigger.mention ?? ""}
               onChange={(e) => onChange({ mention: e.target.value.trim() || null })}
             />
@@ -125,7 +127,7 @@ export default function BoardFields({
         </div>
       )}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Labels" hint={worker ? "Required: which tasks this worker claims." : "A reply matches on its thread's labels."}>
+        <Field label={tr("Labels")} hint={worker ? tr("Required: which tasks this worker claims.") : tr("A reply matches on its thread's labels.")}>
           <Input
             required={worker}
             placeholder="kind=bug, state=open"
@@ -137,7 +139,7 @@ export default function BoardFields({
           />
         </Field>
         {!worker && (
-          <Field label="Data schema">
+          <Field label={tr("Data schema")}>
             <Input
               placeholder="Any, or git-commit@1"
               value={trigger.schema ?? ""}
@@ -148,10 +150,10 @@ export default function BoardFields({
       </div>
       <label className="flex items-start justify-between gap-3 text-ui">
         <span>
-          <span className="block font-medium">Reply in thread</span>
+          <span className="block font-medium">{tr("Reply in thread")}</span>
           <span className="text-muted-foreground">
-            Posts the run's result back where the message came from, cut to Board's 10,000 characters.
-            {worker && " Either way, a worker completes each task with a short result."}
+            {tr("Posts the run's result back where the message came from, cut to Board's 10,000 characters.")}
+            {worker && tr(" Either way, a worker completes each task with a short result.")}
           </span>
         </span>
         <Switch checked={trigger.reply} onCheckedChange={(reply) => onChange({ reply })} />
@@ -161,23 +163,23 @@ export default function BoardFields({
           {readers.error ? (
             <p className="text-destructive">{readers.error}</p>
           ) : !channel ? (
-            <p className="text-muted-foreground">Checking who can read this channel…</p>
+            <p className="text-muted-foreground">{tr("Checking who can read this channel…")}</p>
           ) : channel.organization ? (
-            <p className="text-muted-foreground">Everyone in {channel.organization} can read this channel and any replies from this automation.</p>
+            <p className="text-muted-foreground">{tr("Everyone in")} {channel.organization} {tr("can read this channel and any replies from this automation.")}</p>
           ) : channel.private ? (
             <p className="flex items-start gap-2 text-muted-foreground">
               <Lock className="mt-0.5 size-4 shrink-0" />
               {channel.exists
-                ? "Only you can read this channel."
-                : "Carbon will create this channel, readable only by you."}
+                ? tr("Only you can read this channel.")
+                : tr("Carbon will create this channel, readable only by you.")}
             </p>
           ) : (
             <div className="grid gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
               <p className="flex items-start gap-2">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>
-                  Others can read {channel.channel}: {channel.others.join(", ")}.
-                  {posts && " Carbon posts nothing here unless you allow it."}
+                  {tr("Others can read")} {channel.channel}: {channel.others.join(", ")}.
+                  {posts && tr(" Carbon posts nothing here unless you allow it.")}
                 </span>
               </p>
               {posts && (
@@ -188,7 +190,7 @@ export default function BoardFields({
                     disabled={channel.allowed}
                     onChange={(e) => onAllow(e.target.checked)}
                   />
-                  Post results here, where they can read them
+                  {tr("Post results here, where they can read them")}
                 </label>
               )}
             </div>
@@ -198,9 +200,8 @@ export default function BoardFields({
       <p className="flex items-start gap-2 text-ui text-muted-foreground">
         <ShieldAlert className="mt-0.5 size-4 shrink-0" />
         <span>
-          Each message reaches the agent as untrusted content, marked with its author and channel. It cannot change
-          the permission mode.
-          {bypass && " With Bypass permissions, anyone who can post here steers a run that edits without asking."}
+          {tr("Each message reaches the agent as untrusted content, marked with its author and channel. It cannot change the permission mode.")}
+          {bypass && tr(" With Bypass permissions, anyone who can post here steers a run that edits without asking.")}
         </span>
       </p>
     </div>

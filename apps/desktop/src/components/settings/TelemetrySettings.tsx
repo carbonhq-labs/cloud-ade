@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import SettingRow from "@/components/settings/SettingRow";
 import { startSurveys, stopSurveys } from "@/lib/surveys";
@@ -38,6 +39,7 @@ const browserExample = {
 };
 
 export default function TelemetrySettings() {
+  useLanguage();
   const web = isWebClient();
   const [preference, setPreference] = useState<AnalyticsPreference>();
   const [browserLevel, setBrowserLevel] = useState(webAnalyticsLevel);
@@ -54,7 +56,7 @@ export default function TelemetrySettings() {
           if (current) setPreference(saved);
         },
         () => {
-          if (current) setError("Couldn’t read the analytics preference.");
+          if (current) setError(tr("Couldn’t read the analytics preference."));
         },
       );
     };
@@ -88,7 +90,7 @@ export default function TelemetrySettings() {
         if (level === "full") void startSurveys();
       }
     } catch {
-      setError("Couldn’t save your choice. Your previous setting still applies.");
+      setError(tr("Couldn’t save your choice. Your previous setting still applies."));
       if (!web && preference?.level === "full") void startSurveys();
     } finally {
       setSaving(false);
@@ -106,9 +108,9 @@ export default function TelemetrySettings() {
       description={
         <>
           {web
-            ? "Choose what this browser shares with PostHog. The server has its own setting and can limit browser reporting."
-            : "Choose what Carbon and its background server on this machine share with PostHog."}
-          {" "}Local reports work at every level.
+            ? tr("Choose what this browser shares with PostHog. The server has its own setting and can limit browser reporting.")
+            : tr("Choose what Carbon and its background server on this machine share with PostHog.")}
+          {" "}{tr("Local reports work at every level.")}
         </>
       }
     >
@@ -120,34 +122,34 @@ export default function TelemetrySettings() {
               onChange={() => void save(level)} className="mt-1 shrink-0 accent-primary" />
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="font-medium">{label}
-                {level === "full" && <span className="ml-2 font-normal text-muted-foreground">Default</span>}
+                {level === "full" && <span className="ml-2 font-normal text-muted-foreground">{tr("Default")}</span>}
               </span>
               <span className="text-muted-foreground">
                 {level === "full" && (web
-                  ? "Adds feature use, settings changes, message length ranges and error codes to Minimal."
-                  : "Adds feature use, settings changes, message length ranges, request timing and outcomes, tool count ranges, built-in models and error diagnostics to Minimal. Enables optional surveys.")}
-                {level === "minimal" && "Only launches, active days and session starts, with a random ID, Carbon version and platform details."}
+                  ? tr("Adds feature use, settings changes, message length ranges and error codes to Minimal.")
+                  : tr("Adds feature use, settings changes, message length ranges, request timing and outcomes, tool count ranges, built-in models and error diagnostics to Minimal. Enables optional surveys."))}
+                {level === "minimal" && tr("Only launches, active days and session starts, with a random ID, Carbon version and platform details.")}
                 {level === "off" && (web
-                  ? "Send no analytics or error reports from this browser."
-                  : "Send no analytics or error reports and turn off surveys.")}
+                  ? tr("Send no analytics or error reports from this browser.")
+                  : tr("Send no analytics or error reports and turn off surveys."))}
               </span>
             </span>
           </label>
         ))}
       </fieldset>
       <p className="text-ui text-muted-foreground">
-        Carbon excludes prompts, code, file paths, conversation content and custom model names from analytics.
-        {locked && " CARBON_NO_ANALYTICS is set, so reporting is off."}
-        {web && preference?.level === "off" && " The server has turned off reporting."}
-        {web && preference?.level === "minimal" && " The server limits reporting to Minimal."}
+        {tr("Carbon excludes prompts, code, file paths, conversation content and custom model names from analytics.")}
+        {locked && tr(" CARBON_NO_ANALYTICS is set, so reporting is off.")}
+        {web && preference?.level === "off" && tr(" The server has turned off reporting.")}
+        {web && preference?.level === "minimal" && tr(" The server limits reporting to Minimal.")}
       </p>
       <details className="min-w-0 text-ui">
-        <summary className="cursor-pointer font-medium">Example event with Full analytics</summary>
+        <summary className="cursor-pointer font-medium">{tr("Example event with Full analytics")}</summary>
         <p className="mt-2 text-muted-foreground">
           {web
-            ? "This example records a message under 100 characters with no attachments."
-            : "In this example, Codex responded in 1–5 seconds, made 2–5 tool calls and finished in 15–60 seconds."}
-          {" "}The random ID, version and platform details are omitted here.
+            ? tr("This example records a message under 100 characters with no attachments.")
+            : tr("In this example, Codex responded in 1–5 seconds, made 2–5 tool calls and finished in 15–60 seconds.")}
+          {" "}{tr("The random ID, version and platform details are omitted here.")}
         </p>
         <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-muted p-3 font-mono text-xs break-all">
           {JSON.stringify(web ? browserExample : requestExample, null, 2)}
@@ -158,7 +160,7 @@ export default function TelemetrySettings() {
         {!preference && <button type="button" className="underline" onClick={() => {
           setError("");
           setAttempt((n) => n + 1);
-        }}>Try again</button>}
+        }}>{tr("Try again")}</button>}
       </p>}
     </SettingRow>
   );

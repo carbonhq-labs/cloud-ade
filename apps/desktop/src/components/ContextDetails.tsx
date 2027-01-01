@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { contextBar, contextRows } from "@/lib/contextBreakdown";
 import { compactTokens } from "@/lib/format";
@@ -9,6 +10,7 @@ export default function ContextDetails({ breakdown, total }: {
   breakdown: ContextBreakdown | null;
   total: { used: number; max: number } | null;
 }) {
+  const tr = useTranslate();
   const used = breakdown?.usedTokens ?? total?.used ?? 0;
   const max = Math.max(1, breakdown?.maxTokens ?? total?.max ?? 0);
   const rows = breakdown ? contextRows(breakdown) : [];
@@ -19,11 +21,11 @@ export default function ContextDetails({ breakdown, total }: {
   return (
     <div className="px-2.5 pb-1 text-xs">
       <div className="flex min-h-5 items-baseline justify-between gap-2">
-        <span className="text-foreground">{percent}% used</span>
+        <span className="text-foreground">{percent}{tr("% used")}</span>
         <span className="tabular-nums text-muted-foreground">{compactTokens(used)} / {compactTokens(max)}</span>
       </div>
       {/* Taller than the bar it draws, so a 6px segment is still easy to hover. */}
-      <div role="img" aria-label={`Context ${percent}% used`} className="relative flex h-3.5 gap-px">
+      <div role="img" aria-label={tr("Context {{0}}% used", percent)} className="relative flex h-3.5 gap-px">
         <span className="absolute inset-x-0 top-1 h-1.5 rounded-l-[2px] rounded-r-full bg-muted" />
         {bar.map((segment) => <Tooltip key={segment.id}>
           <TooltipTrigger asChild>

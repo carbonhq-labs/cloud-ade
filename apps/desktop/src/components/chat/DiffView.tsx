@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useDiffView, useDiffColors, useDiffMarkdown } from "@/lib/viewPreferences";
 import { Markdown } from "./Markdown";
 import { useMemo, useState } from "react";
@@ -107,12 +108,13 @@ export default function DiffView({
 }
 
 export function MarkdownDiff({ text, children }: { text: string; children: React.ReactNode }) {
+  const tr = useTranslate();
   const [preferred] = useDiffMarkdown();
   const [override, setOverride] = useState<boolean>();
   const preview = override ?? preferred === "preview";
   return <div>
     <button className="mb-1 text-xs text-muted-foreground hover:text-foreground"
-      onClick={() => setOverride(!preview)}>{preview ? "Source diff" : "Rendered preview"}</button>
+      onClick={() => setOverride(!preview)}>{preview ? tr("Source diff") : tr("Rendered preview")}</button>
     {preview ? <div className="rounded-md border p-3"><Markdown>{text}</Markdown></div> : children}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import PickerMenu from "@/components/composer/PickerMenu";
 import type { McpMention } from "@/types/events";
 
@@ -20,10 +21,11 @@ export default function McpMentionMenu({
   onHover: (index: number) => void;
   below?: boolean;
 }) {
+  const tr = useTranslate();
   return (
     <PickerMenu
       groups={[{ label: null, items: servers }]}
-      label="MCP servers"
+      label={tr("MCP servers")}
       keyOf={(server) => server.name}
       activeIndex={activeIndex}
       onPick={onPick}

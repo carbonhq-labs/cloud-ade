@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { useChatSession } from "@/hooks/useChatSession";
 import { useNow } from "@/hooks/useNow";
@@ -23,6 +24,7 @@ export function ThreadWork({ items, start, end, live, summary = "Worked", render
   preview?: (expanded: boolean) => ReactNode;
   media?: ReactNode;
 }) {
+  const tr = useTranslate();
   const { sessionId } = useChatSession();
   const [open, setOpen] = useState(false);
   const visible = open ? items : live ? items.slice(preview ? 1 - tailSize : -tailSize) : [];
@@ -33,8 +35,8 @@ export function ThreadWork({ items, start, end, live, summary = "Worked", render
       <button type="button" className="work-toggle" aria-expanded={open}
         disabled={!items.length && !preview} onClick={() => setOpen(!open)}>
         <span className={live ? "thread-shine" : ""}>
-          {live ? "Working" : summary}
-          {Number.isFinite(start) && duration && <> for {duration}</>}
+          {live ? tr("Working") : summary}
+          {Number.isFinite(start) && duration && <> {tr("for")} {duration}</>}
         </span>
         {live && <ThreadActivity sessionId={sessionId}/>}
       </button>

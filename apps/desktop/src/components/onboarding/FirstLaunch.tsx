@@ -1,3 +1,5 @@
+import { LanguagePicker, LanguageSuggestion } from "@/components/LanguageControls";
+import { finishLanguageChoice, translate as tr, useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import SignIn from "@/components/cloud/SignIn";
@@ -48,6 +50,7 @@ export default function FirstLaunch({ children }: { children: ReactNode }) {
     return () => { live = false; };
   }, []);
   const finish = useCallback(() => {
+    finishLanguageChoice();
     advanceSignup(null);
     writeLocalStorage(completionKey, currentVersion);
     if ("__TAURI_INTERNALS__" in window) {
@@ -78,22 +81,25 @@ export default function FirstLaunch({ children }: { children: ReactNode }) {
         ? finish() : setLanding(true)} />}
     {landing && <LandingMorph done={finish} />}
     {invitation}
+    {complete && !invitation && <LanguageSuggestion />}
   </>;
 }
 
 function Screen({ children, landing = false }: { children: ReactNode; landing?: boolean }) {
-  return <TooltipProvider><main inert={landing} className="first-run grid h-dvh overflow-y-auto bg-background px-5 pt-20 pb-12 text-foreground text-ui">
+  return <TooltipProvider><main inert={landing} className="first-run grid h-dvh grid-rows-[1fr_auto] gap-5 overflow-y-auto bg-background px-5 pt-20 pb-5 text-foreground text-ui">
     <div data-tauri-drag-region="deep" className="fixed inset-x-0 top-0 z-10 flex h-10 justify-end"><WindowControls /></div>
     <div className="m-auto w-full max-w-[800px] min-w-0">{children}</div>
+    <div className="mx-auto min-w-0"><LanguagePicker onboarding /></div>
   </main></TooltipProvider>;
 }
 
 function Intro({ start }: { start: () => void }) {
+  useLanguage();
   const [intro, setIntro] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const settle = useCallback(() => setIntro(false), []);
   return <>
     <Welcome intro={intro} settle={settle} start={start} />
-    {intro && <Button variant="ghost" size="sm" className="fixed right-5 bottom-5" onClick={settle}>Skip intro</Button>}
+    {intro && <Button variant="ghost" size="sm" className="fixed right-5 top-11" onClick={settle}>{tr("Skip intro")}</Button>}
   </>;
 }
 
@@ -102,6 +108,7 @@ type Stage = "auth" | "profile" | "tour" | "cloud" | "local";
 function Onboarding({ finish, catchUp, landing, land, back }: {
   finish: () => void; catchUp: boolean; landing: boolean; land: () => void; back: () => void;
 }) {
+  useLanguage();
   const [stage, setStage] = useState<Stage>("profile");
   const { overview, plan } = useCloudAccount();
   const cloud = !!plan && !catchUp;
@@ -110,18 +117,18 @@ function Onboarding({ finish, catchUp, landing, land, back }: {
   const afterTour = () => setStage(cloud ? "cloud" : "local");
   const next = tour[index + 1];
   return <Screen landing={landing}>
-    {catchUp && <Button className="fixed top-11 right-5 z-10" size="sm" variant="ghost" onClick={finish}>Skip onboarding</Button>}
+    {catchUp && <Button className="fixed top-11 right-5 z-10" size="sm" variant="ghost" onClick={finish}>{tr("Skip onboarding")}</Button>}
     {stage === "auth" && <SignIn onboarding next={() => setStage("profile")} />}
     {stage === "profile" && <ProfileStep next={() => { setStop(tour[0].name); setStage("tour"); }}
       back={catchUp ? undefined : overview ? () => setStage("auth") : back} />}
     {stage === "tour" && <div className="text-center">
       <Button className="fixed top-11 left-5" variant="ghost" size="sm"
-        onClick={() => index ? setStop(tour[index - 1].name) : setStage("profile")}><ArrowLeft />Back</Button>
+        onClick={() => index ? setStop(tour[index - 1].name) : setStage("profile")}><ArrowLeft />{tr("Back")}</Button>
       <Tour name={stop} jump={setStop} />
       <div className="mt-7 flex justify-center gap-2">
-        {next && <Button variant="ghost" onClick={afterTour}>Skip tour</Button>}
+        {next && <Button variant="ghost" onClick={afterTour}>{tr("Skip tour")}</Button>}
         <Button onClick={() => next ? setStop(next.name) : afterTour()}>
-          {next ? "Next" : cloud ? "Set up Cloud" : "Set up agents"}<ArrowRight />
+          {next ? tr("Next") : cloud ? tr("Set up Cloud") : tr("Set up agents")}<ArrowRight />
         </Button>
       </div>
     </div>}
@@ -131,6 +138,7 @@ function Onboarding({ finish, catchUp, landing, land, back }: {
 }
 
 function ProfileStep({ next, back }: { next: () => void; back?: () => void }) {
+  useLanguage();
   const { overview } = useCloudAccount();
   const native = "__TAURI_INTERNALS__" in window;
   const [profile, setProfile] = useState<UserProfile | null>(() => native ? null : readUserProfile());
@@ -143,7 +151,7 @@ function ProfileStep({ next, back }: { next: () => void; back?: () => void }) {
     void syncOwnerProfile().then(({ profile }) => {
       if (live) setProfile(profile);
     }, () => {
-      if (live) setError("Couldn’t load your profile. You can set it up later in Settings.");
+      if (live) setError(tr("Couldn’t load your profile. You can set it up later in Settings."));
     });
     return () => { live = false; };
   }, [native]);
@@ -156,7 +164,7 @@ function ProfileStep({ next, back }: { next: () => void; back?: () => void }) {
     try {
       const updated = { ...value, name: value.name.trim() };
       const saved = native ? await setOwnerProfile(updated) : updated;
-      if (!saveUserProfile(saved) && !native) throw new Error("Couldn’t save your profile.");
+      if (!saveUserProfile(saved) && !native) throw new Error(tr("Couldn’t save your profile."));
       next();
     } catch (reason) {
       setError(String(reason));
@@ -164,20 +172,21 @@ function ProfileStep({ next, back }: { next: () => void; back?: () => void }) {
     }
   }
   return <form className="text-center" onSubmit={e => { e.preventDefault(); void submit(); }}>
-    {back && <Button className="fixed top-11 left-5" type="button" disabled={disabled} variant="ghost" size="sm" onClick={back}><ArrowLeft />Back</Button>}
+    {back && <Button className="fixed top-11 left-5" type="button" disabled={disabled} variant="ghost" size="sm" onClick={back}><ArrowLeft />{tr("Back")}</Button>}
     <fieldset disabled={saving} className="onboarding-step">
       {value ? <Profile profile={value} change={setDraft} loading={loading} setLoading={setLoading} />
-        : !error && <p role="status">Loading your profile…</p>}
+        : !error && <p role="status">{tr("Loading your profile…")}</p>}
       {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
       <div className="mt-7 flex justify-center gap-2">
-        <Button type="button" variant="ghost" disabled={disabled} onClick={next}>Skip for now</Button>
-        <Button type="submit" disabled={!value?.name.trim() || disabled}>Continue<ArrowRight /></Button>
+        <Button type="button" variant="ghost" disabled={disabled} onClick={next}>{tr("Skip for now")}</Button>
+        <Button type="submit" disabled={!value?.name.trim() || disabled}>{tr("Continue")}<ArrowRight /></Button>
       </div>
     </fieldset>
   </form>;
 }
 
 function CloudSetup({ finish, backToTour }: { finish: () => void; backToTour: () => void }) {
+  useLanguage();
   const { overview, w, plan, busy, error, setError, setSelected, run, refresh, logout } = useCloud();
   const [step, setStep] = useState<"Connections" | "Members" | "Projects">("Connections");
   if (!overview || !w || !plan) return null;
@@ -194,27 +203,27 @@ function CloudSetup({ finish, backToTour }: { finish: () => void; backToTour: ()
     else setStep(step === "Connections" && w.owner ? "Members" : "Projects");
   };
   return <>
-    <Button className="fixed top-11 left-5" disabled={busy} variant="ghost" size="sm" onClick={back}><ArrowLeft />Back</Button>
-    <Button className="fixed top-11 right-5" disabled={busy} size="sm" variant="ghost" onClick={() => run(logout)}>Log out</Button>
+    <Button className="fixed top-11 left-5" disabled={busy} variant="ghost" size="sm" onClick={back}><ArrowLeft />{tr("Back")}</Button>
+    <Button className="fixed top-11 right-5" disabled={busy} size="sm" variant="ghost" onClick={() => run(logout)}>{tr("Log out")}</Button>
     <fieldset disabled={busy} className="onboarding-step mx-auto min-w-0 max-w-xl">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        {overview.workspaces.filter(x => x.plan).length > 1 ? <SelectField size="sm" label="Workspace" value={w.id}
+        {overview.workspaces.filter(x => x.plan).length > 1 ? <SelectField size="sm" label={tr("Workspace")} value={w.id}
           options={overview.workspaces.filter(x => x.plan).map(x => ({ value: x.id, label: x.name }))}
           onChange={id => { setSelected(id); setStep("Connections"); }} /> : <span className="truncate font-medium">{w.name}</span>}
-        <span className="text-xs text-muted-foreground">{plan.name} · Step {steps.indexOf(step) + 1} of {steps.length}</span>
+        <span className="text-xs text-muted-foreground">{plan.name} {tr("· Step")} {steps.indexOf(step) + 1} {tr("of")} {steps.length}</span>
       </header>
       {step === "Connections" ? <Connections overview={overview} refresh={refresh} run={run} /> : <>
-        <h1 className="text-xl font-medium">{last ? "Add a project" : "Invite your team"}</h1>
-        <p className="mt-1 text-muted-foreground">{last ? "Start empty or link a GitHub repository, then choose who has access." : "Create a separate code for each teammate. Your plan includes unlimited members."}</p>
+        <h1 className="text-xl font-medium">{last ? tr("Add a project") : tr("Invite your team")}</h1>
+        <p className="mt-1 text-muted-foreground">{last ? tr("Start empty or link a GitHub repository, then choose who has access.") : tr("Create a separate code for each teammate. Your plan includes unlimited members.")}</p>
         <Workspace key={w.id + step} section={step} w={w} overview={overview} plan={plan} launch={{ onboarding: true }} run={run}
           refresh={refresh} connect={() => setStep("Connections")} />
       </>}
       {step === "Connections" && overview.compute !== false && <p className="mt-3 text-xs text-muted-foreground">
-        Connect a model to run tasks in Cloud. You can do this later in Settings → Models.
+        {tr("Connect a model to run tasks in Cloud. You can do this later in Settings → Models.")}
       </p>}
       <footer className="mt-6 flex items-center justify-end gap-2">
-        {!last && <Button variant="ghost" onClick={finish}>Skip Cloud setup</Button>}
-        <Button onClick={next}>{last ? "Set up this computer" : "Continue"}<ArrowRight /></Button>
+        {!last && <Button variant="ghost" onClick={finish}>{tr("Skip Cloud setup")}</Button>}
+        <Button onClick={next}>{last ? tr("Set up this computer") : tr("Continue")}<ArrowRight /></Button>
       </footer>
     </fieldset>
     {error && <p role="alert" className="mx-auto mt-3 max-w-md text-center text-destructive">{error}</p>}

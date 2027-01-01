@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ThreadPullSummary } from "./workspace/References";
 import { AtomProgress } from "./workspace/ThreadActivity";
@@ -276,11 +277,12 @@ function ChildAskCard({
   onRespondPermission: ChatProps["onRespondPermission"];
   onAnswerQuestions: ChatProps["onAnswerQuestions"];
 }) {
+  const tr = useTranslate();
   const open = () => onOpenSession(child.sessionId);
   return (
-    <section aria-label={`Waiting in ${child.title}`} className="grid gap-1.5">
+    <section aria-label={tr("Waiting in {{0}}", child.title)} className="grid gap-1.5">
       <p className="flex min-w-0 items-center gap-1 text-ui text-muted-foreground">
-        <span className="shrink-0">From</span>
+        <span className="shrink-0">{tr("From")}</span>
         <button
           type="button"
           className="min-w-0 truncate font-medium text-foreground underline-offset-2 hover:underline"
@@ -376,6 +378,7 @@ function ChatImpl({
   childAsks,
   view: requestedView = "work",
 }: ChatViewProps) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -1110,7 +1113,7 @@ function ChatImpl({
                 {move?.event && (turn.completed?.id === move.event || turn.prompt?.id === move.event || turn.work.some(item => "id" in item && item.id === move.event)) &&
                   <div className="mt-4">{move.handoff ? <CloudHandoffMark><CloudReady /></CloudHandoffMark> :
                     <div className="machine-move"><span><MonitorSmartphone size={13}/>
-                      Moved to {move.name}{move.worktree && " in a new worktree · " + move.worktree}
+                      {tr("Moved to")} {move.name}{move.worktree && (" " + tr("in a new worktree ·") + " ") + move.worktree}
                     </span></div>}</div>}
               </div>
             ))}
@@ -1155,7 +1158,7 @@ function ChatImpl({
             {/* Live rather than a settled row: rewriting the conversation into a
                 summary takes seconds on a small context and minutes on a full
                 one, with nothing else on screen to explain the wait. */}
-            {compacting && <OrbLine state="compacting" label="Compacting context" />}
+            {compacting && <OrbLine state="compacting" label={tr("Compacting context")} />}
 
             {apiRetry && (
               <ApiRetryIndicator
@@ -1193,7 +1196,7 @@ function ChatImpl({
                 // `--muted` but deliberately leaves `--secondary` alone.
                 variant="secondary"
                 size="icon-sm"
-                aria-label="Scroll to bottom"
+                aria-label={tr("Scroll to bottom")}
                 onClick={scrollToBottom}
                 className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border-border shadow-sm"
               >
@@ -1201,7 +1204,7 @@ function ChatImpl({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top" className="max-w-none whitespace-nowrap">
-              Scroll to bottom
+              {tr("Scroll to bottom")}
               <ShortcutKeys ids={["chat.bottom"]} />
             </TooltipContent>
           </Tooltip>

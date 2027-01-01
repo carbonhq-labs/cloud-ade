@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import { Switch } from "@/components/ui/switch";
@@ -7,6 +8,7 @@ import SettingRow from "./SettingRow";
 
 /// Settings → Experiments' Board switch.
 export default function BoardExperimentRow() {
+  const tr = useTranslate();
   const on = useBoardEnabled();
   const others = useOtherServers();
   const [busy, setBusy] = useState(false);
@@ -16,9 +18,9 @@ export default function BoardExperimentRow() {
     setError("");
     try {
       const missed = await setBoardEnabled(next, others);
-      if (missed.length) setError(`Couldn’t turn it ${next ? "on" : "off"} on ${missed.map(serverName).join(", ")}. Carbon tries again when it reconnects.`);
+      if (missed.length) setError(tr("Couldn’t turn it {{0}} on {{1}}. Carbon tries again when it reconnects.", next ? "on" : "off", missed.map(serverName).join(", ")));
     } catch {
-      setError("Couldn’t save the setting. Try again.");
+      setError(tr("Couldn’t save the setting. Try again."));
     } finally {
       setBusy(false);
     }
@@ -29,7 +31,7 @@ export default function BoardExperimentRow() {
       label="Board"
       description={error
         ? <span role="alert" className="text-destructive">{error}</span>
-        : "Channels and tasks you share with your agents. Turning it off stops Board and keeps everything in it."}
+        : tr("Channels and tasks you share with your agents. Turning it off stops Board and keeps everything in it.")}
     >
       <Switch id="board-enabled" checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} />
     </SettingRow>

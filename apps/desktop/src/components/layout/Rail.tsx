@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { useTaskPreferences } from "@/lib/taskPreferences";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -83,6 +84,7 @@ export default function Rail({
   /// App-wide controls pinned to the foot.
   footer: ReactNode;
 }) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const boardUnread = place !== "atoms" && board?.state === "on"
     && board.channels.some(channel => orderable(channel) && channel.unread > 0);
@@ -90,12 +92,12 @@ export default function Rail({
   const hover = (place: RailPlace) => onHover && ((over: boolean) => onHover(place, over));
   return (
     <nav
-      aria-label="Navigation"
+      aria-label={tr("Navigation")}
       className="flex shrink-0 flex-col items-center gap-1 pt-1 pb-2"
       style={{ width: RAIL_W }}
     >
       <RailButton
-        label="Home"
+        label={tr("Home")}
         shortcut="session.new"
         current={place === "home"}
         onClick={onHome}
@@ -103,26 +105,26 @@ export default function Rail({
       >
         <House3Glyph18 />
       </RailButton>
-      {onBrain && <RailButton label="Brain" current={place === "brain"} onClick={onBrain} dot={brainNeedsYou}>
+      {onBrain && <RailButton label={tr("Brain")} current={place === "brain"} onClick={onBrain} dot={brainNeedsYou}>
         <BrainGlyph18 />
       </RailButton>}
       {onAtoms && !hiddenPages.includes("Atoms") && (
-        <RailButton label={preview ? "Board" : "Atoms"} shortcut="atoms.open" current={place === "atoms"} onClick={onAtoms} dot={preview ? boardUnread : atomsNeedYou}>
+        <RailButton label={preview ? tr("Board") : tr("Atoms")} shortcut="atoms.open" current={place === "atoms"} onClick={onAtoms} dot={preview ? boardUnread : atomsNeedYou}>
           {preview ? <MsgSmileGlyph18 /> : <AtomAvatar look="carbon-blue" presence={atomsPresence} size={24} railIcon />}
         </RailButton>
       )}
       {spaces && !hiddenPages.includes("Spaces") && (
-        <RailButton label="Spaces" shortcut="spaces.open" current={place === "spaces"} onClick={onSpaces} onHover={hover("spaces")}>
+        <RailButton label={tr("Spaces")} shortcut="spaces.open" current={place === "spaces"} onClick={onSpaces} onHover={hover("spaces")}>
           <SpacesIcon />
         </RailButton>
       )}
-      {onAutomations && !hiddenPages.includes("Automations") && <RailButton label="Automations" shortcut="automations.open" current={place === "automations"} onClick={onAutomations}>
+      {onAutomations && !hiddenPages.includes("Automations") && <RailButton label={tr("Automations")} shortcut="automations.open" current={place === "automations"} onClick={onAutomations}>
         <QuickTimerGlyph18 />
       </RailButton>}
-      {!hiddenPages.includes("Design") && <RailButton label="Design" shortcut="design.open" current={place === "design"} onClick={onDesign} onHover={hover("design")}>
+      {!hiddenPages.includes("Design") && <RailButton label={tr("Design")} shortcut="design.open" current={place === "design"} onClick={onDesign} onHover={hover("design")}>
         <PenNib2Glyph18 />
       </RailButton>}
-      {!hiddenPages.includes("Issues") && <RailButton label="Issues" shortcut="issues.open" current={place === "issues"} onClick={onIssues} onHover={hover("issues")}>
+      {!hiddenPages.includes("Issues") && <RailButton label={tr("Issues")} shortcut="issues.open" current={place === "issues"} onClick={onIssues} onHover={hover("issues")}>
         <CircleDot />
       </RailButton>}
       <div className="flex-1" />
@@ -148,6 +150,7 @@ function RailButton({
   onHover?: (over: boolean) => void;
   children: ReactNode;
 }) {
+  const tr = useTranslate();
   return (
     // `open={false}` rather than dropping the wrapper, so the button keeps its
     // place in the tree and a hover in progress survives the switch.
@@ -156,7 +159,7 @@ function RailButton({
         <Button
           variant="ghost"
           size="icon"
-          aria-label={dot ? `${label}, needs you` : label}
+          aria-label={dot ? tr("{{0}}, needs you", label) : label}
           aria-current={current ? "page" : undefined}
           onClick={onClick}
           onPointerEnter={onHover && ((e) => e.pointerType !== "touch" && onHover(true))}

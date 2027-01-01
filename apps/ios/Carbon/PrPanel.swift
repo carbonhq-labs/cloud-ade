@@ -101,7 +101,7 @@ private struct PrPanelModifier: ViewModifier {
                                 Image(systemName: "arrow.triangle.pull")
                             }
                         }
-                        .accessibilityLabel("Pull request")
+                        .accessibilityLabel(localized("Pull request"))
                     }
                 }
             }
@@ -145,9 +145,9 @@ struct PrSheet: View {
             }
             .page()
             .refreshable { await model.load(store) }
-            .navigationTitle(model.branch ?? "Pull request")
+            .navigationTitle(model.branch ?? localized("Pull request"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.fontWeight(.semibold) }
+            .toolbar { Button(localized("Done")) { dismiss() }.fontWeight(.semibold) }
         }
         // The desktop's poll: quicker while GitHub is still working something out.
         .task {
@@ -192,7 +192,7 @@ private struct PrSection: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(ready.label).font(Theme.Font.callout.weight(.semibold)).foregroundStyle(tone)
                         if pr.state == "OPEN" {
-                            Text("into \(pr.baseRefName)").font(Theme.Font.mono).foregroundStyle(Theme.tertiary).lineLimit(1)
+                            Text(localized("into {{0}}", pr.baseRefName)).font(Theme.Font.mono).foregroundStyle(Theme.tertiary).lineLimit(1)
                         }
                     }
                     if let detail = ready.detail {
@@ -205,7 +205,7 @@ private struct PrSection: View {
 
             if !pr.checks.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    GroupLabel("Checks")
+                    GroupLabel(localized("Checks"))
                     VStack(spacing: 0) {
                         ForEach(Array(pr.checks.enumerated()), id: \.element) { i, check in
                             if i > 0 { Divider().overlay(Theme.hairline).padding(.leading, 44) }
@@ -217,7 +217,7 @@ private struct PrSection: View {
             }
             if !pr.comments.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    GroupLabel("Comments")
+                    GroupLabel(localized("Comments"))
                     VStack(spacing: Theme.Space.s) {
                         ForEach(pr.comments) { CommentRow(comment: $0).card(padding: Theme.Space.m) }
                     }
@@ -241,27 +241,27 @@ private struct PrSection: View {
         if model.acting {
             HStack(spacing: Theme.Space.s) {
                 Orb(.working)
-                Text("Working…").font(Theme.Font.callout).foregroundStyle(Theme.secondary).shimmer()
+                Text(localized("Working…")).font(Theme.Font.callout).foregroundStyle(Theme.secondary).shimmer()
             }
             .frame(minHeight: 44)
         } else if pr.state == "CLOSED" {
             Button { Task { await model.act(store, "reopen_pr", pr.number) } } label: {
-                Text("Reopen").frame(maxWidth: .infinity)
+                Text(localized("Reopen")).frame(maxWidth: .infinity)
             }
             .buttonStyle(SecondaryButtonStyle())
         } else if pr.state == "OPEN" && pr.isDraft {
             Button { Task { await model.act(store, "mark_pr_ready", pr.number) } } label: {
-                Text("Ready for review").frame(maxWidth: .infinity)
+                Text(localized("Ready for review")).frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle())
         } else if pr.state == "OPEN" {
             // GitHub's green, never disabled: the readiness line above is why it may refuse.
-            Button { merging = true } label: { Text("Merge…").frame(maxWidth: .infinity) }
+            Button { merging = true } label: { Text(localized("Merge…")).frame(maxWidth: .infinity) }
                 .buttonStyle(PrimaryButtonStyle(fill: Theme.merge, ink: .white))
                 .opacity(pr.verdict == .ready ? 1 : 0.6)
                 // One dialog is both the pick and the confirm: merging is the one thing here that cannot be undone.
-                .confirmationDialog("Merge #\(pr.number)?", isPresented: $merging, titleVisibility: .visible) {
-                    ForEach([("squash", "Squash and merge"), ("merge", "Create a merge commit"), ("rebase", "Rebase and merge")], id: \.0) { method, label in
+                .confirmationDialog(localized("Merge #{{0}}?", pr.number), isPresented: $merging, titleVisibility: .visible) {
+                    ForEach([("squash", localized("Squash and merge")), ("merge", localized("Create a merge commit")), ("rebase", localized("Rebase and merge"))], id: \.0) { method, label in
                         Button(label) {
                             Task {
                                 await model.act(store, "merge_pr", pr.number, ["method": .string(method)])
@@ -270,7 +270,7 @@ private struct PrSection: View {
                         }
                     }
                 } message: {
-                    Text(pr.verdict == .ready ? "Into \(pr.baseRefName)." : "\(readiness(pr).label). GitHub may refuse it.")
+                    Text(pr.verdict == .ready ? localized("Into {{0}}.", pr.baseRefName) : "\(readiness(pr).label). GitHub may refuse it.")
                 }
         }
     }
@@ -321,7 +321,7 @@ private struct CommentRow: View {
                 Text(comment.author).font(Theme.Font.callout.weight(.semibold)).foregroundStyle(Theme.text)
                 if let verb { Text(verb).font(Theme.Font.meta).foregroundStyle(verbColor) }
                 Spacer(minLength: 0)
-                if comment.resolved { Text("Resolved").font(Theme.Font.micro).foregroundStyle(Theme.tertiary) }
+                if comment.resolved { Text(localized("Resolved")).font(Theme.Font.micro).foregroundStyle(Theme.tertiary) }
             }
             if let path = comment.path {
                 Text((path as NSString).lastPathComponent).font(Theme.Font.code).foregroundStyle(Theme.tertiary)
@@ -339,7 +339,7 @@ private struct CommentRow: View {
                         .overlay(alignment: .leading) { Rectangle().fill(Theme.border).frame(width: 1) }
                 }
             } else if !comment.replies.isEmpty {
-                Text("\(comment.replies.count) more").font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
+                Text(localized("{{0}} more", comment.replies.count)).font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
             }
         }
         .opacity(comment.resolved && !open ? 0.6 : 1)

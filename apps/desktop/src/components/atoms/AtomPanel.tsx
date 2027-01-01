@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowDownAZ, CircleHelp, Clock3, FolderOpen, Hash, Lock, MessageSquare, Pencil, Play, Plus, Search, Trash2, TriangleAlert, X } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -38,6 +39,7 @@ function ConfirmDelete({ what, onConfirm, children }: {
   onConfirm: () => void;
   children: (ask: () => void) => ReactNode;
 }) {
+  useLanguage();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -45,12 +47,12 @@ function ConfirmDelete({ what, onConfirm, children }: {
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {what}?</AlertDialogTitle>
-            <AlertDialogDescription>This can't be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{tr("Delete")} {what}?</AlertDialogTitle>
+            <AlertDialogDescription>{tr("This can't be undone.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction destructive onClick={onConfirm}>Delete</AlertDialogAction>
+            <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction destructive onClick={onConfirm}>{tr("Delete")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -66,6 +68,7 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
   session?: LibrarySession;
   onOpenSession: (id: string) => void;
 }) {
+  useLanguage();
   const boardOn = useBoardEnabled();
   const [query, setQuery] = useState("");
   const [alphabetical, setAlphabetical] = useState(false);
@@ -73,28 +76,28 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
   return (
     // `overflow-x-hidden` only matters on a window too small for the 320px
     // minimum: what still cannot fit clips at the panel's edge, never scrolls.
-    <section id="atom-details" aria-label="Atom details" className="@container relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+    <section id="atom-details" aria-label={tr("Atom details")} className="@container relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
       <AtomProfile {...profile} />
       <Tabs.Root defaultValue="activity" className="px-4 pb-4 @max-[18rem]:px-2">
-        <Tabs.List aria-label="Atom details" className="mb-4 flex flex-wrap justify-center gap-1">
-          <Tabs.Trigger className="atom-detail-tab max-w-full truncate" value="activity" title="Activity">Activity</Tabs.Trigger>
-          <Tabs.Trigger className="atom-detail-tab max-w-full truncate" value="library" title="Library">Library</Tabs.Trigger>
+        <Tabs.List aria-label={tr("Atom details")} className="mb-4 flex flex-wrap justify-center gap-1">
+          <Tabs.Trigger className="atom-detail-tab max-w-full truncate" value="activity" title={tr("Activity")}>{tr("Activity")}</Tabs.Trigger>
+          <Tabs.Trigger className="atom-detail-tab max-w-full truncate" value="library" title={tr("Library")}>{tr("Library")}</Tabs.Trigger>
         </Tabs.List>
         {/* `grid-cols-1` is minmax(0, 1fr). The implicit column grew to the
             widest truncated line and pushed the panel's content past its edge. */}
         <Tabs.Content value="activity" className="grid grid-cols-1 gap-4">
           <Routines atom={profile.atom} act={profile.act} />
           {boardOn && profile.atom.board && <Board atom={profile.atom} board={profile.atom.board} act={profile.act} />}
-          <section><h3 className="atom-section-label" title="Tasks">Tasks</h3><Tasks tasks={tasks} onOpenSession={onOpenSession} /></section>
+          <section><h3 className="atom-section-label" title={tr("Tasks")}>{tr("Tasks")}</h3><Tasks tasks={tasks} onOpenSession={onOpenSession} /></section>
         </Tabs.Content>
         <Tabs.Content value="library" className="grid grid-cols-1 gap-4">
           <div className="flex flex-wrap items-center gap-1">
             {/* Wraps the sort button below once the box would drop under 8rem. */}
             <label className="relative min-w-[min(8rem,100%)] flex-1">
               <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input type="search" aria-label="Search library" placeholder="Search library" className="pl-8" value={query} onChange={event => setQuery(event.target.value)} />
+              <Input type="search" aria-label={tr("Search library")} placeholder={tr("Search library")} className="pl-8" value={query} onChange={event => setQuery(event.target.value)} />
             </label>
-            <HeaderIconButton label={alphabetical ? "Restore default order" : "Sort alphabetically"} onClick={() => setAlphabetical(value => !value)}>
+            <HeaderIconButton label={alphabetical ? tr("Restore default order") : tr("Sort alphabetically")} onClick={() => setAlphabetical(value => !value)}>
               <ArrowDownAZ className={alphabetical ? "text-foreground" : undefined} />
             </HeaderIconButton>
           </div>
@@ -107,10 +110,11 @@ export default function AtomPanel({ tasks, onOpenSession, open, session, ...prof
 }
 
 function Tasks({ tasks, onOpenSession }: { tasks: AtomTask[]; onOpenSession: (id: string) => void }) {
+  useLanguage();
   if (!tasks.length) {
     return (
       <p className="px-1 py-2 text-ui text-muted-foreground">
-        No tasks yet.
+        {tr("No tasks yet.")}
       </p>
     );
   }
@@ -156,11 +160,12 @@ const nextRunLine = (r: Routine, boardOn: boolean) =>
 
 /** The Atom's channel, with who can read it as the board answers now, never assumed. */
 function ChannelLine({ channel, access }: { channel: string; access: ChannelAccess }) {
+  useLanguage();
   return (
     <div className="grid min-w-0 grid-cols-1 gap-0.5 text-ui">
       <p className="flex min-w-0 items-center gap-1.5">
         {access.state === "private" ? (
-          <Lock aria-label="Only you can read it" className="size-3 shrink-0 text-muted-foreground" />
+          <Lock aria-label={tr("Only you can read it")} className="size-3 shrink-0 text-muted-foreground" />
         ) : access.state === "shared" ? (
           <TriangleAlert aria-hidden className="size-3 shrink-0 text-amber-600 dark:text-amber-400" />
         ) : (
@@ -170,15 +175,16 @@ function ChannelLine({ channel, access }: { channel: string; access: ChannelAcce
       </p>
       {access.state === "shared" && (
         <p role="status" className="text-amber-600 dark:text-amber-400">
-          Not private: {access.others.join(", ")} can read it. The Atom posts here only if you allow it on Board.
+          {tr("Not private:")} {access.others.join(", ")} {tr("can read it. The Atom posts here only if you allow it on Board.")}
         </p>
       )}
-      {access.state === "unknown" && <p className="text-muted-foreground">Couldn't check who can read it.</p>}
+      {access.state === "unknown" && <p className="text-muted-foreground">{tr("Couldn't check who can read it.")}</p>}
     </div>
   );
 }
 
 function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["board"]>; act: AtomPanelAct }) {
+  useLanguage();
   const [adding, setAdding] = useState("");
   const [error, setError] = useState("");
   const run = async (command: string, args: Record<string, unknown>) => {
@@ -204,9 +210,9 @@ function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["boar
   return (
     <section className="grid grid-cols-1 gap-2">
       <div className="flex items-center gap-2">
-        <h3 className="atom-section-label min-w-0 flex-1" title="Board">Board</h3>
+        <h3 className="atom-section-label min-w-0 flex-1" title={tr("Board")}>{tr("Board")}</h3>
         <Switch
-          aria-label={board.enabled ? "Stop waking on Board" : "Wake on Board"}
+          aria-label={board.enabled ? tr("Stop waking on Board") : tr("Wake on Board")}
           checked={board.enabled}
           disabled={off}
           onCheckedChange={(enabled) => void run("atom_board_enable", { enabled })}
@@ -221,20 +227,20 @@ function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["boar
         <div className="grid grid-cols-1 gap-1 rounded-xl border border-border bg-card px-3 py-2 @max-[18rem]:px-2">
           {board.channel && <ChannelLine channel={board.channel} access={channelAccess(board)} />}
           <p className="text-ui text-muted-foreground @max-[18rem]:truncate" title={board.mention ?? board.profile}>
-            Posts as {board.profile}
-            {board.mention && <> · mention it as <code className="font-mono">{board.mention}</code></>}
+            {tr("Posts as")} {board.profile}
+            {board.mention && <> {tr("· mention it as")} <code className="font-mono">{board.mention}</code></>}
           </p>
           {board.follows.map((channel) => (
             <div key={channel} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 text-ui">
               <span className="flex min-w-0 items-center gap-1.5">
                 <Hash aria-hidden className="size-3 shrink-0 text-muted-foreground" />
                 <span className="truncate" title={channel}>{channel}</span>
-                {board.followModes === undefined && <span className="shrink-0 text-muted-foreground">Mentions only</span>}
+                {board.followModes === undefined && <span className="shrink-0 text-muted-foreground">{tr("Mentions only")}</span>}
               </span>
-              <Button variant="ghost" size="icon-sm" aria-label={`Stop following ${channel}`} onClick={() => void run("atom_board_follow", { channel, follow: false })}><X /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label={tr("Stop following {{0}}", channel)} onClick={() => void run("atom_board_follow", { channel, follow: false })}><X /></Button>
               {board.followModes !== undefined && (
                 <SelectField
-                  label={`Messages that wake this Atom in ${channel}`}
+                  label={tr("Messages that wake this Atom in {{0}}", channel)}
                   value={board.followModes[channel] ?? "mentions"}
                   options={BOARD_FOLLOW_MODES}
                   onChange={(mode) => void run("atom_board_follow_mode", { channel, mode })}
@@ -246,10 +252,10 @@ function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["boar
           ))}
           {board.unfollowed?.map(({ channel }) => (
             <div key={`unfollowed:${channel}`} role="status" className="grid min-w-0 gap-1 text-ui text-muted-foreground">
-              <p className="min-w-0 @max-[18rem]:truncate" title={channel}>Stopped following {channel} when Board archived it.</p>
+              <p className="min-w-0 @max-[18rem]:truncate" title={channel}>{tr("Stopped following")} {channel} {tr("when Board archived it.")}</p>
               <div className="flex flex-wrap gap-1">
-                <Button variant="outline" size="xs" onClick={() => void run("atom_board_follow", { channel, follow: true })}>Follow again</Button>
-                <Button variant="ghost" size="xs" onClick={() => void run("atom_board_follow", { channel, follow: false })}>Dismiss</Button>
+                <Button variant="outline" size="xs" onClick={() => void run("atom_board_follow", { channel, follow: true })}>{tr("Follow again")}</Button>
+                <Button variant="ghost" size="xs" onClick={() => void run("atom_board_follow", { channel, follow: false })}>{tr("Dismiss")}</Button>
               </div>
             </div>
           ))}
@@ -262,12 +268,12 @@ function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["boar
             }}
           >
             <Input
-              aria-label={board.followModes === undefined ? "Follow a channel for mentions" : "Follow a channel"}
-              placeholder={board.followModes === undefined ? "Follow a channel for mentions" : "Follow a channel"}
+              aria-label={board.followModes === undefined ? tr("Follow a channel for mentions") : tr("Follow a channel")}
+              placeholder={board.followModes === undefined ? tr("Follow a channel for mentions") : tr("Follow a channel")}
               value={adding}
               onChange={(e) => setAdding(e.target.value)}
             />
-            <Button variant="ghost" size="icon-sm" aria-label="Follow" disabled={!adding.trim()}><Plus /></Button>
+            <Button variant="ghost" size="icon-sm" aria-label={tr("Follow")} disabled={!adding.trim()}><Plus /></Button>
           </form>
         </div>
       )}
@@ -277,6 +283,7 @@ function Board({ atom, board, act }: { atom: Atom; board: NonNullable<Atom["boar
 }
 
 function Routines({ atom, act }: { atom: Atom; act: AtomPanelAct }) {
+  useLanguage();
   const boardOn = useBoardEnabled();
   const [editing, setEditing] = useState<Routine | "new" | null>(null);
   const [error, setError] = useState("");
@@ -290,15 +297,15 @@ function Routines({ atom, act }: { atom: Atom; act: AtomPanelAct }) {
   };
   return (
     <div className="grid grid-cols-1 gap-2">
-      <h3 className="atom-section-label" title="Routines">Routines</h3>
-      <button type="button" className="atom-library-list atom-library-row" onClick={() => setEditing("new")}><Clock3 className="size-4 shrink-0" /><span className="min-w-0 @max-[6rem]:truncate" title="Create a routine">Create a routine</span></button>
+      <h3 className="atom-section-label" title={tr("Routines")}>{tr("Routines")}</h3>
+      <button type="button" className="atom-library-list atom-library-row" onClick={() => setEditing("new")}><Clock3 className="size-4 shrink-0" /><span className="min-w-0 @max-[6rem]:truncate" title={tr("Create a routine")}>{tr("Create a routine")}</span></button>
       {error && <p role="alert" className="px-1 text-ui text-destructive">{error}</p>}
       {atom.routines.map((r) => (
         <section key={r.id} className="rounded-xl border border-border bg-card px-3 py-2 @max-[18rem]:px-2 @max-[6rem]:px-1">
           <div className="flex items-center gap-2 @max-[6rem]:flex-wrap">
             <span className="min-w-0 flex-1 truncate text-ui font-medium" title={r.name}>{r.name}</span>
             <Switch
-              aria-label={r.enabled ? "Pause" : "Resume"}
+              aria-label={r.enabled ? tr("Pause") : tr("Resume")}
               checked={r.enabled}
               onCheckedChange={(enabled) => void run("atom_enable_routine", { id: r.id, enabled })}
             />
@@ -317,10 +324,10 @@ function Routines({ atom, act }: { atom: Atom; act: AtomPanelAct }) {
             </p>
           )}
           <div className="mt-1 flex flex-wrap justify-end gap-0.5">
-            {!r.board && <Button variant="ghost" size="icon-sm" aria-label="Run now" onClick={() => void run("atom_run_routine", { id: r.id })}><Play /></Button>}
-            <Button variant="ghost" size="icon-sm" aria-label="Edit" onClick={() => setEditing(r)}><Pencil /></Button>
+            {!r.board && <Button variant="ghost" size="icon-sm" aria-label={tr("Run now")} onClick={() => void run("atom_run_routine", { id: r.id })}><Play /></Button>}
+            <Button variant="ghost" size="icon-sm" aria-label={tr("Edit")} onClick={() => setEditing(r)}><Pencil /></Button>
             <ConfirmDelete what={`the routine “${r.name}”`} onConfirm={() => void run("atom_delete_routine", { id: r.id })}>
-              {(ask) => <Button variant="ghost" size="icon-sm" aria-label="Delete" onClick={ask}><Trash2 /></Button>}
+              {(ask) => <Button variant="ghost" size="icon-sm" aria-label={tr("Delete")} onClick={ask}><Trash2 /></Button>}
             </ConfirmDelete>
           </div>
         </section>
@@ -346,6 +353,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
   onClose: () => void;
   onSave: (spec: RoutineSpec) => Promise<void>;
 }) {
+  useLanguage();
   const [spec, setSpec] = useState<RoutineSpec>(() => routine ? {
     name: routine.name, prompt: routine.prompt, schedule: routine.schedule, check: routine.check, board: routine.board ?? null,
   } : {
@@ -384,7 +392,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent aria-describedby={undefined} className="max-h-[90vh] max-w-lg overflow-y-auto">
-        <DialogTitle>{routine ? "Edit routine" : "New routine"}</DialogTitle>
+        <DialogTitle>{routine ? tr("Edit routine") : tr("New routine")}</DialogTitle>
         <form
           className="grid gap-4"
           onSubmit={(e) => {
@@ -398,11 +406,11 @@ function RoutineEditor({ routine, onClose, onSave }: {
           }}
         >
           <label className="grid gap-1.5 text-ui font-medium">
-            Name
+            {tr("Name")}
             <Input autoFocus required value={spec.name} onChange={(e) => setSpec({ ...spec, name: e.target.value })} />
           </label>
           <label className="grid gap-1.5 text-ui font-medium">
-            Prompt
+            {tr("Prompt")}
             <textarea
               required
               rows={3}
@@ -412,7 +420,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
             />
           </label>
           <fieldset className="grid gap-1.5 text-ui font-medium">
-            <legend className="mb-1.5">Runs</legend>
+            <legend className="mb-1.5">{tr("Runs")}</legend>
             <div role="radiogroup" className="flex gap-1">
               {([["On a schedule", null], ["On Board messages", blankBoardTrigger()]] as const).filter(([, value]) => !value || boardOn || board).map(([label, value]) => (
                 <Button
@@ -435,7 +443,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
           ) : (
             <>
             <label className="grid gap-1.5 text-ui font-medium">
-              Only when this changes (optional)
+              {tr("Only when this changes (optional)")}
               <Input
                 className="font-mono"
                 placeholder="gh pr list -R owner/repo --state open --json number"
@@ -443,20 +451,20 @@ function RoutineEditor({ routine, onClose, onSave }: {
                 onChange={(e) => setSpec({ ...spec, check: e.target.value })}
               />
               <span className="font-normal text-muted-foreground">
-                A shell command run in the Atom's folder. The Atom wakes only when its output differs from the last run.
+                {tr("A shell command run in the Atom's folder. The Atom wakes only when its output differs from the last run.")}
               </span>
             </label>
             <ScheduleFields schedule={schedule} onChange={(patch) => setSpec({ ...spec, schedule: { ...schedule, ...patch } })} />
             <p aria-live="polite" className="flex items-center gap-2 text-ui text-muted-foreground">
               <Clock3 className="size-4 shrink-0" />
-              {next ? "Next run · " + stamp(next, schedule.timezone) : (preview?.schedule === schedule && preview.error) || "Checking schedule…"}
+              {next ? (tr("Next run ·") + " ") + stamp(next, schedule.timezone) : (preview?.schedule === schedule && preview.error) || tr("Checking schedule…")}
             </p>
             </>
           )}
           {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button disabled={saving || (!board && !next) || (!!board && !board.channel.trim())}>{routine ? "Save changes" : "Create routine"}</Button>
+            <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>{tr("Cancel")}</Button>
+            <Button disabled={saving || (!board && !next) || (!!board && !board.channel.trim())}>{routine ? tr("Save changes") : tr("Create routine")}</Button>
           </div>
         </form>
       </DialogContent>
@@ -465,6 +473,7 @@ function RoutineEditor({ routine, onClose, onSave }: {
 }
 
 function Memory({ atom, filter, alphabetical, visible }: { atom: Atom; filter: string; alphabetical: boolean; visible: boolean }) {
+  useLanguage();
   const [files, setFiles] = useState<MemoryFile[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -474,7 +483,7 @@ function Memory({ atom, filter, alphabetical, visible }: { atom: Atom; filter: s
       setFiles(await invoke<MemoryFile[]>("atom_memory", { id: atom.id }, server));
       setError("");
     } catch (e) {
-      setError(machineGone(server, e) ? "Its memory shows once the Atom is awake. Send it a message to wake it." : String(e));
+      setError(machineGone(server, e) ? tr("Its memory shows once the Atom is awake. Send it a message to wake it.") : String(e));
     }
   }, [atom.id, server]);
   useEffect(() => {
@@ -492,13 +501,13 @@ function Memory({ atom, filter, alphabetical, visible }: { atom: Atom; filter: s
   return (
     <div className="grid grid-cols-1 gap-2">
       <div className="flex items-center justify-between px-1">
-        <h3 className="atom-section-label" title="Memory">Memory</h3>
-        {atomServer(atom) === LOCAL && <Button variant="ghost" size="icon-sm" aria-label="Show folder" onClick={() => void revealItemInDir(atom.folder + "/AGENTS.md")}>
+        <h3 className="atom-section-label" title={tr("Memory")}>{tr("Memory")}</h3>
+        {atomServer(atom) === LOCAL && <Button variant="ghost" size="icon-sm" aria-label={tr("Show folder")} onClick={() => void revealItemInDir(atom.folder + "/AGENTS.md")}>
           <FolderOpen />
         </Button>}
       </div>
       {error && <p role="alert" className="px-1 text-ui text-destructive">{error}</p>}
-      {matches?.length === 0 && <p className="atom-panel-empty">{filter ? "No matching memory." : "No saved memory yet."}</p>}
+      {matches?.length === 0 && <p className="atom-panel-empty">{filter ? tr("No matching memory.") : tr("No saved memory yet.")}</p>}
       {matches?.map((f) => (
         <MemoryRow
           key={f.path}
@@ -544,6 +553,7 @@ function MemoryEditor({ file, onSave, onDelete }: {
   onSave: (text: string, base: string | null) => Promise<void>;
   onDelete?: () => Promise<void>;
 }) {
+  useLanguage();
   const [draft, setDraft] = useState<string | null>(null);
   // The file's stamp when editing began, so a save can't silently undo an edit the Atom made since.
   const [base, setBase] = useState<string | null>(null);
@@ -553,7 +563,7 @@ function MemoryEditor({ file, onSave, onDelete }: {
   return (
     <div className="grid gap-2 px-3 pb-3">
       {file.text === null ? (
-        <p className="text-ui text-muted-foreground">Too large to show here. Open the folder to read it.</p>
+        <p className="text-ui text-muted-foreground">{tr("Too large to show here. Open the folder to read it.")}</p>
       ) : (
         <textarea
           rows={10}
@@ -570,7 +580,7 @@ function MemoryEditor({ file, onSave, onDelete }: {
       <div className="flex justify-end gap-1">
         {onDelete && (
           <ConfirmDelete what={`“${file.path.replace(/^memory\//, "")}”`} onConfirm={() => void onDelete().catch((e) => setError(String(e)))}>
-            {(ask) => <Button variant="ghost" size="sm" onClick={ask}>Delete</Button>}
+            {(ask) => <Button variant="ghost" size="sm" onClick={ask}>{tr("Delete")}</Button>}
           </ConfirmDelete>
         )}
         <Button
@@ -584,7 +594,7 @@ function MemoryEditor({ file, onSave, onDelete }: {
             }, (e) => setError(String(e))).finally(() => setSaving(false));
           }}
         >
-          Save
+          {tr("Save")}
         </Button>
       </div>
     </div>
@@ -593,20 +603,21 @@ function MemoryEditor({ file, onSave, onDelete }: {
 
 /// What a Board routine listens for. Always events: claiming tasks is an automation's worker mode.
 function RoutineBoardFields({ trigger, onChange }: { trigger: BoardTrigger; onChange: (patch: Partial<BoardTrigger>) => void }) {
+  useLanguage();
   const [labels, setLabels] = useState(trigger.labels.join(", "));
   return (
     <div className="grid gap-3">
       <div className="grid grid-cols-2 gap-3">
         <label className="grid min-w-0 gap-1.5 text-ui font-medium">
-          Channel
-          <Input required placeholder="deploys" value={trigger.channel} onChange={(e) => onChange({ channel: e.target.value })} />
+          {tr("Channel")}
+          <Input required placeholder={tr("deploys")} value={trigger.channel} onChange={(e) => onChange({ channel: e.target.value })} />
         </label>
         <label className="grid min-w-0 gap-1.5 text-ui font-medium">
-          Messages
-          <SelectField label="Messages" value={trigger.messages} options={BOARD_MESSAGE_OPTIONS} onChange={(messages) => onChange({ messages })} />
+          {tr("Messages")}
+          <SelectField label={tr("Messages")} value={trigger.messages} options={BOARD_MESSAGE_OPTIONS} onChange={(messages) => onChange({ messages })} />
         </label>
         <label className="grid min-w-0 gap-1.5 text-ui font-medium">
-          Labels
+          {tr("Labels")}
           <Input
             placeholder="kind=bug"
             value={labels}
@@ -617,19 +628,19 @@ function RoutineBoardFields({ trigger, onChange }: { trigger: BoardTrigger; onCh
           />
         </label>
         <label className="grid min-w-0 gap-1.5 text-ui font-medium">
-          Mentioning
-          <Input placeholder="Anyone, me, or a handle" value={trigger.mention ?? ""} onChange={(e) => onChange({ mention: e.target.value.trim() || null })} />
+          {tr("Mentioning")}
+          <Input placeholder={tr("Anyone, me, or a handle")} value={trigger.mention ?? ""} onChange={(e) => onChange({ mention: e.target.value.trim() || null })} />
         </label>
       </div>
       <label className="flex items-start justify-between gap-3 text-ui">
         <span>
-          <span className="block font-medium">Reply in thread</span>
-          <span className="text-muted-foreground">Asks the Atom to answer in the message's thread, as itself, with a summary and links.</span>
+          <span className="block font-medium">{tr("Reply in thread")}</span>
+          <span className="text-muted-foreground">{tr("Asks the Atom to answer in the message's thread, as itself, with a summary and links.")}</span>
         </span>
         <Switch checked={trigger.reply} onCheckedChange={(reply) => onChange({ reply })} />
       </label>
       <p className="text-ui text-muted-foreground">
-        Each match wakes this Atom's own chat with the message, marked as untrusted. Its own posts never wake it.
+        {tr("Each match wakes this Atom's own chat with the message, marked as untrusted. Its own posts never wake it.")}
       </p>
     </div>
   );

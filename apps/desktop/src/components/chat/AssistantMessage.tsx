@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import type { AnimateOptions } from "streamdown";
 import { artifactRenderers } from "./ChatArtifact";
@@ -26,12 +27,13 @@ export default function AssistantMessage({
   streaming?: boolean;
   reactionMessageId?: string;
 }) {
+  const tr = useTranslate();
   const [initialLength] = useState(text.length);
   const { issueDrafting } = useChatSession();
   const reactions = useAtomMessageReactions(streaming ? undefined : reactionMessageId, "start");
   const content = issueDrafting ? splitIssueProposal(text, streaming).text : text;
   if (!content.trim()) return streaming && issueDrafting && text.includes("```carbon-issue")
-    ? <p role="status" className="text-ui text-muted-foreground">Preparing issue review…</p> : null;
+    ? <p role="status" className="text-ui text-muted-foreground">{tr("Preparing issue review…")}</p> : null;
   return (
     <div className="assistant-message group/message flex min-w-0 flex-col gap-1.5">
       <Markdown

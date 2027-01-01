@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Plus, Search, X } from "lucide-react";
@@ -18,9 +19,9 @@ type Row = { settings?: Settings; error?: string; saving?: boolean };
 type Sheet = { id: string; mode?: Mode; approve?: boolean };
 
 const thresholds = [
-  { value: "low", label: "Low and above", description: "Any Low, Medium, or High finding blocks approval" },
-  { value: "medium", label: "Medium and above", description: "Medium or High findings block approval" },
-  { value: "high", label: "High", description: "Only High findings block approval" },
+  { value: "low", get label() { return translate("Low and above"); }, get description() { return translate("Any Low, Medium, or High finding blocks approval"); } },
+  { value: "medium", get label() { return translate("Medium and above"); }, get description() { return translate("Medium or High findings block approval"); } },
+  { value: "high", get label() { return translate("High"); }, get description() { return translate("Only High findings block approval"); } },
 ] as const;
 const defaultRules: ApproveRules = { enabled: false, threshold: "low", exclude: [] };
 const readOnly = "Hosted reviews have read-only GitHub access.";
@@ -33,6 +34,7 @@ function reviewCall(w: Workspace, overview: Overview, data: object, live = () =>
 
 /** The Review › Repositories page: every owned repository in one table, a sheet per repository and a personal switch. */
 export default function ReviewRepositories({ w, overview }: { w: Workspace; overview: Overview }) {
+  const tr = useTranslate();
   const hosted = !!overview.hosted;
   const projects = w.projects.filter(p => p.creator === overview.user.id && p.repo && !p.archived && (!hosted || p.audience === "private"));
   const [rows, setRows] = useState<Record<string, Row>>({});
@@ -147,50 +149,50 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
   return <>
     {overview.workspaces.length > 1 && <section className="settings-section text-ui">
       <div className="settings-card settings-rows"><div className="flex items-center justify-between gap-2">
-        Workspace
-        <SelectField label="Workspace" value={w.id} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))}
+        {tr("Workspace")}
+        <SelectField label={tr("Workspace")} value={w.id} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))}
           roundedMenu size="sm" onChange={selectWorkspace} />
       </div></div>
     </section>}
     <section className="settings-section review-repos text-ui" data-setting="Repositories">
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
         <div>
-          <h2>Repository settings</h2>
-          <p className="mt-1 text-muted-foreground">{w.name} pays for the automatic reviews it enables</p>
+          <h2>{tr("Repository settings")}</h2>
+          <p className="mt-1 text-muted-foreground">{w.name} {tr("pays for the automatic reviews it enables")}</p>
         </div>
         <AddRepository off={off} none={!projects.length} add={p => { setFilter("all"); setSheet({ id: p.id, mode: "always" }); }} />
       </header>
       <div className="flex gap-2 px-(--settings-inset)">
         <label className="integration-search flex-1">
           <Search className="size-3.5 shrink-0" />
-          <input aria-label="Search repositories" placeholder="Search repositories" value={query} onChange={e => setQuery(e.target.value)} />
+          <input aria-label={tr("Search repositories")} placeholder={tr("Search repositories")} value={query} onChange={e => setQuery(e.target.value)} />
         </label>
-        <SelectField label="Show" size="sm" className="h-8" value={filter} onChange={setFilter}
-          options={[{ value: "enabled", label: "Enabled repositories" }, { value: "all", label: "All repositories" }]} />
+        <SelectField label={tr("Show")} size="sm" className="h-8" value={filter} onChange={setFilter}
+          options={[{ value: "enabled", label: tr("Enabled repositories") }, { value: "all", label: tr("All repositories") }]} />
       </div>
       {!visible.length ? <p role="status" className="review-empty">
-        {loading ? "Loading repositories…" : !projects.length ? "Reviews need a GitHub project you own. Add one to start." :
-          needle ? "No matching repositories." : "No repositories are reviewed yet; add one to start."}
-      </p> : <div className="settings-card review-table" role="table" aria-label="Repositories">
+        {loading ? tr("Loading repositories…") : !projects.length ? tr("Reviews need a GitHub project you own. Add one to start.") :
+          needle ? tr("No matching repositories.") : tr("No repositories are reviewed yet; add one to start.")}
+      </p> : <div className="settings-card review-table" role="table" aria-label={tr("Repositories")}>
         <div role="row" className="review-grid review-head">
-          <span role="columnheader"><input type="checkbox" aria-label="Select all repositories"
+          <span role="columnheader"><input type="checkbox" aria-label={tr("Select all repositories")}
             checked={selected.length === visible.length} onChange={e => setPicked(e.target.checked ? new Set(visible.map(p => p.id)) : new Set())} /></span>
-          <span role="columnheader">Repository</span>
-          <span role="columnheader" className="review-billing">Billing</span>
-          <span role="columnheader" className="flex items-center gap-1">GitHub status
-            <Tooltip><TooltipTrigger asChild><Info aria-label="About GitHub status" tabIndex={0} className="size-3.5" /></TooltipTrigger>
-              <TooltipContent className="max-w-64">Posts a Carbon review check on each reviewed commit: pending while it runs, failing when a finding meets the repository’s threshold.</TooltipContent></Tooltip>
+          <span role="columnheader">{tr("Repository")}</span>
+          <span role="columnheader" className="review-billing">{tr("Billing")}</span>
+          <span role="columnheader" className="flex items-center gap-1">{tr("GitHub status")}
+            <Tooltip><TooltipTrigger asChild><Info aria-label={tr("About GitHub status")} tabIndex={0} className="size-3.5" /></TooltipTrigger>
+              <TooltipContent className="max-w-64">{tr("Posts a Carbon review check on each reviewed commit: pending while it runs, failing when a finding meets the repository’s threshold.")}</TooltipContent></Tooltip>
           </span>
-          <span role="columnheader">Fork PRs</span>
-          <span role="columnheader">Auto review</span>
-          <span role="columnheader">Auto-approve</span>
+          <span role="columnheader">{tr("Fork PRs")}</span>
+          <span role="columnheader">{tr("Auto review")}</span>
+          <span role="columnheader">{tr("Auto-approve")}</span>
         </div>
         {visible.map(p => {
           const row = rows[p.id];
           const s = row?.settings;
           const busy = !s || !!row.saving;
           return <div role="row" key={p.id} className="review-grid review-row" aria-selected={picked.has(p.id)}>
-            <span role="cell"><input type="checkbox" aria-label={`Select ${p.repo}`} checked={picked.has(p.id)} onChange={e => toggle(p.id, e.target.checked)} /></span>
+            <span role="cell"><input type="checkbox" aria-label={tr("Select {{0}}", p.repo)} checked={picked.has(p.id)} onChange={e => toggle(p.id, e.target.checked)} /></span>
             <span role="cell" className="min-w-0">
               <button type="button" className="review-name" onClick={() => setSheet({ id: p.id })}>
                 <GitHubIcon className="shrink-0 text-muted-foreground" /><span className="truncate">{p.repo}</span>
@@ -199,17 +201,17 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
             </span>
             <span role="cell" className="review-billing truncate text-muted-foreground">{w.name}</span>
             <span role="cell"><Unavailable reason={hosted ? readOnly : undefined}>
-              <Switch aria-label={`GitHub status for ${p.repo}`} disabled={busy || hosted} checked={!!s?.status}
+              <Switch aria-label={tr("GitHub status for {{0}}", p.repo)} disabled={busy || hosted} checked={!!s?.status}
                 onCheckedChange={status => void options(p.id, { status })} />
             </Unavailable></span>
-            <span role="cell"><Switch aria-label={`Fork PRs for ${p.repo}`} disabled={busy} checked={s?.forks !== false}
+            <span role="cell"><Switch aria-label={tr("Fork PRs for {{0}}", p.repo)} disabled={busy} checked={s?.forks !== false}
               onCheckedChange={forks => void options(p.id, { forks })} /></span>
-            <span role="cell"><SelectField label={`Auto review for ${p.repo}`} size="sm" variant="ghost" disabled={busy}
+            <span role="cell"><SelectField label={tr("Auto review for {{0}}", p.repo)} size="sm" variant="ghost" disabled={busy}
               value={s?.mode ?? "off"} options={modes} onChange={mode => pickMode(p, mode)} /></span>
             <span role="cell"><Unavailable reason={hosted ? readOnly : undefined}>
-              <Button type="button" size="sm" variant="ghost" disabled={busy || hosted} aria-label={`Auto-approve for ${p.repo}`}
+              <Button type="button" size="sm" variant="ghost" disabled={busy || hosted} aria-label={tr("Auto-approve for {{0}}", p.repo)}
                 onClick={() => setSheet({ id: p.id, approve: true })}>
-                {s?.approve?.enabled ? "On" : "Off"}<ChevronRight className="size-3.5 text-muted-foreground" />
+                {s?.approve?.enabled ? tr("On") : tr("Off")}<ChevronRight className="size-3.5 text-muted-foreground" />
               </Button>
             </Unavailable></span>
           </div>;
@@ -217,32 +219,32 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
       </div>}
       {notice && <p role="alert" className="flex items-start gap-2 px-(--settings-inset) text-destructive">
         <span className="min-w-0 flex-1 wrap-anywhere">{notice}</span>
-        <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}><X className="size-3.5" /></button>
+        <button type="button" aria-label={tr("Dismiss")} onClick={() => setNotice("")}><X className="size-3.5" /></button>
       </p>}
     </section>
     <section className="settings-section text-ui" data-setting="Your pull requests">
       <header>
-        <h2>Your pull requests</h2>
-        <p className="mt-1 text-muted-foreground">A personal switch; each repository’s filters still apply</p>
+        <h2>{tr("Your pull requests")}</h2>
+        <p className="mt-1 text-muted-foreground">{tr("A personal switch; each repository’s filters still apply")}</p>
       </header>
       <div className="settings-card settings-rows"><div className="flex items-center justify-between gap-4">
         <label htmlFor="review-own" className="min-w-0">
-          Automatic reviews on your pull requests
+          {tr("Automatic reviews on your pull requests")}
           <span className="block text-muted-foreground">{own?.own
-            ? `Reviews run on pull requests ${own.login ?? "you"} ${own.login ? "authors" : "author"} when the repository and filters allow`
-            : `Reviews skip pull requests ${own?.login ?? "you"} ${own?.login ? "authors" : "author"}`}</span>
+            ? tr("Reviews run on pull requests {{0}} {{1}} when the repository and filters allow", own.login ?? "you", own.login ? "authors" : "author")
+            : tr("Reviews skip pull requests {{0}} {{1}}", own?.login ?? "you", own?.login ? "authors" : "author")}</span>
         </label>
         <Switch id="review-own" checked={!!own?.own} disabled={!own || own.saving} onCheckedChange={v => void setPersonal(v)} />
       </div></div>
     </section>
-    {selected.length > 0 && <div role="toolbar" aria-label="Selected repositories" className="review-bulk">
-      <span className="px-2 font-medium">{selected.length} selected</span>
-      <BulkMenu label="Auto review" items={modes.map(m => ({ label: m.label, run: () => bulkMode(m.value) }))} />
-      {!hosted && <BulkMenu label="Status check" items={[true, false].map(status => ({ label: status ? "On" : "Off",
+    {selected.length > 0 && <div role="toolbar" aria-label={tr("Selected repositories")} className="review-bulk">
+      <span className="px-2 font-medium">{selected.length} {tr("selected")}</span>
+      <BulkMenu label={tr("Auto review")} items={modes.map(m => ({ label: m.label, run: () => bulkMode(m.value) }))} />
+      {!hosted && <BulkMenu label={tr("Status check")} items={[true, false].map(status => ({ label: status ? tr("On") : tr("Off"),
         run: () => bulk(() => ({ options: { status } }), () => "") }))} />}
-      <BulkMenu label="Fork PRs" items={[true, false].map(forks => ({ label: forks ? "Review" : "Skip",
+      <BulkMenu label={tr("Fork PRs")} items={[true, false].map(forks => ({ label: forks ? tr("Review") : tr("Skip"),
         run: () => bulk(() => ({ options: { forks } }), () => "") }))} />
-      <Button type="button" size="icon-sm" variant="ghost" aria-label="Clear selection" onClick={() => setPicked(new Set())}><X /></Button>
+      <Button type="button" size="icon-sm" variant="ghost" aria-label={tr("Clear selection")} onClick={() => setPicked(new Set())}><X /></Button>
     </div>}
     <DialogPrimitive.Root open={!!open} onOpenChange={value => { if (!value) { setSheet(null); scrolled.current = ""; } }}>
       <DialogPrimitive.Portal>
@@ -252,9 +254,9 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
             <GitHubIcon className="mt-1 size-4.5 shrink-0" />
             <div className="min-w-0 flex-1">
               <DialogPrimitive.Title className="truncate text-sm font-medium">{open.repo}</DialogPrimitive.Title>
-              <p className="text-ui text-muted-foreground">Review settings and auto-approve rules</p>
+              <p className="text-ui text-muted-foreground">{tr("Review settings and auto-approve rules")}</p>
             </div>
-            <DialogPrimitive.Close className="text-muted-foreground hover:text-foreground" aria-label="Close"><X className="size-4" /></DialogPrimitive.Close>
+            <DialogPrimitive.Close className="text-muted-foreground hover:text-foreground" aria-label={tr("Close")}><X className="size-4" /></DialogPrimitive.Close>
           </header>
           <div className="review-sheet-body settings-section text-ui">
             {!hosted && <ApproveSection key={open.id} repo={open.repo} focus={!!sheet?.approve} settings={rows[open.id]?.settings}
@@ -262,17 +264,17 @@ export default function ReviewRepositories({ w, overview }: { w: Workspace; over
             <h2 className="mt-2" ref={node => {
               const key = sheet?.mode ? `${sheet.id}:${sheet.mode}` : "";
               if (node && key && scrolled.current !== key) { scrolled.current = key; node.scrollIntoView({ block: "start" }); }
-            }}>Automatic review</h2>
+            }}>{tr("Automatic review")}</h2>
             <ReviewForm key={open.id} w={w} overview={overview} project={open} initialMode={sheet?.mode}
               onSettings={settings => learnForm(open.id, settings)} />
           </div>
           <footer className="flex items-center gap-1 border-t border-(--hairline) px-4 py-3 text-ui">
-            <Button type="button" size="icon-sm" variant="ghost" aria-label="Previous repository" disabled={index <= 0}
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={tr("Previous repository")} disabled={index <= 0}
               onClick={() => setSheet({ id: visible[index - 1].id })}><ChevronLeft /></Button>
             <span className="tabular-nums text-muted-foreground">{index + 1} / {visible.length}</span>
-            <Button type="button" size="icon-sm" variant="ghost" aria-label="Next repository" disabled={index < 0 || index >= visible.length - 1}
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={tr("Next repository")} disabled={index < 0 || index >= visible.length - 1}
               onClick={() => setSheet({ id: visible[index + 1].id })}><ChevronRight /></Button>
-            <DialogPrimitive.Close asChild><Button type="button" size="sm" variant="outline" className="ms-auto">Done</Button></DialogPrimitive.Close>
+            <DialogPrimitive.Close asChild><Button type="button" size="sm" variant="outline" className="ms-auto">{tr("Done")}</Button></DialogPrimitive.Close>
           </footer>
         </DialogPrimitive.Content>}
       </DialogPrimitive.Portal>
@@ -288,13 +290,14 @@ function Unavailable({ reason, children }: { reason?: string; children: ReactNod
 }
 
 function AddRepository({ off, none, add }: { off: Project[]; none: boolean; add: (p: Project) => void }) {
+  const tr = useTranslate();
   const addProject = () => openCloudSettings.emit("workspaceProjects");
-  if (none || !off.length) return <Button type="button" size="sm" variant="ghost" onClick={addProject}><Plus />Add repository</Button>;
+  if (none || !off.length) return <Button type="button" size="sm" variant="ghost" onClick={addProject}><Plus />{tr("Add repository")}</Button>;
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="ghost"><Plus />Add repository</Button></DropdownMenuTrigger>
+    <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="ghost"><Plus />{tr("Add repository")}</Button></DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="max-h-72 min-w-56">
       {off.map(p => <DropdownMenuItem key={p.id} onSelect={() => add(p)}><GitHubIcon className="text-muted-foreground" />{p.repo}</DropdownMenuItem>)}
-      <DropdownMenuItem onSelect={addProject}><Plus />Add a GitHub project…</DropdownMenuItem>
+      <DropdownMenuItem onSelect={addProject}><Plus />{tr("Add a GitHub project…")}</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
 }
@@ -311,6 +314,7 @@ function BulkMenu({ label, items }: { label: string; items: { label: string; run
 function ApproveSection({ repo, focus, settings, saving, save }: {
   repo: string; focus: boolean; settings?: Settings; saving: boolean; save: (rules: ApproveRules) => Promise<boolean>;
 }) {
+  const tr = useTranslate();
   const rules = settings?.approve ?? defaultRules;
   const [path, setPath] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -325,15 +329,15 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
   return <div ref={ref} className="grid gap-4" data-setting="Auto-approve">
     <div className="settings-card settings-rows"><div className="flex items-center justify-between gap-4">
       <label htmlFor="review-approve" className="min-w-0">
-        Approve clean pull requests
-        <span className="block text-muted-foreground">Submits a GitHub approval when a review finishes with no blocking findings. Approves only in Every push mode, so a later push is reviewed too.</span>
+        {tr("Approve clean pull requests")}
+        <span className="block text-muted-foreground">{tr("Submits a GitHub approval when a review finishes with no blocking findings. Approves only in Every push mode, so a later push is reviewed too.")}</span>
       </label>
       <Switch id="review-approve" disabled={disabled} checked={rules.enabled} onCheckedChange={enabled => void change({ enabled })} />
     </div></div>
     <div className="grid gap-2">
       <header className="px-(--settings-inset)">
-        <h2 id="review-block">Block approval for</h2>
-        <p className="text-muted-foreground">Lowest finding severity that requires human approval</p>
+        <h2 id="review-block">{tr("Block approval for")}</h2>
+        <p className="text-muted-foreground">{tr("Lowest finding severity that requires human approval")}</p>
       </header>
       <div role="radiogroup" aria-labelledby="review-block" className="settings-card settings-list">
         {thresholds.map(t => <button key={t.value} type="button" role="radio" aria-checked={rules.threshold === t.value} aria-disabled={disabled}
@@ -355,24 +359,24 @@ function ApproveSection({ repo, focus, settings, saving, save }: {
     </div>
     <div className="grid gap-2">
       <header className="px-(--settings-inset)">
-        <h2>Exclude paths <span className="font-normal text-muted-foreground">Optional</span></h2>
-        <p className="text-muted-foreground">Matching files in {repo} are reviewed normally, never auto-approved. Patterns follow .gitignore rules.</p>
+        <h2>{tr("Exclude paths")} <span className="font-normal text-muted-foreground">{tr("Optional")}</span></h2>
+        <p className="text-muted-foreground">{tr("Matching files in")} {repo} {tr("are reviewed normally, never auto-approved. Patterns follow .gitignore rules.")}</p>
       </header>
       <div className="settings-card grid gap-2 p-(--settings-inset)">
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); void addPath(); }}>
-          <Input aria-label="Path to exclude" placeholder="migrations/**" className="font-mono" maxLength={200} value={path}
+          <Input aria-label={tr("Path to exclude")} placeholder={tr("migrations/**")} className="font-mono" maxLength={200} value={path}
             disabled={disabled} onChange={e => setPath(e.target.value)} />
-          <Button type="submit" size="sm" variant="outline" disabled={disabled || !path.trim()}><Plus />Add</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={disabled || !path.trim()}><Plus />{tr("Add")}</Button>
         </form>
         {rules.exclude.length ? <ul className="flex flex-wrap gap-1.5">
           {rules.exclude.map(glob => <li key={glob} className="review-path">
             <code>{glob}</code>
-            <button type="button" aria-label={`Remove ${glob}`} disabled={disabled}
+            <button type="button" aria-label={tr("Remove {{0}}", glob)} disabled={disabled}
               onClick={() => void change({ exclude: rules.exclude.filter(x => x !== glob) })}><X className="size-3" /></button>
           </li>)}
-        </ul> : <p className="text-muted-foreground">No excluded paths for {repo}</p>}
+        </ul> : <p className="text-muted-foreground">{tr("No excluded paths for")} {repo}</p>}
       </div>
-      <p className="px-(--settings-inset) text-muted-foreground">CODEOWNERS, anything under .github, CI and infra files, dependency manifests, and lockfiles always need human approval. Reviews never approve the owner’s own pull requests.</p>
+      <p className="px-(--settings-inset) text-muted-foreground">{tr("CODEOWNERS, anything under .github, CI and infra files, dependency manifests, and lockfiles always need human approval. Reviews never approve the owner’s own pull requests.")}</p>
     </div>
   </div>;
 }

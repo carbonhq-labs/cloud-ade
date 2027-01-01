@@ -1,3 +1,4 @@
+import { useTranslate, displayLocale } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { ChevronRight, CloudUpload, Eye, Folder } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
@@ -17,7 +18,7 @@ const count = (n: number) => n + (n === 1 ? " session" : " sessions");
 const icon = "grid size-8 shrink-0 place-items-center rounded-md bg-foreground/8 [&_svg]:size-4";
 const hint = "mt-0.5 block text-xs text-muted-foreground";
 const panel = "session-picker flex max-h-[76dvh] w-[calc(100vw-32px)] max-w-xl flex-col gap-4 text-ui";
-const date = (value: string | number) => new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const date = (value: string | number) => new Date(value).toLocaleDateString(displayLocale("en-US"), { month: "short", day: "numeric", year: "numeric" });
 
 /// Importing sessions as threads needs a Cloud model to summarize them, so the free version only saves them to Pages.
 export default function ImportSettings() {
@@ -31,6 +32,7 @@ function SessionImport() {
 }
 
 function Access({ scope, settings }: { scope: string; settings: Workspace["modelSettings"] }) {
+  const tr = useTranslate();
   const [since, set] = useState<string | null>(null);
   const [busy, wait] = useState(true);
   const [error, fail] = useState("");
@@ -48,47 +50,47 @@ function Access({ scope, settings }: { scope: string; settings: Workspace["model
   const close = () => open(undefined);
   return <div className="settings-stack device-settings">
     <section className="settings-section" data-setting={"Session access on " + here}>
-      <header><h2>Session access on {here}</h2><p>What Carbon reads and sends to find sessions</p></header>
+      <header><h2>{tr("Session access on")} {here}</h2><p>{tr("What Carbon reads and sends to find sessions")}</p></header>
       <div className="settings-card settings-rows">
         <div className="flex items-center gap-3"><span className={icon}><Eye /></span>
-          <div>Finds Claude Code and Codex sessions on {here}<span className={hint}>Uses dates, repositories, and folders on this device to suggest projects</span></div>
+          <div>{tr("Finds Claude Code and Codex sessions on")} {here}<span className={hint}>{tr("Uses dates, repositories, and folders on this device to suggest projects")}</span></div>
         </div>
         <div className="flex items-center gap-3"><span className={icon}><CloudUpload /></span>
-          <div>Uploads only the sessions you pick<span className={hint}>Carbon Cloud stores their messages and sends conversation text to your chosen model for a summary</span></div>
+          <div>{tr("Uploads only the sessions you pick")}<span className={hint}>{tr("Carbon Cloud stores their messages and sends conversation text to your chosen model for a summary")}</span></div>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <div>{since ? "Allowed" : "Not allowed"}<p className="text-muted-foreground">{since ? "On " + here + " since " + date(since) : "No session file is read until you allow it"}</p></div>
-          <Button className={since ? "" : "session-primary"} size="sm" variant={since ? "outline" : "default"} disabled={busy} onClick={() => void access(!since)}>{since ? "Revoke" : "Allow"}</Button>
+          <div>{since ? tr("Allowed") : tr("Not allowed")}<p className="text-muted-foreground">{since ? (tr("On") + " ") + here + (" " + tr("since") + " ") + date(since) : tr("No session file is read until you allow it")}</p></div>
+          <Button className={since ? "" : "session-primary"} size="sm" variant={since ? "outline" : "default"} disabled={busy} onClick={() => void access(!since)}>{since ? tr("Revoke") : tr("Allow")}</Button>
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
     </section>
     <section className="settings-section" data-setting="Import history">
-      <header><h2>Import history</h2><p>{since ? "Find sessions on " + here + ", then choose which become threads" : "Allow access above to find sessions"}</p></header>
+      <header><h2>{tr("Import history")}</h2><p>{since ? (tr("Find sessions on") + " ") + here + tr(", then choose which become threads") : tr("Allow access above to find sessions")}</p></header>
       <div className="settings-card settings-rows">
         {(Object.keys(agents) as SourceAgent[]).map(agent => <button key={agent} data-setting={agents[agent]}
           className="flex w-full items-center gap-3 text-left enabled:hover:bg-foreground/5 disabled:opacity-50"
           disabled={!since || (!!job && !job.done)} onClick={() => open(agent)}>
           <span className={icon}><AgentIcon harness={agent} /></span>
-          <span>{agents[agent]}<span className={hint}>Sessions in ~/.{agent === "codex" ? "codex" : "claude"}</span></span>
+          <span>{agents[agent]}<span className={hint}>{tr("Sessions in ~/.")}{agent === "codex" ? tr("codex") : tr("claude")}</span></span>
           <ChevronRight className="ml-auto size-3 text-muted-foreground" />
         </button>)}
       </div>
       {progress && <button className="text-left text-muted-foreground" onClick={() => open("progress")}>
-        {progress.done ? "Imported " + count(progress.imported) : "Importing threads…"} {progress.error && "· View details"}
+        {progress.done ? (tr("Imported") + " ") + count(progress.imported) : tr("Importing threads…")} {progress.error && tr("· View details")}
       </button>}
     </section>
-    <details><summary className="cursor-pointer px-4 text-muted-foreground">Save a transcript as a local page</summary><TranscriptImport /></details>
+    <details><summary className="cursor-pointer px-4 text-muted-foreground">{tr("Save a transcript as a local page")}</summary><TranscriptImport /></details>
     {dialog && <Dialog open onOpenChange={v => { if (!v) close(); }}>
       <DialogContent className={panel}>
         {dialog !== "progress" ? <Picker agent={dialog} scope={scope} close={close} settings={settings} started={() => open("progress")} />
           : progress && <>
-            <DialogTitle className="text-sm">{progress.done ? "Import finished" : "Importing sessions"}</DialogTitle>
-            <DialogDescription className="text-ui">{progress.done ? "Imported threads are in their projects." : "You can close this dialog while your sessions import in the background"}</DialogDescription>
-            <div role="status" className="text-xs text-muted-foreground">{progress.imported} of {count(progress.total)} imported
+            <DialogTitle className="text-sm">{progress.done ? tr("Import finished") : tr("Importing sessions")}</DialogTitle>
+            <DialogDescription className="text-ui">{progress.done ? tr("Imported threads are in their projects.") : tr("You can close this dialog while your sessions import in the background")}</DialogDescription>
+            <div role="status" className="text-xs text-muted-foreground">{progress.imported} {tr("of")} {count(progress.total)} {tr("imported")}
               <progress max={progress.total} value={progress.imported} className="mt-2 block h-1 w-full accent-primary" /></div>
-            {progress.error && <p role="alert">{progress.failed > 0 && progress.failed + " failed. "}{progress.error}</p>}
-            <Button className="self-end" variant="ghost" size="sm" onClick={close}>Close</Button>
+            {progress.error && <p role="alert">{progress.failed > 0 && progress.failed + (" " + tr("failed.") + " ")}{progress.error}</p>}
+            <Button className="self-end" variant="ghost" size="sm" onClick={close}>{tr("Close")}</Button>
           </>}
       </DialogContent>
     </Dialog>}
@@ -98,6 +100,7 @@ function Access({ scope, settings }: { scope: string; settings: Workspace["model
 function Picker({ agent, scope, close, started, settings }: {
   agent: SourceAgent; scope: string; close: () => void; started: () => void; settings: Workspace["modelSettings"];
 }) {
+  const tr = useTranslate();
   const [groups, setGroups] = useState<Batch[]>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [selected, select] = useState(new Set<string>());
@@ -133,50 +136,50 @@ function Picker({ agent, scope, close, started, settings }: {
   const version = groups?.[0]?.rows[0]?.version;
   return <>
     <div className="grid gap-2">
-      <DialogTitle className="flex items-center gap-3 text-sm">{second ? "Map projects" : "Select " + agents[agent] + " sessions"}
-        <span className="text-xs font-normal text-muted-foreground">{second ? 2 : 1} of 2</span>
+      <DialogTitle className="flex items-center gap-3 text-sm">{second ? tr("Map projects") : (tr("Select") + " ") + agents[agent] + (" " + tr("sessions"))}
+        <span className="text-xs font-normal text-muted-foreground">{second ? 2 : 1} {tr("of 2")}</span>
       </DialogTitle>
-      <DialogDescription className="text-ui">{second ? "Carbon stores the selected sessions in these projects and a model provider summarizes them."
-        : error || (total === undefined ? "Finding " + agents[agent] + " sessions on " + here :
-          count(total) + " from " + agents[agent] + (version ? " " + version : "") + " on " + here)}</DialogDescription>
+      <DialogDescription className="text-ui">{second ? tr("Carbon stores the selected sessions in these projects and a model provider summarizes them.")
+        : error || (total === undefined ? (tr("Finding") + " ") + agents[agent] + (" " + tr("sessions on") + " ") + here :
+          count(total) + (" " + tr("from") + " ") + agents[agent] + (version ? " " + version : "") + (" " + tr("on") + " ") + here)}</DialogDescription>
     </div>
     {!second ? <div className="min-h-0 overflow-y-auto">
-      {!!older && <p className="px-2 pb-2 text-xs text-muted-foreground">{count(older)} older than 7 days {older === 1 ? "is" : "are"} initially unselected</p>}
+      {!!older && <p className="px-2 pb-2 text-xs text-muted-foreground">{count(older)} {tr("older than 7 days")} {older === 1 ? tr("is") : tr("are")} {tr("initially unselected")}</p>}
       {!groups && !error && <div aria-busy className="space-y-2 motion-safe:animate-pulse">
         <div className="h-8 rounded-lg bg-foreground/5" />{[1,2,3].map(i => <div key={i} className="mx-3 h-4 w-2/3 rounded bg-foreground/10" />)}
       </div>}
       {[true,false].map(repo => {
         const list = groups?.filter(g => !!g.repo === repo);
         return !!list?.length && <div key={String(repo)} className="mb-1">
-          <h3 className="mb-0.5 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground">{repo ? "Repositories" : "Local folders"}　{list.length}</h3>
+          <h3 className="mb-0.5 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground">{repo ? tr("Repositories") : tr("Local folders")}　{list.length}</h3>
           {list.map(g => <Group key={g.key} group={g} selected={selected} toggle={toggle} />)}
         </div>;
       })}
     </div> : <>
-      {settings?.routes.length ? <div className="flex items-center justify-between gap-2">Summary model
-        <SelectField size="sm" label="Summary model" value={pin ?? null} onChange={choose} options={settings.routes.map(r => ({ value:r.pin,label:r.model }))} />
-      </div> : <p role="alert">Connect a model API key in Models to summarize imported sessions.</p>}
+      {settings?.routes.length ? <div className="flex items-center justify-between gap-2">{tr("Summary model")}
+        <SelectField size="sm" label={tr("Summary model")} value={pin ?? null} onChange={choose} options={settings.routes.map(r => ({ value:r.pin,label:r.model }))} />
+      </div> : <p role="alert">{tr("Connect a model API key in Models to summarize imported sessions.")}</p>}
       <div className="min-h-0 overflow-y-auto divide-y divide-border">
-        <div className="grid grid-cols-2 gap-4 pb-2 text-xs text-muted-foreground"><span>Repository or folder</span><span>Carbon project</span></div>
+        <div className="grid grid-cols-2 gap-4 pb-2 text-xs text-muted-foreground"><span>{tr("Repository or folder")}</span><span>{tr("Carbon project")}</span></div>
         {chosen.map(g => {
           const options = projects.map(p => ({ value:p.path, label:p.name, description:p.path }));
           const paths = new Set(g.rows.filter(r => !r.deleted).map(r => r.cwd));
           for (const path of paths) if (!projects.some(p => p.path === path)) options.push({ value:path, label:"New project · " + path.split("/").pop(), description:path });
           return <div key={g.key} className="grid grid-cols-2 items-center gap-4 py-2">
             <div className="flex min-w-0 items-center gap-2"><Mark group={g} /><span className="truncate">{g.repo ?? g.path}<span className={hint}>{count(g.rows.length)}</span></span></div>
-            {options.length ? <SelectField label={"Project for " + g.name} size="sm" className="w-full min-w-0" placeholder="Choose project"
-              options={options} value={mapping[g.key] || null} onChange={path => map({...mapping,[g.key]:path})} /> : <span>Add a project first</span>}
+            {options.length ? <SelectField label={(tr("Project for") + " ") + g.name} size="sm" className="w-full min-w-0" placeholder={tr("Choose project")}
+              options={options} value={mapping[g.key] || null} onChange={path => map({...mapping,[g.key]:path})} /> : <span>{tr("Add a project first")}</span>}
           </div>;
         })}
       </div>
     </>}
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span className="mr-auto">{second && !ready ? "Choose a project to continue" : selected.size ? selected.size + " selected" : "Nothing to import"}</span>
-      <Button variant="ghost" size="sm" onClick={() => second ? next(false) : close()}>{second ? "Back" : "Cancel"}</Button>
+      <span className="mr-auto">{second && !ready ? tr("Choose a project to continue") : selected.size ? selected.size + (" " + tr("selected")) : tr("Nothing to import")}</span>
+      <Button variant="ghost" size="sm" onClick={() => second ? next(false) : close()}>{second ? tr("Back") : tr("Cancel")}</Button>
       <Button className="session-primary" size="sm" disabled={!selected.size || (second && (!route || !ready))} onClick={() => {
         if (!second) next(true);
         else if (route) { void startImport(scope,agent,chosen,mapping,route.pin,route.model); started(); }
-      }}>{second ? "Import" : "Next"}</Button>
+      }}>{second ? tr("Import") : tr("Next")}</Button>
     </div>
   </>;
 }
@@ -187,6 +190,7 @@ function Mark({ group }: { group: Batch }) {
 }
 
 function Group({ group, selected, toggle }: { group: Batch; selected: Set<string>; toggle: (rows: Source[], on: boolean) => void }) {
+  const tr = useTranslate();
   const [open, expand] = useState(false);
   const n = group.rows.filter(r => selected.has(r.id)).length;
   return <>
@@ -195,14 +199,14 @@ function Group({ group, selected, toggle }: { group: Batch; selected: Set<string
         ref={el => { if (el) el.indeterminate = n > 0 && n < group.rows.length; }} onChange={e => toggle(group.rows,e.target.checked)} />
       <button className="flex h-[29px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => expand(!open)}>
         <Mark group={group} /><span className="truncate">{group.name}</span>
-        {!group.repo && <span className="min-w-0 truncate text-muted-foreground">{group.path}{group.rows[0].deleted && " (deleted)"}</span>}
+        {!group.repo && <span className="min-w-0 truncate text-muted-foreground">{group.path}{group.rows[0].deleted && tr(" (deleted)")}</span>}
         <span className="ml-auto text-xs text-muted-foreground">{group.rows.length}</span>
         <ChevronRight className={"size-3 shrink-0 text-muted-foreground " + (open ? "rotate-90" : "")} />
       </button>
     </div>
     {open && group.rows.map(r => <label key={r.id} className="flex items-center gap-2 py-1 pl-8 text-xs">
       <input type="checkbox" className="size-4 shrink-0" checked={selected.has(r.id)} onChange={e => toggle([r],e.target.checked)} />
-      {date(r.date)} · {new Date(r.date).toLocaleTimeString()}<span className="truncate text-muted-foreground">{r.cwd}</span>
+      {date(r.date)} · {new Date(r.date).toLocaleTimeString(displayLocale())}<span className="truncate text-muted-foreground">{r.cwd}</span>
     </label>)}
   </>;
 }

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef } from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
@@ -26,6 +27,7 @@ export default function BranchSwitchDialog({
   onConfirm: (stash: boolean) => void;
   onCancel: () => void;
 }) {
+  const tr = useTranslate();
   // False for the tick the popover opens in, so the dropdown's own teardown
   // can't be mistaken for a click-away.
   const armed = useRef(false);
@@ -73,10 +75,10 @@ export default function BranchSwitchDialog({
         >
           <div className="flex flex-col gap-0.5">
             <p className="text-ui font-medium">
-              {dirty} uncommitted {dirty === 1 ? "file" : "files"}
+              {dirty} {tr("uncommitted")} {dirty === 1 ? tr("file") : tr("files")}
             </p>
             <p className="text-ui text-muted-foreground">
-              Switching to <span className="text-foreground">{target}</span>.
+              {tr("Switching to")} <span className="text-foreground">{target}</span>.
             </p>
           </div>
 
@@ -84,12 +86,11 @@ export default function BranchSwitchDialog({
               changes end up — rather than describing what git does. */}
           <div className="flex flex-col gap-1 text-ui text-muted-foreground">
             <p>
-              <span className="text-foreground">Bring</span> — they move to{" "}
-              {target} with you
+              <span className="text-foreground">{tr("Bring")}</span> {tr("— they move to")}{" "}
+              {target} {tr("with you")}
             </p>
             <p>
-              <span className="text-foreground">Stash</span> — they stay here,
-              saved for later
+              <span className="text-foreground">{tr("Stash")}</span> {tr("— they stay here, saved for later")}
             </p>
           </div>
 
@@ -105,7 +106,7 @@ export default function BranchSwitchDialog({
               className="w-full text-ui"
               onClick={() => onConfirm(true)}
             >
-              Stash changes
+              {tr("Stash changes")}
             </Button>
             <Button
               type="button"
@@ -114,7 +115,7 @@ export default function BranchSwitchDialog({
               className="w-full text-ui"
               onClick={() => onConfirm(false)}
             >
-              Bring changes
+              {tr("Bring changes")}
             </Button>
             <Button
               type="button"
@@ -123,7 +124,7 @@ export default function BranchSwitchDialog({
               className="w-full text-ui text-muted-foreground"
               onClick={onCancel}
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
           </div>
         </PopoverPrimitive.Content>

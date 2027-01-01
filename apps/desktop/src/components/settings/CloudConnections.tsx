@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage, displayLocale } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Ellipsis, Plus, Search } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
@@ -24,6 +25,7 @@ function Mark({ id, tile }: { id: CloudProvider; tile?: boolean }) {
 }
 
 function Picker({ pick, connected }: { pick: (id: CloudProvider) => void; connected: CloudProvider[] }) {
+  useLanguage();
   const [query, setQuery] = useState("");
   const matches = providerIds.filter((id) => {
     const p = cloudProviders[id];
@@ -31,11 +33,11 @@ function Picker({ pick, connected }: { pick: (id: CloudProvider) => void; connec
   });
   return (
     <DialogContent className={`${drawer} content-start`}>
-      <DialogTitle className="text-sm">Add a connection</DialogTitle>
-      <DialogDescription className="sr-only">Choose a provider to set up sign-in for Cloud.</DialogDescription>
+      <DialogTitle className="text-sm">{tr("Add a connection")}</DialogTitle>
+      <DialogDescription className="sr-only">{tr("Choose a provider to set up sign-in for Cloud.")}</DialogDescription>
       <div className="relative">
         <Search className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
-        <Input aria-label="Search providers" placeholder="Search providers" className="rounded-md pl-8 text-ui md:text-ui" type="search"
+        <Input aria-label={tr("Search providers")} placeholder={tr("Search providers")} className="rounded-md pl-8 text-ui md:text-ui" type="search"
           value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       {["Subscriptions", "Source control"].map((group) => {
@@ -50,12 +52,12 @@ function Picker({ pick, connected }: { pick: (id: CloudProvider) => void; connec
                 <span className="block truncate font-medium">{cloudProviders[id].name}</span>
                 <span className="block truncate text-muted-foreground">{cloudProviders[id].host}</span>
               </span>
-              {connected.includes(id) && <span className="text-xs text-muted-foreground">Manage</span>}
+              {connected.includes(id) && <span className="text-xs text-muted-foreground">{tr("Manage")}</span>}
             </button>)}
           </div>
         </div>;
       })}
-      {!matches.length && <p role="status" className="py-4 text-center text-muted-foreground">No matching providers</p>}
+      {!matches.length && <p role="status" className="py-4 text-center text-muted-foreground">{tr("No matching providers")}</p>}
     </DialogContent>
   );
 }
@@ -84,7 +86,7 @@ function Usage({ row, now }: { row?: SubscriptionUsage; now: number }) {
     <div className="hidden @lg:block"><Allowance percent={short?.percent ?? null} /></div>
     <div className="hidden @lg:block"><Allowance percent={week?.percent ?? null} /></div>
     <span className="hidden text-muted-foreground @lg:block">
-      {reset ? new Date(reset).toLocaleDateString(undefined, { weekday: "short" }) : "—"}
+      {reset ? new Date(reset).toLocaleDateString(displayLocale(), { weekday: "short" }) : "—"}
     </span>
   </>;
 }
@@ -97,6 +99,7 @@ export default function CloudConnections({ server, agents, github, onVerified }:
   github: Account | false | null;
   onVerified: (server: string) => void;
 }) {
+  useLanguage();
   const local = server === LOCAL;
   const [view, setView] = useState<CloudProvider | "picker" | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -131,7 +134,7 @@ export default function CloudConnections({ server, agents, github, onVerified }:
       setSettings(prefs);
       setClaude(name);
       setError("");
-    }).catch(() => { if (active) setError("Couldn’t read Cloud connections. Check your Mac Keychain."); });
+    }).catch(() => { if (active) setError(tr("Couldn’t read Cloud connections. Check your Mac Keychain.")); });
     return () => { active = false; };
   }, [local, agents, revision]);
 
@@ -144,7 +147,7 @@ export default function CloudConnections({ server, agents, github, onVerified }:
         disabled: enabled ? prev.disabled.filter((key) => key !== id) : [...prev.disabled, id],
       }));
     } catch {
-      setError("Couldn’t change sharing. Try again.");
+      setError(tr("Couldn’t change sharing. Try again."));
     } finally {
       setSaving(false);
     }
@@ -174,19 +177,19 @@ export default function CloudConnections({ server, agents, github, onVerified }:
   return (
     <section className="settings-section @container text-ui" data-setting="Your connections">
       <header>
-        <h2>Your connections</h2>
+        <h2>{tr("Your connections")}</h2>
         <p className="mt-1 text-muted-foreground">{local
-          ? "Choose which logins to share with agents and setup scripts on private Cloud machines."
-          : `Accounts signed in on ${serverName(server)}.`}</p>
+          ? tr("Choose which logins to share with agents and setup scripts on private Cloud machines.")
+          : tr("Accounts signed in on {{0}}.", serverName(server))}</p>
       </header>
       <div className="settings-card overflow-hidden">
         <div className="flex items-center justify-between px-4 py-4">
-          <span className="font-medium">{agents === null ? "Loading connections…" :
-            `${connections.length} connection${connections.length === 1 ? "" : "s"}`}</span>
-          <Button variant="ghost" size="icon-sm" aria-label="Add a connection" onClick={(e) => openDrawer(e.currentTarget, "picker")}><Plus /></Button>
+          <span className="font-medium">{agents === null ? tr("Loading connections…") :
+            tr("{{0}} connection{{1}}", connections.length, connections.length === 1 ? "" : "s")}</span>
+          <Button variant="ghost" size="icon-sm" aria-label={tr("Add a connection")} onClick={(e) => openDrawer(e.currentTarget, "picker")}><Plus /></Button>
         </div>
         {connections.length > 0 && <div className={`${grid} hidden border-t border-hairline py-3 text-xs text-muted-foreground @lg:grid`}>
-          <span className="pl-11">Account</span><span>5h left</span><span>7d left</span><span>Refreshes</span>
+          <span className="pl-11">{tr("Account")}</span><span>{tr("5h left")}</span><span>{tr("7d left")}</span><span>{tr("Refreshes")}</span>
         </div>}
         {connections.map(({ id, name, usage, canShare }) => {
           const provider = cloudProviders[id];
@@ -199,25 +202,25 @@ export default function CloudConnections({ server, agents, github, onVerified }:
                 <div className="min-w-0">
                   <p className="truncate font-medium">{name}</p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {provider.name}{usage?.plan ? `, ${usage.plan} plan` : ""}{local && !canShare ? " · This Mac only" : ""}
+                    {provider.name}{usage?.plan ? tr(", {{0}} plan", usage.plan) : ""}{local && !canShare ? tr(" · This Mac only") : ""}
                   </p>
                 </div>
               </div>
               <Usage row={usage} now={now} />
               <div className="flex items-center justify-end gap-1">
                 {canShare && <Switch className="mr-1"
-                  checked={enabled} disabled={!settings || saving} aria-label={`Share ${provider.name} with Cloud`}
+                  checked={enabled} disabled={!settings || saving} aria-label={tr("Share {{0}} with Cloud", provider.name)}
                   onCheckedChange={(next) => void toggle(id, next)} />}
-                <Button variant="ghost" size="icon-sm" aria-label={`Manage ${provider.name}`} onClick={(e) => openDrawer(e.currentTarget, id)}><Ellipsis /></Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`${provider.name} details`} aria-expanded={open}
+                <Button variant="ghost" size="icon-sm" aria-label={tr("Manage {{0}}", provider.name)} onClick={(e) => openDrawer(e.currentTarget, id)}><Ellipsis /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label={tr("{{0}} details", provider.name)} aria-expanded={open}
                   onClick={() => setExpanded(open ? null : id)}><ChevronDown className={open ? "rotate-180" : ""} /></Button>
               </div>
             </div>
             {open && <p className="px-4 pb-3 text-xs text-muted-foreground">
-              {!local ? `This login stays on ${serverName(server)}.`
-                : !canShare ? "This sign-in method works on this Mac only."
-                : enabled ? "Shared when a private Cloud machine starts or resumes and its environment allows it."
-                : "Sharing is off. Existing machines may still have a copy."}
+              {!local ? tr("This login stays on {{0}}.", serverName(server))
+                : !canShare ? tr("This sign-in method works on this Mac only.")
+                : enabled ? tr("Shared when a private Cloud machine starts or resumes and its environment allows it.")
+                : tr("Sharing is off. Existing machines may still have a copy.")}
             </p>}
           </div>;
         })}

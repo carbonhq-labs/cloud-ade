@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -20,6 +21,7 @@ export default function ProjectAppearancePicker({ value, label, onChange, open, 
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
+  const tr = useTranslate();
   const picker = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLButtonElement>(null);
   const [reading, setReading] = useState(false);
@@ -69,16 +71,16 @@ export default function ProjectAppearancePicker({ value, label, onChange, open, 
             </Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent>Change icon and color</TooltipContent>
+        <TooltipContent>{tr("Change icon and color")}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} collisionPadding={12} aria-label="Project icon and color"
+        <Popover.Content align="start" sideOffset={6} collisionPadding={12} aria-label={tr("Project icon and color")}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             (value.image ? upload.current : colors.refs.current[colorIndex])?.focus();
           }}
           className="z-50 max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-md outline-none backdrop-blur-xl">
-          {!value.image && <><div role="radiogroup" aria-label="Project color" onKeyDown={colors.onKeyDown} className="grid grid-cols-8 gap-1">
+          {!value.image && <><div role="radiogroup" aria-label={tr("Project color")} onKeyDown={colors.onKeyDown} className="grid grid-cols-8 gap-1">
             {PROFILE_COLORS.map((color, index) => (
               <button key={color.id} ref={(node) => { colors.refs.current[index] = node; }} type="button" role="radio" aria-label={color.label}
                 aria-checked={value.color === color.id} tabIndex={index === colorIndex ? 0 : -1}
@@ -90,7 +92,7 @@ export default function ProjectAppearancePicker({ value, label, onChange, open, 
             ))}
           </div>
           <div className="my-3 h-px bg-hairline" /></>}
-          <div role="radiogroup" aria-label="Project icon" className="grid grid-cols-8 gap-1" onKeyDown={(event) => {
+          <div role="radiogroup" aria-label={tr("Project icon")} className="grid grid-cols-8 gap-1" onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const next = (iconAt + (event.key === "ArrowDown" ? 8 : -8) + PROFILE_ICONS.length) % PROFILE_ICONS.length;
@@ -111,14 +113,14 @@ export default function ProjectAppearancePicker({ value, label, onChange, open, 
           <div className="my-3 h-px bg-hairline" />
           <div className="flex items-center justify-between gap-2" aria-busy={reading}>
             <Button ref={upload} type="button" variant="outline" size="sm" disabled={reading} onClick={() => picker.current?.click()}>
-              <ImagePlus />{reading ? "Opening image…" : value.image ? "Replace image" : "Upload image"}
+              <ImagePlus />{reading ? tr("Opening image…") : value.image ? tr("Replace image") : tr("Upload image")}
             </Button>
             {!isDefaultAppearance(value) && <Button type="button" variant="ghost" size="sm" disabled={reading}
               onClick={() => {
                 pick(DEFAULT_PROFILE_APPEARANCE);
                 // This button goes with the mark it clears, and would take focus with it.
                 icons.refs.current[PROFILE_ICONS.indexOf(DEFAULT_PROFILE_APPEARANCE.icon)]?.focus();
-              }}>Use default</Button>}
+              }}>{tr("Use default")}</Button>}
           </div>
           {(error || saveError) && <p role="alert" className="mt-2 text-ui text-destructive wrap-anywhere">{error || saveError}</p>}
         </Popover.Content>

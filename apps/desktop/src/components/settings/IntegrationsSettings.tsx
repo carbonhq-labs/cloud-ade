@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronLeft, ChevronRight, CircleCheck, Search } from "lucide-react";
@@ -139,18 +140,18 @@ type Status = { tone: Tone; label: string };
 function toolStatus(service: Service, tool: ReturnType<ReturnType<typeof useMcpTools>["state"]>): Status | null {
   if (!tool.server) {
     const [first, ...more] = tool.projects;
-    return first ? { tone: "off", label: more.length ? `In ${more.length + 1} projects` : `In ${first}` } : null;
+    return first ? { tone: "off", label: more.length ? translate("In {{0}} projects", more.length + 1) : translate("In {{0}}", first) } : null;
   }
-  if (tool.foreign) return { tone: "warn", label: "Custom server" };
-  if (!tool.server.enabled) return { tone: "off", label: "Turned off" };
-  if (tool.login?.pending) return { tone: "warn", label: "Waiting for sign-in" };
+  if (tool.foreign) return { tone: "warn", label: translate("Custom server") };
+  if (!tool.server.enabled) return { tone: "off", label: translate("Turned off") };
+  if (tool.login?.pending) return { tone: "warn", label: translate("Waiting for sign-in") };
   switch (tool.status) {
-    case "connected": return { tone: "on", label: "Connected" };
-    case "failed": return { tone: "warn", label: "Check connection" };
-    case "needs_auth": return { tone: "warn", label: service.connect.how === "key" ? "Check the key"
-      : service.connect.how === "variable" ? "Check the token" : service.connect.how === "open" ? "Signed out" : "Sign in required" };
-    case "disabled": return { tone: "off", label: "Turned off" };
-    default: return { tone: "on", label: "Configured" };
+    case "connected": return { tone: "on", label: translate("Connected") };
+    case "failed": return { tone: "warn", label: translate("Check connection") };
+    case "needs_auth": return { tone: "warn", label: service.connect.how === "key" ? translate("Check the key")
+      : service.connect.how === "variable" ? translate("Check the token") : service.connect.how === "open" ? translate("Signed out") : translate("Sign in required") };
+    case "disabled": return { tone: "off", label: translate("Turned off") };
+    default: return { tone: "on", label: translate("Configured") };
   }
 }
 
@@ -182,6 +183,7 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
   reveal?: string;
   onOpen: (id: string) => void;
 }) {
+  const tr = useTranslate();
   const mcp = useMcpTools();
   const boardRunning = useBoardOn();
   const boardEnabled = useBoardEnabled();
@@ -196,11 +198,11 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
       return { ...item, status, connected: !!state.projects.length || !!status && status.tone !== "off" && !state.foreign };
     }
     const connected = item.id === "board" ? !!boardRunning : !!integrations.integrations?.[item.id as "github" | "linear"];
-    const status: Status | null = connected ? { tone: "on", label: item.id === "board" ? "On" : "Connected" } : null;
+    const status: Status | null = connected ? { tone: "on", label: item.id === "board" ? tr("On") : tr("Connected") } : null;
     return { ...item, status, connected };
   });
   const sections = [
-    { title: "Your integrations", rows: rows.filter(r => r.connected) },
+    { title: tr("Your integrations"), rows: rows.filter(r => r.connected) },
     ...CATEGORIES.map(title => ({ title, rows: rows.filter(r => !r.connected && r.category === title) })),
   ].filter(s => s.rows.length);
   // Drawn once both reads land, or a connected row jumps between sections.
@@ -218,16 +220,16 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
     <>
       <label className="integration-search">
         <Search aria-hidden className="size-3.5" />
-        <input aria-label="Search integrations" placeholder="Search integrations" value={query} spellCheck={false}
+        <input aria-label={tr("Search integrations")} placeholder={tr("Search integrations")} value={query} spellCheck={false}
           onChange={e => onQuery(e.target.value)} />
       </label>
       {!ready && <p role="status" className="flex items-center gap-2 px-[var(--settings-inset)] text-ui text-muted-foreground">
-        <Spinner className="size-4" />Loading integrations…
+        <Spinner className="size-4" />{tr("Loading integrations…")}
       </p>}
       {ready && mcp.error && <p role="alert" className="px-[var(--settings-inset)] text-ui text-destructive">{mcp.error}</p>}
       {ready && !sections.length && (
         <p role="status" className="px-[var(--settings-inset)] text-ui text-muted-foreground">
-          No integration matches. You can add any MCP server under MCP & plugins.
+          {tr("No integration matches. You can add any MCP server under MCP & plugins.")}
         </p>
       )}
       {ready && <div ref={list} className="contents">{sections.map(section => (
@@ -255,12 +257,13 @@ export function IntegrationsList({ integrations, query, onQuery, opened, reveal,
 /// Takes the page heading's place while an integration is open: the way back,
 /// then the integration's mark, name and line.
 export function IntegrationHeading({ id, onBack }: { id: string; onBack: () => void }) {
+  const tr = useTranslate();
   const { label, description } = INTEGRATIONS.find(i => i.id === id)!;
   return (
     <>
       <button type="button" className="integration-back" onClick={onBack}>
         <ChevronLeft aria-hidden className="size-4" />
-        Integrations
+        {tr("Integrations")}
       </button>
       <div className="flex items-center gap-3.5">
         <IntegrationIcon id={id} large />
@@ -299,8 +302,9 @@ function githubSlug(remote: string | null) {
 const avatarOf = (owner: string) => `https://github.com/${owner}.png?size=64`;
 
 function OpenOnGithub({ path, label }: { path: string; label: string }) {
+  const tr = useTranslate();
   return (
-    <Button variant="ghost" size="icon-sm" aria-label={`Open ${label} on GitHub`}
+    <Button variant="ghost" size="icon-sm" aria-label={tr("Open {{0}} on GitHub", label)}
       onClick={() => void openUrl(`https://github.com/${path}`)}>
       <ExternalLinkOutline18 className="size-3.5" />
     </Button>
@@ -308,6 +312,7 @@ function OpenOnGithub({ path, label }: { path: string; label: string }) {
 }
 
 function GithubPage({ projects }: { projects: Project[] }) {
+  const tr = useTranslate();
   const github = useGithub(LOCAL);
   const { overview, plan } = useCloudAccount();
   const [query, setQuery] = useState("");
@@ -344,54 +349,54 @@ function GithubPage({ projects }: { projects: Project[] }) {
   return (
     <>
       <Block setting="Your account">
-        <Row title="Your account" setting="Account" description={
-          account === null ? "Checking the GitHub CLI…"
-            : account === false ? "Install the GitHub CLI to see pull requests, checks, and issues."
-              : login ? `Signed in as ${login}. Carbon reads pull requests, checks, and issues as you.`
-                : account.state === "unknown" ? "Couldn’t check your GitHub sign-in."
-                : "Sign in with the GitHub CLI so Carbon can read pull requests, checks, and issues."
+        <Row title={tr("Your account")} setting="Account" description={
+          account === null ? tr("Checking the GitHub CLI…")
+            : account === false ? tr("Install the GitHub CLI to see pull requests, checks, and issues.")
+              : login ? tr("Signed in as {{0}}. Carbon reads pull requests, checks, and issues as you.", login)
+                : account.state === "unknown" ? tr("Couldn’t check your GitHub sign-in.")
+                : tr("Sign in with the GitHub CLI so Carbon can read pull requests, checks, and issues.")
         }>
           {account === null ? <Spinner className="size-4 text-muted-foreground" />
             : account === false ? <CommandChip command="brew install gh" className="w-auto" />
               : login ? <>
-                <StatusChip tone="on">Connected</StatusChip>
+                <StatusChip tone="on">{tr("Connected")}</StatusChip>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label="GitHub account options" disabled={github.busy}>
+                    <Button variant="ghost" size="icon-sm" aria-label={tr("GitHub account options")} disabled={github.busy}>
                       <DotsOutline18 className="size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="min-w-40">
-                    <DropdownMenuItem onSelect={() => void github.signIn()}>Reauthorize</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => void github.refresh()}>Check again</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => void openUrl(`https://github.com/${login}`)}>Open profile</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void github.signIn()}>{tr("Reauthorize")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void github.refresh()}>{tr("Check again")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void openUrl(`https://github.com/${login}`)}>{tr("Open profile")}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </> : <>
-                <Button variant="ghost" size="sm" disabled={github.busy} onClick={() => void github.refresh()}>Check again</Button>
-                <Button variant="outline" size="sm" disabled={github.busy} onClick={() => void github.signIn()}>Sign in</Button>
+                <Button variant="ghost" size="sm" disabled={github.busy} onClick={() => void github.refresh()}>{tr("Check again")}</Button>
+                <Button variant="outline" size="sm" disabled={github.busy} onClick={() => void github.signIn()}>{tr("Sign in")}</Button>
               </>}
         </Row>
         {github.error && <p role="alert" className="text-ui text-destructive">{github.error}</p>}
       </Block>
 
       {plan && (
-        <Block title="Carbon Cloud" description="The GitHub connection Cloud machines check out and review with.">
-          <Row setting="Carbon Cloud" icon={<IntegrationIcon id="github" />} title="Cloud machines"
-            description="Private checkouts and automatic reviews">
-            {cloudGithub && <StatusChip tone="on">Active</StatusChip>}
+        <Block title="Carbon Cloud" description={tr("The GitHub connection Cloud machines check out and review with.")}>
+          <Row setting="Carbon Cloud" icon={<IntegrationIcon id="github" />} title={tr("Cloud machines")}
+            description={tr("Private checkouts and automatic reviews")}>
+            {cloudGithub && <StatusChip tone="on">{tr("Active")}</StatusChip>}
             <Button variant="outline" size="sm" onClick={() => openCloudSettings.emit("models")}>
-              {cloudGithub ? "Manage" : "Connect"}
+              {cloudGithub ? tr("Manage") : tr("Connect")}
             </Button>
           </Row>
         </Block>
       )}
 
       {owners.length > 0 && (
-        <Block title="Organizations" description="The accounts that own your projects' repositories.">
+        <Block title={tr("Organizations")} description={tr("The accounts that own your projects' repositories.")}>
           {owners.map(([owner, n]) => (
             <Row key={owner} icon={<Avatar src={avatarOf(owner)} name={owner} className="size-8 rounded-lg text-xs" />}
-              title={owner} description={`${n} ${n === 1 ? "repository" : "repositories"} in your projects`}>
+              title={owner} description={tr("{{0}} {{1}} in your projects", n, n === 1 ? "repository" : "repositories")}>
               <OpenOnGithub path={owner} label={owner} />
             </Row>
           ))}
@@ -400,24 +405,24 @@ function GithubPage({ projects }: { projects: Project[] }) {
 
       <section className="settings-section" data-setting="Repositories">
         <header className="flex flex-col gap-1">
-          <h2>Repositories</h2>
-          <p className="text-ui text-muted-foreground">The GitHub repositories behind your projects, and which projects use each.</p>
+          <h2>{tr("Repositories")}</h2>
+          <p className="text-ui text-muted-foreground">{tr("The GitHub repositories behind your projects, and which projects use each.")}</p>
         </header>
         {repos.length > 3 && (
           <label className="integration-search">
             <Search aria-hidden className="size-3.5" />
-            <input aria-label="Search repositories" placeholder="Search repositories" value={query} spellCheck={false}
+            <input aria-label={tr("Search repositories")} placeholder={tr("Search repositories")} value={query} spellCheck={false}
               onChange={e => setQuery(e.target.value)} />
           </label>
         )}
         <div className="settings-card settings-rows">
           {!repos.length ? (
-            <p className="text-ui text-muted-foreground">No project has a GitHub remote yet. Attach one from Projects & setup.</p>
+            <p className="text-ui text-muted-foreground">{tr("No project has a GitHub remote yet. Attach one from Projects & setup.")}</p>
           ) : !shown.length ? (
-            <p className="text-ui text-muted-foreground">No repository matches.</p>
+            <p className="text-ui text-muted-foreground">{tr("No repository matches.")}</p>
           ) : shown.map(({ slug, projects }) => (
             <Row key={slug} icon={<Avatar src={avatarOf(slug.split("/")[0])} name={slug} className="size-8 rounded-lg text-xs" />}
-              title={slug} description={`Used by ${projects.join(", ")}`}>
+              title={slug} description={tr("Used by {{0}}", projects.join(", "))}>
               <OpenOnGithub path={slug} label={slug} />
             </Row>
           ))}
@@ -428,6 +433,7 @@ function GithubPage({ projects }: { projects: Project[] }) {
 }
 
 function LinearPage({ integrations, busy, error, connect, disconnect }: Integrations) {
+  const tr = useTranslate();
   const [confirming, setConfirming] = useState(false);
   const [key, setKey] = useState("");
   const account = integrations?.linear ?? null;
@@ -435,15 +441,15 @@ function LinearPage({ integrations, busy, error, connect, disconnect }: Integrat
   return (
     <Block setting="Workspace">
       {account ? (
-        <Row title="Workspace" setting="Account" description={confirming
-          ? "Carbon will forget the key. Sessions keep the issues they are tagged with."
-          : `${account.orgName}, as ${account.userName}`}>
+        <Row title={tr("Workspace")} setting="Account" description={confirming
+          ? tr("Carbon will forget the key. Sessions keep the issues they are tagged with.")
+          : tr("{{0}}, as {{1}}", account.orgName, account.userName)}>
           {confirming ? (
             <CancelOrConfirm verb="Disconnect" busy={busy} onCancel={() => setConfirming(false)}
               onConfirm={async () => { await disconnect(); setConfirming(false); }} />
           ) : <>
-            <StatusChip tone="on">Connected</StatusChip>
-            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>Disconnect</Button>
+            <StatusChip tone="on">{tr("Connected")}</StatusChip>
+            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>{tr("Disconnect")}</Button>
           </>}
         </Row>
       ) : (
@@ -451,17 +457,17 @@ function LinearPage({ integrations, busy, error, connect, disconnect }: Integrat
           e.preventDefault();
           if (await connect(key)) setKey("");
         }}>
-          <Row title="Workspace" setting="Account" description="Paste a personal API key. Carbon checks it with Linear before saving.">
-            <StatusChip tone="off">Not connected</StatusChip>
+          <Row title={tr("Workspace")} setting="Account" description={tr("Paste a personal API key. Carbon checks it with Linear before saving.")}>
+            <StatusChip tone="off">{tr("Not connected")}</StatusChip>
           </Row>
           <div className="flex flex-wrap items-center gap-2">
-            <Input type="password" aria-label="Linear API key" placeholder="lin_api_…" autoComplete="off" spellCheck={false}
+            <Input type="password" aria-label={tr("Linear API key")} placeholder={tr("lin_api_…")} autoComplete="off" spellCheck={false}
               className="min-w-0 flex-1" value={key} onChange={e => setKey(e.target.value)} />
             <Button type="button" variant="ghost" size="sm" onClick={() => void openUrl(LINEAR_KEYS_URL)}>
               <ExternalLinkOutline18 className="size-3.5" />
-              Get a key
+              {tr("Get a key")}
             </Button>
-            <Button type="submit" variant="outline" size="sm" disabled={busy || !key.trim()}>Connect</Button>
+            <Button type="submit" variant="outline" size="sm" disabled={busy || !key.trim()}>{tr("Connect")}</Button>
           </div>
         </form>
       )}
@@ -491,6 +497,7 @@ function AppField({ label, value, onChange, type }: { label: string; value: stri
 }
 
 function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: () => void }) {
+  const tr = useTranslate();
   const mcp = useMcpTools();
   const { label, connect, note } = service;
   const [secret, setSecret] = useState(connect.how === "variable" ? connect.suggested : "");
@@ -537,44 +544,44 @@ function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: 
   return (
     <>
       <Block setting="Connection">
-        <Row title="Connection" setting={label} description={foreign
-          ? `A different server named ${name} is already in Carbon's MCP list.`
-          : !server && state.projects.length ? `Set up for ${state.projects.join(", ")} only. Connect it here to use it in every project.` : connectLine(service)}>
+        <Row title={tr("Connection")} setting={label} description={foreign
+          ? tr("A different server named {{0}} is already in Carbon's MCP list.", name)
+          : !server && state.projects.length ? tr("Set up for {{0}} only. Connect it here to use it in every project.", state.projects.join(", ")) : connectLine(service)}>
           {mcp.sources && (status
             ? <StatusChip tone={status.tone}>{status.label}</StatusChip>
-            : <StatusChip tone="off">Not connected</StatusChip>)}
+            : <StatusChip tone="off">{tr("Not connected")}</StatusChip>)}
           {foreign || off ? (
-            <Button variant="outline" size="sm" onClick={onManageMcp}>Manage server</Button>
+            <Button variant="outline" size="sm" onClick={onManageMcp}>{tr("Manage server")}</Button>
           ) : server ? <>
             {waiting ? (
-              <Button variant="outline" size="sm" onClick={() => mcp.cancel(state.key)}>Cancel</Button>
+              <Button variant="outline" size="sm" onClick={() => mcp.cancel(state.key)}>{tr("Cancel")}</Button>
             ) : (connect.how === "browser" || connect.how === "app") && state.status !== "connected" && (state.status || !mcp.checking) && (
-              <Button variant="outline" size="sm" disabled={disabled} onClick={() => mcp.signIn(state.key, TARGET, name)}>Sign in</Button>
+              <Button variant="outline" size="sm" disabled={disabled} onClick={() => mcp.signIn(state.key, TARGET, name)}>{tr("Sign in")}</Button>
             )}
             {/* Removing alone clears the grant, and only where no project still uses it. Signing out would also sign Codex out of Figma. */}
-            <Button variant="outline" size="sm" disabled={disabled} onClick={() => act(() => { mcp.cancel(state.key); return mcp.remove(TARGET, name); })}>Disconnect</Button>
+            <Button variant="outline" size="sm" disabled={disabled} onClick={() => act(() => { mcp.cancel(state.key); return mcp.remove(TARGET, name); })}>{tr("Disconnect")}</Button>
           </> : connect.how !== "key" && connect.how !== "app" && (
-            <Button variant="outline" size="sm" disabled={disabled || !valid} onClick={submit}>Connect</Button>
+            <Button variant="outline" size="sm" disabled={disabled || !valid} onClick={submit}>{tr("Connect")}</Button>
           )}
         </Row>
         {asksKey && connect.how === "key" && (
           <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void submit(); }}>
-            <Input type="password" aria-label={`${label} API key`} placeholder={server ? "New API key" : "API key"} autoComplete="off"
+            <Input type="password" aria-label={tr("{{0}} API key", label)} placeholder={server ? tr("New API key") : tr("API key")} autoComplete="off"
               spellCheck={false} className="min-w-0 flex-1" value={secret} onChange={e => setSecret(e.target.value)} />
             <Button type="button" variant="ghost" size="sm" onClick={() => void openUrl(connect.keysUrl)}>
               <ExternalLinkOutline18 className="size-3.5" />
-              Get a key
+              {tr("Get a key")}
             </Button>
-            <Button type="submit" variant="outline" size="sm" disabled={disabled || !valid}>{server ? "Replace key" : "Connect"}</Button>
+            <Button type="submit" variant="outline" size="sm" disabled={disabled || !valid}>{server ? tr("Replace key") : tr("Connect")}</Button>
           </form>
         )}
         {asksApp && connect.how === "app" && (
           <form className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); void submit(); }}>
             <div className="flex flex-col gap-1.5 text-ui">
-              <span className="text-muted-foreground">Callback address</span>
+              <span className="text-muted-foreground">{tr("Callback address")}</span>
               <CommandChip command={CALLBACK_URL} />
             </div>
-            {connect.base && <AppField label="Server address" value={appUrl} onChange={setAddress} />}
+            {connect.base && <AppField label={tr("Server address")} value={appUrl} onChange={setAddress} />}
             <AppField label={connect.id} value={appId} onChange={setAppId} />
             {connect.secret && <AppField label={connect.secret} value={secret} onChange={setSecret} type="password" />}
             <div className="flex flex-wrap justify-end gap-2">
@@ -582,14 +589,14 @@ function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: 
                 <ExternalLinkOutline18 className="size-3.5" />
                 {connect.appsLabel}
               </Button>
-              <Button type="submit" variant="outline" size="sm" disabled={disabled || !validApp}>{server ? "Replace app" : "Connect"}</Button>
+              <Button type="submit" variant="outline" size="sm" disabled={disabled || !validApp}>{server ? tr("Replace app") : tr("Connect")}</Button>
             </div>
           </form>
         )}
         {asksVariable && (
           <label className="flex flex-col gap-1.5 text-ui">
-            <span className="text-muted-foreground">Token variable</span>
-            <Input aria-label={`${label} token variable name`} autoComplete="off" spellCheck={false} value={secret}
+            <span className="text-muted-foreground">{tr("Token variable")}</span>
+            <Input aria-label={tr("{{0}} token variable name", label)} autoComplete="off" spellCheck={false} value={secret}
               onChange={e => setSecret(e.target.value)} />
           </label>
         )}
@@ -599,9 +606,9 @@ function ServicePage({ service, onManageMcp }: { service: Service; onManageMcp: 
       </Block>
       {note && <p className="px-[var(--settings-inset)] text-ui text-pretty text-muted-foreground">{note}</p>}
       <div className="flex flex-wrap items-center gap-2 px-[var(--settings-inset)]">
-        <span className="mr-auto text-ui text-muted-foreground">{label} reaches local agents as an MCP server. New sessions pick it up.</span>
-        <Button size="sm" variant="ghost" onClick={mcp.refresh}>Check again</Button>
-        <Button size="sm" variant="outline" onClick={onManageMcp}>Manage MCP</Button>
+        <span className="mr-auto text-ui text-muted-foreground">{label} {tr("reaches local agents as an MCP server. New sessions pick it up.")}</span>
+        <Button size="sm" variant="ghost" onClick={mcp.refresh}>{tr("Check again")}</Button>
+        <Button size="sm" variant="outline" onClick={onManageMcp}>{tr("Manage MCP")}</Button>
       </div>
     </>
   );

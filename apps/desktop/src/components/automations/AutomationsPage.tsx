@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCloudAccount } from "@/lib/workspaceCloud";
 import { Dialog } from "@/components/ui/dialog";
@@ -93,6 +94,7 @@ function AutomationList({
   prefill,
   onPrefillDone,
 }: PageProps & { onServer: (id: string) => void }) {
+  const tr = useTranslate();
   const remotes = useServers();
   const page = useRef<HTMLDivElement>(null);
   const browser = useAutomationBrowser("All automations");
@@ -210,7 +212,7 @@ function AutomationList({
   if (sorted) automations?.sort((a, b) => a.spec.name.localeCompare(b.spec.name));
   return (
     <>
-      <AutomationTab {...{ viewsHost, alignX, page, create }} title="Automations" />
+      <AutomationTab {...{ viewsHost, alignX, page, create }} title={tr("Automations")} />
       <AutomationBrowser
         page={page}
         state={browser}
@@ -228,7 +230,7 @@ function AutomationList({
             <SharedAutomations />
             {remotes.length > 0 && (
               <SelectField
-                label="Machine"
+                label={tr("Machine")}
                 className="max-w-52"
                 value={server}
                 onChange={onServer}
@@ -249,10 +251,10 @@ function AutomationList({
         {!automations?.length && !loadError && (
           <p className="grid h-40 place-items-center text-muted-foreground">
             {!inventory
-              ? "Loading automations…"
+              ? tr("Loading automations…")
               : filters.view !== "All automations" || filters.query || filters.status || filters.source || filters.project
-                ? "No automations match these filters"
-                : "No automations yet"}
+                ? tr("No automations match these filters")
+                : tr("No automations yet")}
           </p>
         )}
         <div className="my-4 grid gap-0.5 empty:hidden">
@@ -323,6 +325,7 @@ function AutomationDetail({ automation, runs, server, error, busy, action, onEdi
   onEdit: () => void;
   onSession: (id: string) => void;
 }) {
+  const tr = useTranslate();
   const [deleting, setDeleting] = useState(false);
   const { spec, enabled, nextRun, board } = automation;
   const overflow = board?.overflow ?? 0;
@@ -333,20 +336,20 @@ function AutomationDetail({ automation, runs, server, error, busy, action, onEdi
       {spec.board && <p className="text-muted-foreground">{boardNow(automation)}</p>}
       {overflow > 0 && (
         <p role="status" className="text-amber-600 dark:text-amber-400">
-          {overflow} {overflow === 1 ? "message was" : "messages were"} dropped while {QUEUE_CAP} waited
-          {board?.overflowAt && ", the last " + stamp(board.overflowAt, spec.schedule.timezone)}.
+          {overflow} {overflow === 1 ? tr("message was") : tr("messages were")} {tr("dropped while")} {QUEUE_CAP} {tr("waited")}
+          {board?.overflowAt && (tr(", the last") + " ") + stamp(board.overflowAt, spec.schedule.timezone)}.
         </p>
       )}
       <div className="flex flex-wrap gap-1.5">
         {!spec.board && (
           <button className="auto-pill" disabled={active || busy} onClick={() => void action("run_automation", automation.id)}>
             <Play />
-            Run now
+            {tr("Run now")}
           </button>
         )}
         <button className="auto-pill" disabled={busy} onClick={onEdit}>
           <Pencil />
-          Edit
+          {tr("Edit")}
         </button>
         {(nextRun || !enabled || spec.board) && (
           <button
@@ -354,12 +357,12 @@ function AutomationDetail({ automation, runs, server, error, busy, action, onEdi
             disabled={busy}
             onClick={() => void action("enable_automation", automation.id, { enabled: !enabled })}
           >
-            {enabled ? "Pause" : "Resume"}
+            {enabled ? tr("Pause") : tr("Resume")}
           </button>
         )}
         {!spec.board && server === LOCAL && <SharedAutomations copy={spec} />}
         <Button size="sm" variant="ghost" className="rounded-full" disabled={busy} onClick={() => setDeleting(true)}>
-          Delete
+          {tr("Delete")}
         </Button>
       </div>
       <AutomationRuns
@@ -372,21 +375,20 @@ function AutomationDetail({ automation, runs, server, error, busy, action, onEdi
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {spec.name}?</AlertDialogTitle>
+            <AlertDialogTitle>{tr("Delete")} {spec.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the {spec.board ? "trigger" : "schedule"} and its history. You can still open its sessions from
-              Home.
+              {tr("This removes the")} {spec.board ? tr("trigger") : tr("schedule")} {tr("and its history. You can still open its sessions from Home.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               destructive
               onClick={() => {
                 void action("delete_automation", automation.id);
               }}
             >
-              Delete automation
+              {tr("Delete automation")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

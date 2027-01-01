@@ -1,3 +1,4 @@
+import { useTranslate, displayLocale, translate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ExternalLink, Link2, Loader2, RefreshCw, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
   active: boolean;
   onPageUpdated: () => void;
 }) {
+  const tr = useTranslate();
   const [state, setState] = useState<PageSyncState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,7 +49,7 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
       const result = await readLinearDocument(requestedPage.server, document.id);
       if (comparisonGeneration.current !== request || pageKey(current.current.page) !== pageKey(requestedPage)) return;
       setRemote(result);
-      if (result.updatedAt !== document.updatedAt) setRemoteError("This document changed again in Linear. Refresh the comparison before choosing a version.");
+      if (result.updatedAt !== document.updatedAt) setRemoteError(translate("This document changed again in Linear. Refresh the comparison before choosing a version."));
     } catch (reason) {
       if (comparisonGeneration.current === request) setRemoteError(String(reason));
     } finally {
@@ -126,7 +128,7 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
     if (saved?.link && page.revision > saved.page.revision) void performRef.current(saved.conflict ? "read" : "sync");
   }, [identity, active, dirty, busy, error, page.revision, onPageUpdated]);
 
-  if (!state?.link) return error && active ? <div role="alert" className="flex items-center gap-3 border-b border-border px-[5.5%] py-2.5 text-xs text-destructive"><AlertCircle className="size-3.5 shrink-0" /><p className="min-w-0 flex-1">{error}</p><Button size="sm" variant="ghost" disabled={busy} onClick={() => void perform("read").then((result) => { if (result?.link && !result.conflict) void performRef.current("sync"); })}>Retry sync status</Button></div> : null;
+  if (!state?.link) return error && active ? <div role="alert" className="flex items-center gap-3 border-b border-border px-[5.5%] py-2.5 text-xs text-destructive"><AlertCircle className="size-3.5 shrink-0" /><p className="min-w-0 flex-1">{error}</p><Button size="sm" variant="ghost" disabled={busy} onClick={() => void perform("read").then((result) => { if (result?.link && !result.conflict) void performRef.current("sync"); })}>{tr("Retry sync status")}</Button></div> : null;
   const problem = error || state.error;
   const conflict = comparison?.conflict;
   const blocked = busy || dirty;
@@ -137,33 +139,33 @@ export default function LinearSyncPanel({ page, dirty, active, onPageUpdated }: 
   return <div className="flex flex-col gap-2 border-b border-border px-[5.5%] py-2.5">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Link2 className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-      <button className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => openLink(state.link!.url, event)} aria-label="Open original Linear document">Linear<ExternalLink className="size-3" /></button>
+      <button className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => openLink(state.link!.url, event)} aria-label={tr("Open original Linear document")}>Linear<ExternalLink className="size-3" /></button>
       <span className="text-muted-foreground" aria-hidden="true">·</span>
       <span role="status" className="inline-flex items-center gap-1.5 text-muted-foreground">{busy ? <Loader2 className="size-3 animate-spin" /> : state.status === "synced" && !dirty ? <Check className="size-3" /> : problem || state.conflict ? <AlertCircle className="size-3" /> : null}{status}</span>
-      {state.link.lastSyncedAt && <Tooltip><TooltipTrigger asChild><span tabIndex={0} className="text-muted-foreground">{relativeTime(state.link.lastSyncedAt)}</span></TooltipTrigger><TooltipContent>Last synced {new Date(state.link.lastSyncedAt).toLocaleString()}</TooltipContent></Tooltip>}
+      {state.link.lastSyncedAt && <Tooltip><TooltipTrigger asChild><span tabIndex={0} className="text-muted-foreground">{relativeTime(state.link.lastSyncedAt)}</span></TooltipTrigger><TooltipContent>{tr("Last synced")} {new Date(state.link.lastSyncedAt).toLocaleString(displayLocale())}</TooltipContent></Tooltip>}
       <div className="ml-auto flex items-center gap-1">
-        {state.conflict ? <Button size="sm" variant="outline" disabled={syncBlocked} onClick={() => void openComparison(state)}>Review changes</Button> : <Button size="sm" variant="ghost" disabled={syncBlocked} onClick={() => void perform("sync")}><RefreshCw />{state.status === "error" ? "Refresh sync" : "Sync"}</Button>}
-        <Tooltip><TooltipTrigger asChild><Button size="icon-sm" variant="ghost" aria-label="Unlink Linear document" disabled={blocked} onClick={() => setUnlinkOpen(true)}><Unlink /></Button></TooltipTrigger><TooltipContent>Unlink Linear document</TooltipContent></Tooltip>
+        {state.conflict ? <Button size="sm" variant="outline" disabled={syncBlocked} onClick={() => void openComparison(state)}>{tr("Review changes")}</Button> : <Button size="sm" variant="ghost" disabled={syncBlocked} onClick={() => void perform("sync")}><RefreshCw />{state.status === "error" ? tr("Refresh sync") : tr("Sync")}</Button>}
+        <Tooltip><TooltipTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={tr("Unlink Linear document")} disabled={blocked} onClick={() => setUnlinkOpen(true)}><Unlink /></Button></TooltipTrigger><TooltipContent>{tr("Unlink Linear document")}</TooltipContent></Tooltip>
       </div>
     </div>
     {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
-    {/carbon-(?:page|asset):/.test(page.markdown) && <p className="text-xs text-muted-foreground">Page links and attachments stay in Carbon.</p>}
+    {/carbon-(?:page|asset):/.test(page.markdown) && <p className="text-xs text-muted-foreground">{tr("Page links and attachments stay in Carbon.")}</p>}
     <Dialog open={!!comparison} onOpenChange={(open) => { if (!open && !busy) { comparisonGeneration.current++; setComparison(null); } }}>
       <DialogContent className="max-w-4xl" dismissible={!busy}>
-        <DialogHeader><DialogTitle>This document changed in both apps</DialogTitle><DialogDescription>Review both versions before choosing one. The Page’s previous versions remain in Carbon’s history.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{tr("This document changed in both apps")}</DialogTitle><DialogDescription>{tr("Review both versions before choosing one. The Page’s previous versions remain in Carbon’s history.")}</DialogDescription></DialogHeader>
         {comparison && conflict && <>
           <div className="grid min-h-0 gap-4 sm:grid-cols-2">
-            <div className="min-w-0"><h3 className="mb-2 text-sm font-medium">Carbon · revision {comparison.page.revision}</h3><pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted p-3 text-xs leading-relaxed">{comparison.page.title}{"\n\n"}{comparison.page.markdown}</pre></div>
-            <div className="min-w-0"><h3 className="mb-2 flex items-center gap-2 text-sm font-medium">Linear{remoteLoading && <Loader2 className="size-3 animate-spin" aria-label="Loading full Linear document" />}</h3><pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted p-3 text-xs leading-relaxed">{remote?.title ?? conflict.remote.title}{"\n\n"}{remote?.markdown ?? conflict.remotePreview}</pre>{!remote && conflict.remoteBytes > new TextEncoder().encode(conflict.remotePreview).byteLength && <p className="mt-1 text-xs text-muted-foreground">Showing a preview while the full document loads.</p>}</div>
+            <div className="min-w-0"><h3 className="mb-2 text-sm font-medium">{tr("Carbon · revision")} {comparison.page.revision}</h3><pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted p-3 text-xs leading-relaxed">{comparison.page.title}{"\n\n"}{comparison.page.markdown}</pre></div>
+            <div className="min-w-0"><h3 className="mb-2 flex items-center gap-2 text-sm font-medium">Linear{remoteLoading && <Loader2 className="size-3 animate-spin" aria-label={tr("Loading full Linear document")} />}</h3><pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-muted p-3 text-xs leading-relaxed">{remote?.title ?? conflict.remote.title}{"\n\n"}{remote?.markdown ?? conflict.remotePreview}</pre>{!remote && conflict.remoteBytes > new TextEncoder().encode(conflict.remotePreview).byteLength && <p className="mt-1 text-xs text-muted-foreground">{tr("Showing a preview while the full document loads.")}</p>}</div>
           </div>
           {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
           {remoteError && <p role="alert" className="text-xs text-destructive">{remoteError}</p>}
-          {comparisonChanged && <p role="alert" className="text-xs text-muted-foreground">This Page changed since the comparison was prepared. Refresh it before choosing a version.</p>}
-          {dirty && <p className="text-xs text-muted-foreground">Save or resolve your local draft before choosing a synced version.</p>}
-          <div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => { comparisonGeneration.current++; setComparison(null); }}>Keep both for now</Button><Button size="sm" variant="outline" disabled={syncBlocked} onClick={() => void perform("sync", undefined, true)}>Refresh comparison</Button><Button size="sm" variant="outline" disabled={syncBlocked || comparisonChanged || remoteLoading || !!remoteError || !remote} onClick={() => void perform("sync", "linear")}>Use Linear version</Button><Button size="sm" disabled={syncBlocked || comparisonChanged || remoteLoading || !!remoteError || !remote} onClick={() => void perform("sync", "carbon")}>Use Carbon version</Button></div>
+          {comparisonChanged && <p role="alert" className="text-xs text-muted-foreground">{tr("This Page changed since the comparison was prepared. Refresh it before choosing a version.")}</p>}
+          {dirty && <p className="text-xs text-muted-foreground">{tr("Save or resolve your local draft before choosing a synced version.")}</p>}
+          <div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => { comparisonGeneration.current++; setComparison(null); }}>{tr("Keep both for now")}</Button><Button size="sm" variant="outline" disabled={syncBlocked} onClick={() => void perform("sync", undefined, true)}>{tr("Refresh comparison")}</Button><Button size="sm" variant="outline" disabled={syncBlocked || comparisonChanged || remoteLoading || !!remoteError || !remote} onClick={() => void perform("sync", "linear")}>{tr("Use Linear version")}</Button><Button size="sm" disabled={syncBlocked || comparisonChanged || remoteLoading || !!remoteError || !remote} onClick={() => void perform("sync", "carbon")}>{tr("Use Carbon version")}</Button></div>
         </>}
       </DialogContent>
     </Dialog>
-    <Dialog open={unlinkOpen} onOpenChange={(open) => { if (!busy) setUnlinkOpen(open); }}><DialogContent dismissible={!busy}><DialogHeader><DialogTitle>Unlink this Linear document?</DialogTitle><DialogDescription>Your Page and its history stay in Carbon. The original document stays in Linear. Future changes will no longer sync.</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => setUnlinkOpen(false)}>Cancel</Button><Button size="sm" disabled={blocked} onClick={() => void perform("unlink")}>Unlink document</Button></div></DialogContent></Dialog>
+    <Dialog open={unlinkOpen} onOpenChange={(open) => { if (!busy) setUnlinkOpen(open); }}><DialogContent dismissible={!busy}><DialogHeader><DialogTitle>{tr("Unlink this Linear document?")}</DialogTitle><DialogDescription>{tr("Your Page and its history stay in Carbon. The original document stays in Linear. Future changes will no longer sync.")}</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => setUnlinkOpen(false)}>{tr("Cancel")}</Button><Button size="sm" disabled={blocked} onClick={() => void perform("unlink")}>{tr("Unlink document")}</Button></div></DialogContent></Dialog>
   </div>;
 }

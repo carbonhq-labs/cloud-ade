@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Minimize2 } from "lucide-react";
@@ -55,9 +56,10 @@ export function AtomToolButtons({ atom, dock, onDock, onOpenTerminal }: {
   onDock: (update: (dock: AtomDock) => AtomDock) => void;
   onOpenTerminal?: () => void;
 }) {
+  const tr = useTranslate();
   const hasSimulator = useHasSimulator(serverOfPath(atom.folder));
   return (
-    <div role="group" aria-label="Atom tools" className="ml-auto flex shrink-0 items-center gap-0.5">
+    <div role="group" aria-label={tr("Atom tools")} className="ml-auto flex shrink-0 items-center gap-0.5">
       {ATOM_TOOL_BUTTONS.filter((tab) => tab !== "simulator" || hasSimulator).map((tab) => (
         <HeaderIconButton key={tab} label={atomTabLabel(tab)}
           expanded={(dock.open && dock.active === tab) || dock.main === tab || (tab === "terminal" && isTerminalView(dock.main))}
@@ -115,6 +117,7 @@ export default function AtomTools({
   pages?: boolean;
   openFullTerminal?: () => void;
 }) {
+  const tr = useTranslate();
   const sessionId = atom.sessionId;
   const hasSimulator = useHasSimulator(serverOfPath(atom.folder));
   const session = usePaneSession(pane.session);
@@ -206,7 +209,7 @@ export default function AtomTools({
           focusComposerOnMount();
         }} />;
       case "docs":
-        return docs.length ? <DocsPanel sessionId={sessionId} active={shown("docs")} /> : <Empty>No documents open.</Empty>;
+        return docs.length ? <DocsPanel sessionId={sessionId} active={shown("docs")} /> : <Empty>{tr("No documents open.")}</Empty>;
       case "plan":
         return <PlanPanel sessionId={sessionId} />;
       case "design":
@@ -214,13 +217,13 @@ export default function AtomTools({
           ? <EmbeddedCanvas.Provider value={true}>
               <CanvasEditor key={`${canvas.project}/${canvas.folder}/${canvas.name}`} file={canvas} />
             </EmbeddedCanvas.Provider>
-          : <Empty>No canvas yet.</Empty>;
+          : <Empty>{tr("No canvas yet.")}</Empty>;
       case "more":
         return todos || media.length || subagents.length
           ? <MorePanel todos={todos} live={pane.busy} media={media} sessionId={sessionId}
               subagents={{ runs: subagents, selectedId: dock.subagentId, resultByCallId, live: pane.busy || backgroundTasks,
                 onSelect: (id) => onDock((d) => ({ ...d, subagentId: id })), onStopTask }} />
-          : <Empty>No task list, pictures or background tasks yet.</Empty>;
+          : <Empty>{tr("No task list, pictures or background tasks yet.")}</Empty>;
       default:
         return null;
     }
@@ -291,7 +294,7 @@ export default function AtomTools({
           expandTerminal={(shell, hasSideShells) => onDock((d) => expandAtomTerminal(d, shell, hasSideShells))}
           onTerminalList={(tabs) => onDock((d) => reconcileAtomTerminals(d, tabs))}
           lead={detailsFull ? undefined : {
-            label: "Atom",
+            label: tr("Atom"),
             icon: <AtomAvatar look={atom.look} presence="idle" size={14} />,
             active: dock.active === "atom",
             pick: () => onDock((d) => showAtomTab(d, "atom")),
@@ -304,10 +307,10 @@ export default function AtomTools({
           <ViewTabs active={visible} sessionId={sessionId} title={atom.name} tab={mainTab === "atom" ? null : mainTab}
             chatIcon={<StillAtomAvatar look={atom.look} size={16} />} siblings={siblings} alignX={alignX}
             onNewTab={onNewTab} closeChat={closeChat}
-            label={`${atom.name} tabs`} designCanvas={canvas} filesEnabled={false}
+            label={tr("{{0}} tabs", atom.name)} designCanvas={canvas} filesEnabled={false}
             fullTools={dock.full.filter((tab) => tab !== "atom")}
             extraTab={detailsFull ? {
-              key: "atom", label: "Atom", icon: <AtomAvatar look={atom.look} presence="idle" size={14} />,
+              key: "atom", label: tr("Atom"), icon: <AtomAvatar look={atom.look} presence="idle" size={14} />,
               active: mainTab === "atom", pick: () => onDock((d) => ({ ...d, main: "atom" })),
               close: () => onDock((d) => showAtomTab(d, "atom")),
             } : undefined}
@@ -320,7 +323,7 @@ export default function AtomTools({
           {mainTab !== "chat" && !isNewTabView(mainTab) && !isDocView(mainTab) && <Button variant="ghost" size="sm" onClick={() => {
             if (fullShell) controls.current?.selectSide(fullShell.id);
             onDock((d) => returnAtomTab(d, mainTab));
-          }}><Minimize2 />Exit full view</Button>}
+          }}><Minimize2 />{tr("Exit full view")}</Button>}
         </div>,
         viewsHost,
       )}

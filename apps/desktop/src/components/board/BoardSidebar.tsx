@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AtSign, Hash, Inbox, Plus, UsersRound } from "lucide-react";
@@ -48,6 +49,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
   /// Absent, the Channels section does not reorder.
   onMoveChannel?: (move: ChannelMove) => Promise<BoardOverview | void>;
 }) {
+  const tr = useTranslate();
   const all = overview?.channels ?? NO_CHANNELS;
   const channels = all.filter(orderable);
   const privateChannels = overview?.organization ? all.filter(channel => channel.atomId && !channel.archived) : [];
@@ -104,8 +106,8 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
 
   return (
     <div className="board-sidebar">
-      <section aria-label="Board">
-        <h2 className="board-sidebar-heading truncate">{overview?.organization?.name ?? "Board"}</h2>
+      <section data-board-heading aria-label={tr("Board")}>
+        <h2 className="board-sidebar-heading truncate">{overview?.organization?.name ?? tr("Board")}</h2>
         {BOARD_VIEWS.map((kind) => (
           <button type="button" {...OPENS_TAB} className="board-sidebar-row" key={kind} aria-current={route?.kind === kind ? "page" : undefined}
             onClick={() => onOpen({ kind })}>
@@ -115,10 +117,10 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
           </button>
         ))}
       </section>
-      <section aria-label="Channels">
+      <section aria-label={tr("Channels")}>
         <div className="board-sidebar-heading">
-          <h2>Channels</h2>
-          <HeaderIconButton label="Create channel" size="icon-xs" disabled={overview?.state !== "on"} onClick={onCreate}>
+          <h2>{tr("Channels")}</h2>
+          <HeaderIconButton label={tr("Create channel")} size="icon-xs" disabled={overview?.state !== "on"} onClick={onCreate}>
             <Plus />
           </HeaderIconButton>
         </div>
@@ -136,8 +138,8 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
                 <BoardRouteIcon route={{ kind: "channel", path: channel.path }} />
                 <span className="truncate">{channel.path}</span>
                 <span className="board-sidebar-mark">
-                  {channel.shared && <UsersRound className="size-3" aria-label="Shared channel" />}
-                  {channel.unread > 0 && <span className="board-unread" aria-label={`${channel.unread} unread`} />}
+                  {channel.shared && <UsersRound className="size-3" aria-label={tr("Shared channel")} />}
+                  {channel.unread > 0 && <span className="board-unread" aria-label={tr("{{0}} unread", channel.unread)} />}
                 </span>
               </button>
             );
@@ -158,29 +160,29 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
                     if (!why) rowOf(list.current, channel.path)?.focus();
                   }}>
                   <ContextMenuItem disabled={!up} onSelect={() => { if (up) { closing.current = "moved"; void commit(up, true); } }}>
-                    <ArrowUpOutline18 />Move up<ShortcutKeys ids={["atom.moveUp"]} className="ml-auto pl-4" />
+                    <ArrowUpOutline18 />{tr("Move up")}<ShortcutKeys ids={["atom.moveUp"]} className="ml-auto pl-4" />
                   </ContextMenuItem>
                   <ContextMenuItem disabled={!down} onSelect={() => { if (down) { closing.current = "moved"; void commit(down, true); } }}>
-                    <ArrowDownOutline18 />Move down<ShortcutKeys ids={["atom.moveDown"]} className="ml-auto pl-4" />
+                    <ArrowDownOutline18 />{tr("Move down")}<ShortcutKeys ids={["atom.moveDown"]} className="ml-auto pl-4" />
                   </ContextMenuItem>
                 </ContextMenuContent>
               </ContextMenu>
             );
           })}
         </div>
-        {overview?.state === "on" && !channels.length && <p className="px-2 pt-1.5 text-xs text-muted-foreground">Channels you make show here.</p>}
+        {overview?.state === "on" && !channels.length && <p className="px-2 pt-1.5 text-xs text-muted-foreground">{tr("Channels you make show here.")}</p>}
         {error && <p role="alert" className="px-2 pt-1.5 text-xs text-destructive">{error}</p>}
         <p className="sr-only" aria-live="polite" aria-atomic="true">{said}</p>
       </section>
-      {privateChannels.length > 0 && <section aria-label="Private Atom channels">
-        <h2 className="board-sidebar-heading">Private Atom channels</h2>
+      {privateChannels.length > 0 && <section aria-label={tr("Private Atom channels")}>
+        <h2 className="board-sidebar-heading">{tr("Private Atom channels")}</h2>
         {privateChannels.map(({ path, unread }) => (
           <button type="button" {...OPENS_TAB} key={path} className="board-sidebar-row"
             aria-current={route?.kind === "channel" && route.path === path ? "page" : undefined}
             onClick={() => onOpen({ kind: "channel", path })}>
             <BoardRouteIcon route={{ kind: "channel", path }} atom />
             <span className="truncate">{path}</span>
-            {unread > 0 && <span className="board-sidebar-mark"><span className="board-unread" aria-label={`${unread} unread`} /></span>}
+            {unread > 0 && <span className="board-sidebar-mark"><span className="board-unread" aria-label={tr("{{0}} unread", unread)} /></span>}
           </button>
         ))}
       </section>}
@@ -191,7 +193,7 @@ export function BoardSidebar({ overview, route, onOpen, onCreate, onMoveChannel,
           <span className="truncate">{drag.path}</span>
         </div>
       </>, document.body)}
-      {followedByAtoms && <h2 className="board-sidebar-heading">Atoms</h2>}
+      {followedByAtoms && <h2 className="board-sidebar-heading">{tr("Atoms")}</h2>}
     </div>
   );
 }
@@ -210,6 +212,7 @@ function ariaChord(chord: Chord): string {
 }
 
 export function CreateBoardChannelDialog({ onClose, onCreate, organization }: { organization?: string; onClose: () => void; onCreate: (path: string) => Promise<void> }) {
+  const tr = useTranslate();
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -217,8 +220,8 @@ export function CreateBoardChannelDialog({ onClose, onCreate, organization }: { 
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New channel</DialogTitle>
-          <DialogDescription>{organization ? `Everyone in ${organization} can read and post in this channel.` : "Only you can read the channel until you share it."}</DialogDescription>
+          <DialogTitle>{tr("New channel")}</DialogTitle>
+          <DialogDescription>{organization ? tr("Everyone in {{0}} can read and post in this channel.", organization) : tr("Only you can read the channel until you share it.")}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-3" onSubmit={async (event) => {
           event.preventDefault();
@@ -227,12 +230,12 @@ export function CreateBoardChannelDialog({ onClose, onCreate, organization }: { 
           setBusy(true);
           try { await onCreate(path.trim()); } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
         }}>
-          <Input autoFocus required aria-label="Channel name" placeholder="project/releases" value={path}
+          <Input autoFocus required aria-label={tr("Channel name")} placeholder={tr("project/releases")} value={path}
             disabled={busy} onChange={(event) => setPath(event.currentTarget.value)} />
           {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !path.trim()}>{busy ? "Creating…" : "Create channel"}</Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>
+            <Button type="submit" disabled={busy || !path.trim()}>{busy ? tr("Creating…") : tr("Create channel")}</Button>
           </div>
         </form>
       </DialogContent>

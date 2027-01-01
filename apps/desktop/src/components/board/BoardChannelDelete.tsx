@@ -1,3 +1,4 @@
+import { useTranslate, dateFormatter } from "@/lib/i18n";
 import { useState } from "react";
 import { Archive } from "lucide-react";
 
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import type { BoardChannelImpact } from "@/lib/board/types";
 
 const LIST = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
-const DAY = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" });
+const DAY = dateFormatter(undefined, { month: "long", day: "numeric" });
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -27,7 +28,7 @@ export function channelContents({ threads, openTasks, files }: BoardChannelImpac
 /** When an archived channel is removed for good, as a day. */
 export function purgeDay(purgeAt: string) {
   const date = new Date(purgeAt);
-  return Number.isNaN(date.valueOf()) ? "" : DAY.format(date);
+  return Number.isNaN(date.valueOf()) ? "" : DAY(date);
 }
 
 /** Days left before an archived channel is removed, never below zero. */
@@ -52,6 +53,7 @@ export function DeleteChannelDialog({ path, impact, error, onClose, onConfirm }:
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const followers = impact?.followers.map((a) => a.name) ?? [];
@@ -60,26 +62,26 @@ export function DeleteChannelDialog({ path, impact, error, onClose, onConfirm }:
     <AlertDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {path}?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Delete")} {path}?</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="grid gap-2">
-              {impact ? <p>It holds <span className="font-medium text-foreground">{channelContents(impact.contents)}</span>.</p>
-                : <p>{error ?? "Checking what it holds…"}</p>}
-              <p>It moves to Settings → Board → Archived channels for 30 days, where it reads only and you can restore it with everything in it. Then it is removed for good.</p>
-              {followers.length > 0 && <p data-testid="delete-followers">{LIST.format(followers)} {followers.length === 1 ? "follows" : "follow"} it and will stop.</p>}
-              {triggers.length > 0 && <p data-testid="delete-triggers">It triggers {LIST.format(triggers)}. {triggers.length === 1 ? "It pauses" : "They pause"}, with a note saying why.</p>}
+              {impact ? <p>{tr("It holds")} <span className="font-medium text-foreground">{channelContents(impact.contents)}</span>.</p>
+                : <p>{error ?? tr("Checking what it holds…")}</p>}
+              <p>{tr("It moves to Settings → Board → Archived channels for 30 days, where it reads only and you can restore it with everything in it. Then it is removed for good.")}</p>
+              {followers.length > 0 && <p data-testid="delete-followers">{LIST.format(followers)} {followers.length === 1 ? tr("follows") : tr("follow")} {tr("it and will stop.")}</p>}
+              {triggers.length > 0 && <p data-testid="delete-triggers">{tr("It triggers")} {LIST.format(triggers)}. {triggers.length === 1 ? tr("It pauses") : tr("They pause")}{tr(", with a note saying why.")}</p>}
               {failed && <p role="alert" className="text-destructive">{failed}</p>}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{tr("Cancel")}</AlertDialogCancel>
           <AlertDialogAction destructive disabled={busy || !impact} onClick={async (event) => {
             event.preventDefault();
             setBusy(true);
             setFailed("");
             try { await onConfirm(); } catch (reason) { setFailed(String(reason)); setBusy(false); }
-          }}>{busy ? "Deleting…" : "Delete channel"}</AlertDialogAction>
+          }}>{busy ? tr("Deleting…") : tr("Delete channel")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -93,31 +95,32 @@ export function DeleteNowDialog({ path, impact, onClose, onConfirm }: {
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {path} now?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Delete")} {path} {tr("now?")}</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="grid gap-2">
               <p>
-                {impact ? <><span className="text-destructive">{channelContents(impact.contents)}</span> are removed for good.</>
-                  : "Its threads, tasks and files are removed for good."} This can’t be undone.
+                {impact ? <><span className="text-destructive">{channelContents(impact.contents)}</span> {tr("are removed for good.")}</>
+                  : tr("Its threads, tasks and files are removed for good.")} {tr("This can’t be undone.")}
               </p>
               {failed && <p role="alert" className="text-destructive">{failed}</p>}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{tr("Cancel")}</AlertDialogCancel>
           <AlertDialogAction destructive disabled={busy} onClick={async (event) => {
             event.preventDefault();
             setBusy(true);
             setFailed("");
             try { await onConfirm(); } catch (reason) { setFailed(String(reason)); setBusy(false); }
-          }}>{busy ? "Deleting…" : "Delete now"}</AlertDialogAction>
+          }}>{busy ? tr("Deleting…") : tr("Delete now")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -131,6 +134,7 @@ export function ArchivedBar({ purgeAt, reconcile, onRestore, onDeleteNow }: {
   onRestore: () => Promise<void>;
   onDeleteNow: () => void;
 }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const left = daysLeft(purgeAt);
@@ -138,20 +142,20 @@ export function ArchivedBar({ purgeAt, reconcile, onRestore, onDeleteNow }: {
     <div role="status" className="board-archived-bar">
       <Archive className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <p className="min-w-0 flex-1">
-        Archived. It reads only, and is removed for good on {purgeDay(purgeAt)}
-        {left > 0 && <span className="text-muted-foreground"> ({count(left, "day")} left)</span>}.
-        {reconcile?.state === "pending" && <span className="block text-muted-foreground">Stopping the Atoms, automations and routines that use it…</span>}
+        {tr("Archived. It reads only, and is removed for good on")} {purgeDay(purgeAt)}
+        {left > 0 && <span className="text-muted-foreground"> ({count(left, "day")} {tr("left)")}</span>}.
+        {reconcile?.state === "pending" && <span className="block text-muted-foreground">{tr("Stopping the Atoms, automations and routines that use it…")}</span>}
         {reconcile?.state === "failed" && <span role="alert" className="block text-destructive">
-          Couldn't stop everything that uses it yet: {reconcile.detail}. Carbon keeps trying.
+          {tr("Couldn't stop everything that uses it yet:")} {reconcile.detail}{tr(". Carbon keeps trying.")}
         </span>}
         {failed && <span role="alert" className="block text-destructive">{failed}</span>}
       </p>
-      <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={onDeleteNow}>Delete now</Button>
+      <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={onDeleteNow}>{tr("Delete now")}</Button>
       <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
         setBusy(true);
         setFailed("");
         try { await onRestore(); } catch (reason) { setFailed(String(reason)); } finally { setBusy(false); }
-      }}>{busy ? "Restoring…" : "Restore"}</Button>
+      }}>{busy ? tr("Restoring…") : tr("Restore")}</Button>
     </div>
   );
 }
@@ -164,6 +168,7 @@ export function RestoredNotes({ impact, act }: {
   impact: BoardChannelImpact;
   act: (command: string, args: Record<string, unknown>) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState<string>();
   const run = (key: string, command: string, args: Record<string, unknown>) => async () => {
@@ -188,11 +193,11 @@ export function RestoredNotes({ impact, act }: {
   ];
   if (!rows.length) return null;
   return (
-    <div className="board-restored-notes" aria-label="Stopped when this channel was archived">
+    <div className="board-restored-notes" aria-label={tr("Stopped when this channel was archived")}>
       {rows.map((row) => (
         <div key={row.key} className="board-restored-note">
           <p className="min-w-0 flex-1">{row.text}</p>
-          {row.dismiss && <Button size="xs" variant="ghost" disabled={busy === row.key} onClick={row.dismiss}>Dismiss</Button>}
+          {row.dismiss && <Button size="xs" variant="ghost" disabled={busy === row.key} onClick={row.dismiss}>{tr("Dismiss")}</Button>}
           <Button size="xs" variant="outline" disabled={busy === row.key} onClick={row.run}>{row.action}</Button>
         </div>
       ))}

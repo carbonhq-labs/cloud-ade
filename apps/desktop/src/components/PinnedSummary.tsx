@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Popover } from "radix-ui";
@@ -46,9 +47,10 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
   /// `sticky="always"` goes with it, since Radix otherwise keeps the content touching its trigger.
   boundary?: Element | null;
 }) {
+  const tr = useTranslate();
   const button = (
     <Button id="pinned-summary-toggle" variant="ghost" size="icon-sm"
-      aria-label="Toggle pinned summary" aria-pressed={open} aria-controls="pinned-summary"
+      aria-label={tr("Toggle pinned summary")} aria-pressed={open} aria-controls="pinned-summary"
       onClick={popover ? undefined : onToggle}
       className={cn("shrink-0 text-muted-foreground", open && "bg-accent text-foreground", className)}>
       <UnorderedList4Outline18 className="size-4.5" aria-hidden />
@@ -60,11 +62,11 @@ export function PinnedSummaryToggle({ open, onToggle, popover, onOpenChange, bou
         <TooltipTrigger asChild>
           {popover ? <Popover.Trigger asChild>{button}</Popover.Trigger> : button}
         </TooltipTrigger>
-        <TooltipContent>Toggle pinned summary</TooltipContent>
+        <TooltipContent>{tr("Toggle pinned summary")}</TooltipContent>
       </Tooltip>
       {popover && <Popover.Portal>
         <Popover.Content align="end" side="bottom" sideOffset={12} collisionPadding={12} collisionBoundary={boundary ?? undefined} sticky="always"
-          aria-label="Conversation details" className="summary-popover z-50 flex flex-col outline-none">
+          aria-label={tr("Conversation details")} className="summary-popover z-50 flex flex-col outline-none">
           {popover}
         </Popover.Content>
       </Popover.Portal>}
@@ -117,12 +119,12 @@ type Props = {
 const row = "flex min-h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-xs text-foreground/80 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 const SOURCE_ROWS = {
-  attachment: { icon: FileText, label: "Attachment" },
-  image: { icon: Image, label: "Image" },
-  link: { icon: Link, label: "Link" },
+  attachment: { icon: FileText, get label() { return translate("Attachment"); } },
+  image: { icon: Image, get label() { return translate("Image"); } },
+  link: { icon: Link, get label() { return translate("Link"); } },
   mcp: { icon: Globe, label: "MCP" },
-  search: { icon: Search, label: "Web search" },
-  web: { icon: Globe, label: "Web page" },
+  search: { icon: Search, get label() { return translate("Web search"); } },
+  web: { icon: Globe, get label() { return translate("Web page"); } },
 };
 
 type Reorder = ReturnType<typeof useDragReorder<SummarySectionId>>;
@@ -140,6 +142,7 @@ function SummarySection({ label, title, action, index, reorder, children }: {
   reorder: Reorder;
   children: ReactNode;
 }) {
+  const tr = useTranslate();
   const { drag, shown, start, commit, offset } = reorder;
   const held = drag?.from === index;
   const grip = shown.length > 1;
@@ -152,7 +155,7 @@ function SummarySection({ label, title, action, index, reorder, children }: {
         // Only the sections making room glide; the held one tracks the pointer exactly.
         drag && !held && "transition-transform duration-150 ease-out",
         held && "z-10 rounded-xl border-transparent bg-background shadow-(--shadow-button)")}>
-      {grip && <button type="button" data-grip aria-label={`Move ${label}`}
+      {grip && <button type="button" data-grip aria-label={tr("Move {{0}}", label)}
         onKeyDown={(event) => {
           const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
           if (!delta) return;
@@ -178,6 +181,7 @@ export default function PinnedSummary({
   canvases = [], onOpenCanvas, prs, prsLoading, prsError, subagents, crew, crewVisible = true, onCrewVisibleChange, todos = null, busy, liveTaskIds, sources, context, open, docked = false,
   inline = false, sections, onOpen, onManageSources, onHide,
 }: Props) {
+  const tr = useTranslate();
   const [allSources, setAllSources] = useState(false);
   const [previewImage, setPreviewImage] = useState<LightboxImage | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
@@ -212,56 +216,56 @@ export default function PinnedSummary({
   const trailing = reorder.shown.length > 1 ? TRAILING : undefined;
   /// Each section's body, drawn in the reader's order.
   const renderSection: Record<SummarySectionId, (at: { index: number; reorder: Reorder }) => ReactNode> = {
-    workspace: (at) => <SummarySection label="Workspace" {...at}>
+    workspace: (at) => <SummarySection label={tr("Workspace")} {...at}>
       <div className="flex min-h-8 min-w-0 items-center gap-2.5 px-2.5 text-xs text-foreground/80">
         {preview?.demo ? <preview.Machine sessionId={sessionId} display="summary" /> : <>
           <Monitor className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate" title={cwd}>{environment}</span>
         </>}
-        <span className={cn("max-w-32 truncate text-muted-foreground", trailing)} title={worktree ?? "Current checkout"}>{worktree ?? "Current checkout"}</span>
+        <span className={cn("max-w-32 truncate text-muted-foreground", trailing)} title={worktree ?? tr("Current checkout")}>{worktree ?? tr("Current checkout")}</span>
       </div>
       <OpenInButton path={cwd} variant="details" />
     </SummarySection>,
-    git: (at) => <SummarySection label="Branch and changes" {...at}>
-      {visible("branch") && branch && <div className="flex min-h-8 min-w-0 items-center gap-2.5 px-2.5 text-xs text-foreground/80" aria-label={`Branch: ${branch}`}>
+    git: (at) => <SummarySection label={tr("Branch and changes")} {...at}>
+      {visible("branch") && branch && <div className="flex min-h-8 min-w-0 items-center gap-2.5 px-2.5 text-xs text-foreground/80" aria-label={tr("Branch: {{0}}", branch)}>
         <GitBranch className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate" title={branch}>{branch}</span>
       </div>}
       {visible("changes") && <button type="button" className={row} onClick={() => onOpen("changes")}>
         <FileDiff className="size-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Changes</span>
+        <span className="flex-1">{tr("Changes")}</span>
         <span className={cn("flex", !(visible("branch") && branch) && trailing)}>
-          {changesError ? <span className="text-muted-foreground">Unavailable</span>
-            : changesLoading && !changes ? <span className="text-muted-foreground">Reading…</span>
+          {changesError ? <span className="text-muted-foreground">{tr("Unavailable")}</span>
+            : changesLoading && !changes ? <span className="text-muted-foreground">{tr("Reading…")}</span>
             : <span className="flex gap-1.5 font-mono tabular-nums"><span className={changes?.added ? "text-accent-add" : "text-muted-foreground"}>+{changes?.added ?? 0}</span><span className={changes?.removed ? "text-destructive" : "text-muted-foreground"}>-{changes?.removed ?? 0}</span></span>}
         </span>
       </button>}
     </SummarySection>,
-    prs: (at) => <SummarySection label="Pull requests" title="Pull requests" {...at}>
+    prs: (at) => <SummarySection label={tr("Pull requests")} title={tr("Pull requests")} {...at}>
       {(allPrs ? prs : prs.slice(0, 1)).map((pr) => <button type="button" key={pr.number} className={row} onClick={() => onOpen("pr")}>
         <PrStateIcon pr={pr} className="size-4" />
         <span className="truncate" title={pr.title}>{pr.title}</span>
       </button>)}
       {!prs.length && <button type="button" className={cn(row, "text-muted-foreground")} onClick={() => onOpen("pr")}>
-        {prsLoading ? "Looking for pull requests…" : "Pull requests unavailable"}
+        {prsLoading ? tr("Looking for pull requests…") : tr("Pull requests unavailable")}
       </button>}
       {prs.length > 1 && <button type="button" className={cn(row, "text-muted-foreground")} onClick={() => setAllPrs((value) => !value)} aria-expanded={allPrs}>
-        {allPrs ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{allPrs ? "Show less" : `Show ${prs.length - 1} more`}
+        {allPrs ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{allPrs ? tr("Show less") : tr("Show {{0}} more", prs.length - 1)}
       </button>}
     </SummarySection>,
-    canvases: (at) => <SummarySection label="Design canvases" title="Design canvases" {...at}>
+    canvases: (at) => <SummarySection label={tr("Design canvases")} title={tr("Design canvases")} {...at}>
       {canvases.map(file => <button key={canvasKey(file)} type="button" className={row} onClick={() => onOpenCanvas?.(file)}>
         <PenNib2Outline18 className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate" title={canvasPath(file)}>{[file.folder, file.name].filter(Boolean).join("/")}</span>
       </button>)}
     </SummarySection>,
-    crew: (at) => <SummarySection label="Crew" title="Crew" {...at}>{crew}</SummarySection>,
-    tasks: (at) => tasks && <SummarySection label="Tasks" title="Tasks" {...at} action={<span className="text-xs tabular-nums text-muted-foreground">
+    crew: (at) => <SummarySection label={tr("Crew")} title={tr("Crew")} {...at}>{crew}</SummarySection>,
+    tasks: (at) => tasks && <SummarySection label={tr("Tasks")} title={tr("Tasks")} {...at} action={<span className="text-xs tabular-nums text-muted-foreground">
       {tasks.filter((todo) => todo.status === "completed").length}/{tasks.length}
     </span>}>
       <div className="px-2.5 py-1"><TodoList todos={tasks} live={busy} dense /></div>
     </SummarySection>,
-    subagents: (at) => <SummarySection label="Subagents" title="Subagents" {...at}>
+    subagents: (at) => <SummarySection label={tr("Subagents")} title={tr("Subagents")} {...at}>
       <button type="button" className={row} onClick={() => onOpen("more")}>
         <span className="flex shrink-0 gap-0.5">
           {subagents.slice(0, 3).map((run) => <SubagentAvatar key={run.id} seed={run.id}
@@ -270,9 +274,9 @@ export default function PinnedSummary({
         <span>{[running > 0 && `${running} running`, done > 0 && `${done} done`, unfinished > 0 && `${unfinished} unfinished`].filter(Boolean).join(" · ")}</span>
       </button>
     </SummarySection>,
-    sources: (at) => <SummarySection label="Sources" title="Sources" {...at} action={onManageSources && <Tooltip>
-      <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Manage MCP servers" onClick={onManageSources} className="-mr-1.5 text-muted-foreground"><Plus className="size-4" /></Button></TooltipTrigger>
-      <TooltipContent>Manage MCP servers</TooltipContent>
+    sources: (at) => <SummarySection label={tr("Sources")} title={tr("Sources")} {...at} action={onManageSources && <Tooltip>
+      <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" aria-label={tr("Manage MCP servers")} onClick={onManageSources} className="-mr-1.5 text-muted-foreground"><Plus className="size-4" /></Button></TooltipTrigger>
+      <TooltipContent>{tr("Manage MCP servers")}</TooltipContent>
     </Tooltip>}>
       {(allSources ? sources : sources.slice(0, 3)).map((source) => {
         const { icon: Icon, label } = SOURCE_ROWS[source.kind];
@@ -304,7 +308,7 @@ export default function PinnedSummary({
         return <div key={source.id} className="flex min-h-8 items-center gap-2.5 px-2.5 py-1 text-xs text-foreground/80">{content}</div>;
       })}
       {sources.length > 3 && <button type="button" className={cn(row, "text-muted-foreground")} onClick={() => setAllSources((value) => !value)} aria-expanded={allSources}>
-        {allSources ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{allSources ? "Show less" : `View all (${sources.length})`}
+        {allSources ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}{allSources ? tr("Show less") : tr("View all ({{0}})", sources.length)}
       </button>}
       {previewImage && <ImageLightbox images={[previewImage]} index={imageOpen ? 0 : null}
         onIndex={() => {}} onClose={() => setImageOpen(false)}
@@ -314,7 +318,7 @@ export default function PinnedSummary({
           previewTrigger.current.focus();
         }} />}
     </SummarySection>,
-    context: (at) => <SummarySection label="Context window" title="Context window" {...at}>
+    context: (at) => <SummarySection label={tr("Context window")} title={tr("Context window")} {...at}>
       <ContextDetails breakdown={breakdown} total={context} />
     </SummarySection>,
   };
@@ -323,7 +327,7 @@ export default function PinnedSummary({
     requestAnimationFrame(() => document.getElementById("pinned-summary-toggle")?.focus());
   };
   return (
-    <section id={inline ? undefined : "pinned-summary"} aria-label="Pinned summary"
+    <section id={inline ? undefined : "pinned-summary"} aria-label={tr("Pinned summary")}
       className={cn(!inline && "min-h-0 overflow-y-auto", inline ? undefined : docked ? "flex-1" : "rounded-2xl bg-background")}
       onContextMenu={(event) => {
         if (!event.currentTarget.contains(event.target as Node) || window.getSelection()?.toString()) return;
@@ -334,12 +338,12 @@ export default function PinnedSummary({
         <span className="truncate text-xs text-muted-foreground" title={project ?? undefined}>{project}</span>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="Summary options" className="text-muted-foreground">
+            <Button variant="ghost" size="icon-xs" aria-label={tr("Summary options")} className="text-muted-foreground">
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>Show in conversation details</DropdownMenuLabel>
+            <DropdownMenuLabel>{tr("Show in conversation details")}</DropdownMenuLabel>
             {SUMMARY_ITEMS.map((item) => <DropdownMenuCheckboxItem key={item.id}
               checked={visible(item.id)} onSelect={(event) => event.preventDefault()}
               onCheckedChange={(checked) => setItems((prev) => setSummaryItem(prev, item.id, checked))}>
@@ -347,18 +351,18 @@ export default function PinnedSummary({
             </DropdownMenuCheckboxItem>)}
             {crew && <DropdownMenuCheckboxItem checked={crewVisible}
               onSelect={(event) => event.preventDefault()} onCheckedChange={onCrewVisibleChange}>
-              Crew
+              {tr("Crew")}
             </DropdownMenuCheckboxItem>}
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={SUMMARY_ITEMS.every((item) => visible(item.id) === item.defaultVisible) && (!crew || crewVisible) && summaryOrder(savedOrder).every((id, i) => id === SUMMARY_SECTIONS[i])}
-              onSelect={() => { setItems({}); setSavedOrder([]); onCrewVisibleChange?.(true); }}>Reset to default</DropdownMenuItem>
-            {onHide && <DropdownMenuItem onSelect={hide}>Hide pinned summary</DropdownMenuItem>}
+              onSelect={() => { setItems({}); setSavedOrder([]); onCrewVisibleChange?.(true); }}>{tr("Reset to default")}</DropdownMenuItem>
+            {onHide && <DropdownMenuItem onSelect={hide}>{tr("Hide pinned summary")}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
       <div ref={reorder.list}>
         {reorder.shown.map((id, index) => <Fragment key={id}>{renderSection[id]({ index, reorder })}</Fragment>)}
-        {empty && <div className="p-2"><button type="button" className={row} onClick={() => setMenuOpen(true)}><SlidersHorizontal className="size-4" />Choose what to show</button></div>}
+        {empty && <div className="p-2"><button type="button" className={row} onClick={() => setMenuOpen(true)}><SlidersHorizontal className="size-4" />{tr("Choose what to show")}</button></div>}
       </div>
     </section>
   );

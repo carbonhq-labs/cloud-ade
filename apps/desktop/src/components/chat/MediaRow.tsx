@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { fileSrc } from "@/lib/transport";
 import { useState } from "react";
 
@@ -19,6 +20,7 @@ const MAX_SHOWN = 3;
 /// a stretch can hold a dozen screenshots and a dozen at reading size is a
 /// scroll standing in for one line.
 export default function MediaRow({ media }: { media: Media[] }) {
+  const tr = useTranslate();
   const onServer = useSessionPath();
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
@@ -49,7 +51,7 @@ export default function MediaRow({ media }: { media: Media[] }) {
           key={i}
           type="button"
           onClick={() => setOpenIndex(i)}
-          aria-label={item.video ? `Play ${item.name}` : `Open ${item.name}`}
+          aria-label={item.video ? tr("Play {{0}}", item.name) : tr("Open {{0}}", item.name)}
           className="size-20 cursor-zoom-in overflow-hidden rounded-md border border-border transition-opacity hover:opacity-90"
         >
           <Thumb item={item} className="size-full" />
@@ -60,7 +62,7 @@ export default function MediaRow({ media }: { media: Media[] }) {
         <button
           type="button"
           onClick={() => setOpenIndex(MAX_SHOWN)}
-          aria-label={`Show ${hidden} more`}
+          aria-label={tr("Show {{0}} more", hidden)}
           className="size-20 rounded-md bg-card text-chat text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           +{hidden}

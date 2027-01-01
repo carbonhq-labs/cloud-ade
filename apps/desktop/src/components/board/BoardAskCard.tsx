@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import PermissionRequest from "@/components/chat/PermissionRequest";
 import QuestionRequest from "@/components/chat/QuestionRequest";
 import SecretRequest from "@/components/chat/SecretRequest";
@@ -23,12 +24,13 @@ export function BoardAskCard({ postId, ask, onOpenSession, onOpenPlan, onError }
   onOpenPlan?: (sessionId: string) => void;
   onError: (error: unknown) => void;
 }) {
+  const tr = useTranslate();
   const claimed = useAskClaimed(ask.sessionId, ask.requestId);
   useEffect(() => void saveBoardPlan(ask), [ask]);
   const answer = (body: Record<string, unknown>) => answerBoardAsk(postId, ask, body, onError);
   const answered = claimed || ask.status.state === "answering";
   const from = ask.task
-    ? <p className="text-ui text-muted-foreground">From{" "}
+    ? <p className="text-ui text-muted-foreground">{tr("From")}{" "}
       {onOpenSession
         ? <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => onOpenSession(ask.sessionId)}>{ask.task}</button>
         : <span className="font-medium text-foreground">{ask.task}</span>}

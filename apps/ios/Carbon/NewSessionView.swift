@@ -70,10 +70,10 @@ struct NewSessionView: View {
             }
             .page()
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("New session")
+            .navigationTitle(localized("New session"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(localized("Cancel")) { dismiss() } }
                 // In the bar rather than the card, so it stays in reach once the picks are scrolled to.
                 if !connected.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
@@ -81,10 +81,10 @@ struct NewSessionView: View {
                             Haptic.tap()
                             Task { await start() }
                         } label: {
-                            if sending { ProgressView() } else { Text("Start") }
+                            if sending { ProgressView() } else { Text(localized("Start")) }
                         }
                         .disabled(!ready)
-                        .accessibilityLabel("Start")
+                        .accessibilityLabel(localized("Start"))
                     }
                 }
             }
@@ -95,16 +95,16 @@ struct NewSessionView: View {
             .onChange(of: modelsKey) { modelId = Picks.usableModel(list, remembered, harness); agentOptionNotice = nil }
             .task(id: projectPath) { await loadBranches() }
             .confirmationDialog(
-                "\(branches?.dirty ?? 0) uncommitted \(branches?.dirty == 1 ? "file" : "files")",
+                localized("{{0}} uncommitted {{1}}", branches?.dirty ?? 0, branches?.dirty == 1 ? "file" : "files"),
                 isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
                 titleVisibility: .visible
             ) {
                 if let s = switching {
-                    Button("Stash changes") { Task { await checkout(s.server, s.cwd, s.target, stash: true) } }
-                    Button("Bring changes") { Task { await checkout(s.server, s.cwd, s.target, stash: false) } }
+                    Button(localized("Stash changes")) { Task { await checkout(s.server, s.cwd, s.target, stash: true) } }
+                    Button(localized("Bring changes")) { Task { await checkout(s.server, s.cwd, s.target, stash: false) } }
                 }
             } message: {
-                Text("Switching to \(switching?.target ?? ""). Bring moves them with you; Stash keeps them here, saved for later.")
+                Text(localized("Switching to {{0}}. Bring moves them with you; Stash keeps them here, saved for later.", switching?.target ?? ""))
             }
         }
         // Leaving mid-recording keeps what was said, in the draft the sheet keeps too.
@@ -115,8 +115,8 @@ struct NewSessionView: View {
 
     /// No server to start one on: the list explains which and why, so this only points there.
     private var noServer: some View {
-        EmptyState(title: "No server connected",
-                   message: store.servers.isEmpty ? "Add a server first, in Settings." : "Sessions start once a server connects. The list shows what each one is waiting on.") {
+        EmptyState(title: localized("No server connected"),
+                   message: store.servers.isEmpty ? localized("Add a server first, in Settings.") : localized("Sessions start once a server connects. The list shows what each one is waiting on.")) {
             Orb(store.servers.isEmpty ? .loading : .reconnecting, size: 40)
         }
     }
@@ -131,12 +131,12 @@ struct NewSessionView: View {
 
             Section {
                 if connected.count > 1 {
-                    Picker("Server", selection: Binding(get: { server }, set: { pickedServer = $0 })) {
+                    Picker(localized("Server"), selection: Binding(get: { server }, set: { pickedServer = $0 })) {
                         ForEach(connected) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
                 if !projects.isEmpty {
-                    Picker("Project", selection: $projectPath) {
+                    Picker(localized("Project"), selection: $projectPath) {
                         ForEach(projects, id: \.path) { Text($0.name).tag(Optional($0.path)) }
                     }
                 }
@@ -147,21 +147,21 @@ struct NewSessionView: View {
                             projectPath = newest(list)
                         }
                     } label: {
-                        Label("Attach project…", systemImage: "plus")
+                        Label(localized("Attach project…"), systemImage: "plus")
                     }
-                    .accessibilityLabel("Attach project…")
+                    .accessibilityLabel(localized("Attach project…"))
                 }
                 // Both describe a repo, so neither means anything until one is picked.
                 if projectPath != nil {
-                    Toggle("Worktree", isOn: $worktree).tint(Theme.accent)
+                    Toggle(localized("Worktree"), isOn: $worktree).tint(Theme.accent)
                     if worktree {
                         // A worktree forks from the remote's default branch whatever is
                         // checked out, so a branch picker here would promise nothing.
                         if let base = branches?.defaultBase {
-                            LabeledContent("From") { Text(base).font(Theme.Font.mono) }
+                            LabeledContent(localized("From")) { Text(base).font(Theme.Font.mono) }
                         }
                     } else if let branches, !branches.branches.isEmpty {
-                        Picker("Branch", selection: Binding(
+                        Picker(localized("Branch"), selection: Binding(
                             get: { branches.current ?? "" },
                             set: { target in Task { await pickBranch(target) } }
                         )) {
@@ -170,12 +170,12 @@ struct NewSessionView: View {
                     }
                 }
             } header: {
-                GroupLabel("Where")
+                GroupLabel(localized("Where"))
             }
             .listRowBackground(Theme.card)
 
             Section {
-                Picker("Agent", selection: $harness) {
+                Picker(localized("Agent"), selection: $harness) {
                     ForEach(agents, id: \.harness) { a in
                         Text(a.available ? a.label : "\(a.label) (unavailable)").tag(a.harness)
                     }
@@ -192,34 +192,34 @@ struct NewSessionView: View {
                         return !options.contains { $0.id == id && $0.options.contains { $0.value == value } }
                     }, id: \.self) { id in
                         Text("\(selectedAgentOptions[id] ?? id)\(options.isEmpty ? " selected; confirmed when the session opens." : " is no longer offered.")").foregroundStyle(Theme.destructive)
-                        Button("Use agent default") { resetAgentOption(id) }
+                        Button(localized("Use agent default")) { resetAgentOption(id) }
                     }
                     if !selectedAgentOptions.isEmpty {
-                        Button("Use agent default") { resetAgentOptions() }
+                        Button(localized("Use agent default")) { resetAgentOptions() }
                     }
                 } else {
-                    Picker("Model", selection: Binding(get: { modelId }, set: pickModel)) {
+                    Picker(localized("Model"), selection: Binding(get: { modelId }, set: pickModel)) {
                         if Picks.defaultModel[harness]?.isEmpty ?? false {
-                            Text("Default").tag("")
+                            Text(localized("Default")).tag("")
                         }
                         ForEach(list, id: \.id) { Text($0.label).tag($0.id) }
                     }
                     if let model, !model.efforts.isEmpty {
-                        Picker("Effort", selection: Binding(get: { effort ?? "" }, set: pickEffort)) {
+                        Picker(localized("Effort"), selection: Binding(get: { effort ?? "" }, set: pickEffort)) {
                             ForEach(model.efforts, id: \.self) { Text(Picks.effortLabels[$0] ?? $0).tag($0) }
                         }
                     }
                 }
                 if Picks.offersFast(harness, model) {
-                    Toggle("Fast mode", isOn: $fast).tint(Theme.accent)
+                    Toggle(localized("Fast mode"), isOn: $fast).tint(Theme.accent)
                 }
                 if Picks.offersStances(harness) {
-                    Picker("Permissions", selection: Binding(get: { Picks.stanceFor(harness, stance) }, set: { stance = $0 })) {
+                    Picker(localized("Permissions"), selection: Binding(get: { Picks.stanceFor(harness, stance) }, set: { stance = $0 })) {
                         ForEach(Picks.stances.filter { Picks.honours(harness, $0.0) }, id: \.0) { Text($0.1).tag($0.0) }
                     }
                 }
             } header: {
-                GroupLabel("Agent")
+                GroupLabel(localized("Agent"))
             } footer: {
                 if Picks.isAcp(harness), let agentOptionNotice { Text(agentOptionNotice) }
                 if let agent, !agent.available {
@@ -245,7 +245,7 @@ struct NewSessionView: View {
                     // Only while a read left the form short; a failed Start is retried with Start.
                     if agents.isEmpty || list.isEmpty {
                         Spacer(minLength: Theme.Space.s)
-                        Button("Retry") {
+                        Button(localized("Retry")) {
                             Task {
                                 await loadServer()
                                 await loadModels()
@@ -265,12 +265,12 @@ struct NewSessionView: View {
                     .padding(.horizontal, Theme.Space.l)
                     .padding(.top, Theme.Space.m)
             }
-            TextField("What should it do?", text: draft, axis: .vertical)
+            TextField(localized("What should it do?"), text: draft, axis: .vertical)
                 .lineLimit(4...12)
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.text)
                 .padding(Theme.Space.l)
-                .accessibilityLabel("Prompt")
+                .accessibilityLabel(localized("Prompt"))
             if dictating {
                 DictationBar(draft: .newSession)
                     .padding(Theme.Space.s)
@@ -355,7 +355,7 @@ struct NewSessionView: View {
         guard !stale.isEmpty else { return }
         for key in stale.keys { agentOptionPicks.removeValue(forKey: key) }
         Prefs.set(agentOptionPicks, "agentOptions")
-        if key == modelsKey { agentOptionNotice = "The agent no longer offers \(stale.values.sorted().joined(separator: ", ")). Using its default." }
+        if key == modelsKey { agentOptionNotice = localized("The agent no longer offers {{0}}. Using its default.", stale.values.sorted().joined(separator: ", ")) }
     }
 
     private func loadServer() async {
@@ -545,17 +545,17 @@ struct AttachProjectView: View {
             if let u = unavailable, u.kind == "no_cli" || u.kind == "not_authenticated" {
                 missingCli(u.kind)
             } else if let u = unavailable {
-                Text(sentence(u.detail ?? "Couldn't read repositories.")).foregroundStyle(Theme.destructive)
+                Text(sentence(u.detail ?? localized("Couldn't read repositories."))).foregroundStyle(Theme.destructive)
             } else if repos == nil {
-                Label { Text("Reading your repositories…") } icon: { Orb(.loading) }
+                Label { Text(localized("Reading your repositories…")) } icon: { Orb(.loading) }
                     .foregroundStyle(Theme.secondary)
             } else if shown.isEmpty {
-                Text(repos!.isEmpty ? "No repositories." : "No repository matches.").foregroundStyle(Theme.secondary)
+                Text(repos!.isEmpty ? localized("No repositories.") : localized("No repository matches.")).foregroundStyle(Theme.secondary)
             } else {
                 Section {
                     ForEach(shown, id: \.slug) { row($0) }
                 } footer: {
-                    Text("Repositories not on \(place) yet clone into ~/carbon there.")
+                    Text(localized("Repositories not on {{0}} yet clone into ~/carbon there.", place))
                         .font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
                 }
             }
@@ -564,35 +564,35 @@ struct AttachProjectView: View {
             }
         }
         .themedList()
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search repositories")
-        .navigationTitle("Attach project")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: localized("Search repositories"))
+        .navigationTitle(localized("Attach project"))
         .toolbar {
             ToolbarItem(placement: .bottomBar) {
-                Button("Enter path") { typing = true }.disabled(cloning != nil)
+                Button(localized("Enter path")) { typing = true }.disabled(cloning != nil)
             }
         }
         // A question rather than a toolbar Attach: an active search hides the
         // navigation bar, and with it any button there.
-        .confirmationDialog("Clone \(confirming?.slug ?? "")?", isPresented: Binding(
+        .confirmationDialog(localized("Clone {{0}}?", confirming?.slug ?? ""), isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }
         ), titleVisibility: .visible, presenting: confirming) { r in
-            Button("Clone into ~/carbon") { Task { await clone(r) } }
+            Button(localized("Clone into ~/carbon")) { Task { await clone(r) } }
         } message: { _ in
-            Text("It clones on \(place), with gh.")
+            Text(localized("It clones on {{0}}, with gh.", place))
         }
-        .alert("Folder on \(place)", isPresented: $typing) {
+        .alert(localized("Folder on {{0}}", place), isPresented: $typing) {
             TextField("~/code/project", text: $path)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Attach") { Task { await attach("add_project", ["path": .string(path.trimmingCharacters(in: .whitespaces))]) } }
+            Button(localized("Cancel"), role: .cancel) {}
+            Button(localized("Attach")) { Task { await attach("add_project", ["path": .string(path.trimmingCharacters(in: .whitespaces))]) } }
         }
         .task { await read() }
     }
 
     private func row(_ r: GithubRepo) -> some View {
         let here = r.path.map { attached.contains($0) } ?? false
-        let mark = r.path == nil ? nil : here ? "Attached" : "Cloned"
+        let mark = r.path == nil ? nil : here ? localized("Attached") : localized("Cloned")
         // One already on the server attaches at once; anything else asks first,
         // since a clone is too big to start on a stray tap.
         return Button {
@@ -606,7 +606,7 @@ struct AttachProjectView: View {
                         if let mark { Text(mark).font(Theme.Font.micro).foregroundStyle(.secondary) }
                     }
                     if cloning == r.slug {
-                        Text(store.cloneProgress[server]?[r.slug] ?? "Cloning…")
+                        Text(store.cloneProgress[server]?[r.slug] ?? localized("Cloning…"))
                             .font(Theme.Font.micro).foregroundStyle(.secondary).lineLimit(1)
                     } else if let d = r.description {
                         Text(d).font(Theme.Font.micro).foregroundStyle(.secondary).lineLimit(2)
@@ -624,17 +624,17 @@ struct AttachProjectView: View {
         let command = kind == "no_cli" ? "carbon setup" : "gh auth login"
         return Section {
             Text(kind == "no_cli"
-                 ? "Carbon lists your repositories through GitHub's CLI, which is not on \(place). Run this there:"
-                 : "GitHub's CLI on \(place) is not logged in. Run this there:")
+                 ? localized("Carbon lists your repositories through GitHub's CLI, which is not on {{0}}. Run this there:", place)
+                 : localized("GitHub's CLI on {{0}} is not logged in. Run this there:", place))
             Button {
                 UIPasteboard.general.string = command
             } label: {
                 Label(command, systemImage: "doc.on.doc").font(.body.monospaced())
             }
-            Button(loading ? "Looking…" : "Recheck") { Task { await recheck(kind) } }
+            Button(loading ? localized("Looking…") : localized("Recheck")) { Task { await recheck(kind) } }
                 .disabled(loading)
             if stillMissing {
-                Text("Still no gh — Carbon looks where your login shell looks.").foregroundStyle(.secondary)
+                Text(localized("Still no gh — Carbon looks where your login shell looks.")).foregroundStyle(.secondary)
             }
         }
     }

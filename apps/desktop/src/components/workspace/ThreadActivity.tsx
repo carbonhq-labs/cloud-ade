@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { DotState } from "./marks/dotMotions";
 import { useStreamingKind } from "@/hooks/useStreamingBlock";
 import { useSessionDerived } from "@/lib/sessionStore";
@@ -15,12 +16,13 @@ export function ThreadActivity({ sessionId, state = "working", label, size = 11,
 }
 
 export function AtomProgress({ sessionId }: { sessionId: string }) {
+  const tr = useTranslate();
   const activity = useSessionDerived(sessionId, activityOf);
   const stream = useStreamingKind(sessionId);
   const state = stream === "thinking" ? "reasoning" : activity;
   const label = state === "editing" ? "Editing" : stream === "tool" || state === "running" ? "Working" : "Thinking";
   return <span className="atom-progress" role="status">
-    <span className="thread-shine">{label}</span>
+    <span className="thread-shine">{tr(label)}</span>
     <ThreadActivity state={label === "Thinking" ? "reasoning" : state}/>
   </span>;
 }

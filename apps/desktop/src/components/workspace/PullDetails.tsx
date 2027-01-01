@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { hiddenFile, useHiddenFiles } from "@/lib/viewPreferences";
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, MessageSquare, Settings, X } from "lucide-react";
@@ -40,21 +41,22 @@ export function checkLabel(pr: PullRequest) {
 }
 
 function BranchStats({ pr, files, onDiff }: { pr: PullRequest; files?: PullInfo["files"]; onDiff: () => void }) {
+  const tr = useTranslate();
   const [selected] = useHiddenFiles();
   const hidden = files?.nodes.filter(f => hiddenFile(f.path, selected)) ?? [];
   const added = hidden.reduce((n, f) => n + f.additions, 0);
   const removed = hidden.reduce((n, f) => n + f.deletions, 0);
   return <Tooltip>
     <TooltipTrigger asChild>
-      <button className="pull-stats" aria-label={"View diff for " + pr.changedFiles + " files"} onClick={onDiff}>
+      <button className="pull-stats" aria-label={(tr("View diff for") + " ") + pr.changedFiles + (" " + tr("files"))} onClick={onDiff}>
         <span>+{pr.additions - added}</span><span>−{pr.deletions - removed}</span>
       </button>
     </TooltipTrigger>
     <TooltipContent side="bottom" className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-xs">
       {files && files.nodes.length === files.totalCount && files.totalCount === pr.changedFiles ? <>
-        <span>Code</span><span className="text-accent-add">+{pr.additions - added}</span><span className="text-destructive">−{pr.deletions - removed}</span>
-        <span>Hidden · {hidden.length} files</span><span>+{added}</span><span>−{removed}</span>
-      </> : <span>{pr.changedFiles} files changed</span>}
+        <span>{tr("Code")}</span><span className="text-accent-add">+{pr.additions - added}</span><span className="text-destructive">−{pr.deletions - removed}</span>
+        <span>{tr("Hidden ·")} {hidden.length} {tr("files")}</span><span>+{added}</span><span>−{removed}</span>
+      </> : <span>{pr.changedFiles} {tr("files changed")}</span>}
     </TooltipContent>
   </Tooltip>;
 }
@@ -63,6 +65,7 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
   pr: PullRequest; info?: PullInfo; children: ReactNode; copy: (value: string) => void;
   onChecks: () => void; onDiff: () => void; status: ReactNode;
 }) {
+  const tr = useTranslate();
   const data = useContext(WorkspaceData);
   const open = useContext(PreviewNavigation);
   const Machine = useWorkspacePreview()?.Machine;
@@ -76,32 +79,32 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
   return <>
     <PullHeading pr={pr} info={info}/>
     <div className="pull-grid">
-      <span><GitPullRequest/>Status</span>
+      <span><GitPullRequest/>{tr("Status")}</span>
       <div>{status}</div>
-      <span><CircleCheck/>Checks</span>
+      <span><CircleCheck/>{tr("Checks")}</span>
       <div>{checks.total ? <button onClick={onChecks}>
         {checks.failed ? <X className="text-destructive"/> : checks.pending ? <CircleDashed className="animate-spin"/> :
           checks.passed === checks.total ? <Check className="text-accent-add"/> : <CircleDashed/>}
         {checkLabel(pr)}
-      </button> : <span className="pull-secondary">No checks yet</span>}</div>
-      <span><GitBranch/>Branch</span>
-      <div><button aria-label="Copy branch name" className="min-w-0" onClick={() => copy(pr.headRefName)}><span className="truncate">{pr.headRefName}</span></button>
+      </button> : <span className="pull-secondary">{tr("No checks yet")}</span>}</div>
+      <span><GitBranch/>{tr("Branch")}</span>
+      <div><button aria-label={tr("Copy branch name")} className="min-w-0" onClick={() => copy(pr.headRefName)}><span className="truncate">{pr.headRefName}</span></button>
         <ChevronRight className="pull-secondary"/><span className="truncate">{pr.baseRefName}</span>
         <BranchStats pr={pr} files={info?.files} onDiff={onDiff}/>
       </div>
       {children}
-      {thread && <><span><MessageSquare/>Thread</span><div>
+      {thread && <><span><MessageSquare/>{tr("Thread")}</span><div>
         <button className="min-w-0" onClick={() => open(thread.sessionId)}>
           {Machine && <Machine sessionId={thread.sessionId} display="icon"/>}
           <span className="truncate">{thread.title || thread.branch}</span>
           {(data?.status[thread.sessionId] ?? thread.status) === "in_progress" && <ThreadActivity sessionId={thread.sessionId}/>}
         </button>
       </div></>}
-      <span><CircleDashed/>Issue</span>
+      <span><CircleDashed/>{tr("Issue")}</span>
       <div className="pull-secondary flex-wrap">
         {issues.map(i => <button key={i.url} aria-label={i.title} onClick={() => void openUrl(i.url)}>#{i.number}</button>)}
         {linked.map(i => <button key={i.id} onClick={e => openIssue(i,e)}>{i.identifier}</button>)}
-        {!issues.length && !linked.length && (info?.closingIssuesReferences ? "No issues" : "Unavailable")}
+        {!issues.length && !linked.length && (info?.closingIssuesReferences ? tr("No issues") : tr("Unavailable"))}
       </div>
     </div>
     {pr.state === "OPEN" && readiness.detail && <p className="pull-secondary mb-4">{readiness.detail}</p>}
@@ -110,7 +113,7 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
         <Markdown>{body}</Markdown>
       </div>
       {body.length >= 700 && <button className="pull-secondary mt-2" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {expanded ? "Show less" : "Show more"}<ChevronDown className={expanded ? "rotate-180" : ""}/>
+        {expanded ? tr("Show less") : tr("Show more")}<ChevronDown className={expanded ? "rotate-180" : ""}/>
       </button>}
     </div>}
   </>;
@@ -149,14 +152,15 @@ export function useReviewGuide(pr: PullRequest, active: boolean) {
 }
 
 export function PullReview({ pr }: { pr: PullRequest }) {
+  const tr = useTranslate();
   const { w, overview, project } = useReviewProject(pr);
   return <details className="pull-section" open>
     <summary>Carbon Review <ChevronDown/></summary>
     {project && w && overview && pr.state === "OPEN"
       ? <ReviewForm key={w.id + "/" + project.id} w={w} overview={overview} project={project} pull={pr.number}/>
       : <div className="pull-review">
-        <span>Carbon review unavailable for this {pr.state === "OPEN" ? "repository" : "pull request"}.</span>
-        <button className="pull-blue" onClick={() => openCloudSettings.emit("workspaceReviews")}><Settings/>Review settings</button>
+        <span>{tr("Carbon review unavailable for this")} {pr.state === "OPEN" ? tr("repository") : tr("pull request")}.</span>
+        <button className="pull-blue" onClick={() => openCloudSettings.emit("workspaceReviews")}><Settings/>{tr("Review settings")}</button>
       </div>}
   </details>;
 }
@@ -164,6 +168,7 @@ export function PullReview({ pr }: { pr: PullRequest }) {
 export function PullActivity({ pr, info, filter, setFilter, render }: {
   pr: PullRequest; info?: PullInfo; filter: string; setFilter: (value: string) => void; render: (comment: PrComment) => ReactNode;
 }) {
+  const tr = useTranslate();
   const rows: { date: string; id: string; content: ReactNode }[] = [];
   function event(date: string, icon: ReactNode, body: ReactNode, id: string) {
     rows.push({ date, id, content: <div className="pull-event">{icon}<span>{body} <span>· {relativeTime(date)}</span></span></div> });
@@ -173,7 +178,7 @@ export function PullActivity({ pr, info, filter, setFilter, render }: {
     for (const { commit } of info?.commits?.nodes ?? []) {
       const url = pr.url + "/commits/" + commit.oid;
       event(commit.committedDate, <GitCommitHorizontal/>, <>
-        {commit.author?.user?.login || commit.author?.name} committed {commit.messageHeadline}{" "}
+        {commit.author?.user?.login || commit.author?.name} {tr("committed")} {commit.messageHeadline}{" "}
         <button className="pull-blue" onClick={() => void openUrl(url)}>{commit.oid.slice(0,7)}</button>
       </>, commit.oid);
     }
@@ -187,10 +192,10 @@ export function PullActivity({ pr, info, filter, setFilter, render }: {
   }
   rows.sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
   return <section className="pull-section">
-    <div className="pull-filters"><span>Activity</span>
+    <div className="pull-filters"><span>{tr("Activity")}</span>
       {["All","Comments","Agents & bots"].map(f => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f}</button>)}
     </div>
     {rows.map(row => <div key={row.id}>{row.content}</div>)}
-    {!rows.length && <p className="py-4 text-center">{filter === "Agents & bots" ? "No agent activity yet" : "No comments yet"}</p>}
+    {!rows.length && <p className="py-4 text-center">{filter === "Agents & bots" ? tr("No agent activity yet") : tr("No comments yet")}</p>}
   </section>;
 }

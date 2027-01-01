@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { ChevronDown, Cloud, Laptop, Server } from "lucide-react";
 
@@ -34,6 +35,7 @@ export default function NewAtomDialog({ act, harness, agents: localAgents, onClo
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
+  const tr = useTranslate();
   const { overview: account, w } = useCloudAccount(true);
   const { machines, cloud: offersCloud, workspace } = useAtomMachines();
   const [place, setPlace] = useState<string>(LOCAL);
@@ -118,12 +120,12 @@ Read the original conversation for context with \`carbon session read ${source.s
   if (created) return (
     <Dialog open onOpenChange={open => !open && !busy && onClose()}>
       <DialogContent aria-describedby={undefined} className="max-w-sm" dismissible={!busy} showClose={!busy}>
-        <DialogTitle>Save thread context</DialogTitle>
-        <p className="text-ui">The Atom was created. Its link to the original thread could not be saved.</p>
+        <DialogTitle>{tr("Save thread context")}</DialogTitle>
+        <p className="text-ui">{tr("The Atom was created. Its link to the original thread could not be saved.")}</p>
         <p role="alert" className="text-ui text-destructive">{error}</p>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={busy} onClick={() => onCreated(created)}>Open Atom</Button>
-          <Button disabled={busy} onClick={() => void create([])}>Retry</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => onCreated(created)}>{tr("Open Atom")}</Button>
+          <Button disabled={busy} onClick={() => void create([])}>{tr("Retry")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -132,7 +134,7 @@ Read the original conversation for context with \`carbon session read ${source.s
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent aria-describedby={undefined} className="max-h-[90dvh] max-w-sm overflow-y-auto" dismissible={!busy} showClose={!busy}>
-        <DialogTitle>{onBoardStep ? "Board channels" : source ? "Transform into Atom" : "New Atom"}</DialogTitle>
+        <DialogTitle>{onBoardStep ? tr("Board channels") : source ? tr("Transform into Atom") : tr("New Atom")}</DialogTitle>
         <form className="grid gap-4" onSubmit={event => {
           event.preventDefault();
           if (onBoardStep) {
@@ -149,23 +151,23 @@ Read the original conversation for context with \`carbon session read ${source.s
           ) : (
             <fieldset disabled={busy} className="grid min-w-0 gap-4">
               <AtomAppearance look={look} onChange={setLook}>
-                <Input required autoFocus aria-label="Atom name" placeholder="Name your Atom" className="text-center"
+                <Input required autoFocus aria-label={tr("Atom name")} placeholder={tr("Name your Atom")} className="text-center"
                   value={name} onChange={event => setName(event.target.value)} />
               </AtomAppearance>
               {places.length > 1 && <div className="flex items-center justify-between gap-2">
-                <span className="text-ui font-medium">Machine</span>
+                <span className="text-ui font-medium">{tr("Machine")}</span>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" aria-label={"Machine: " + chosen.name} className="min-w-0 max-w-56">
+                    <Button type="button" variant="outline" aria-label={(tr("Machine:") + " ") + chosen.name} className="min-w-0 max-w-56">
                       <chosen.Icon /><span className="truncate">{chosen.name}</span><ChevronDown />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-max max-w-72">
-                    <DropdownMenuRadioGroup value={chosen.id} aria-label="Machine">
+                    <DropdownMenuRadioGroup value={chosen.id} aria-label={tr("Machine")}>
                       {places.map(({ id, name, Icon, disabled, wake, note }) => (
                         <DropdownMenuRadioItem key={id} value={id} textValue={name} disabled={disabled && !wake} onSelect={() => setPlace(id)}>
                           <Icon /><span className="truncate">{name}</span>
-                          {(wake || note) && <span className="text-muted-foreground">{wake ? "Asleep" : note}</span>}
+                          {(wake || note) && <span className="text-muted-foreground">{wake ? tr("Asleep") : note}</span>}
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
@@ -173,21 +175,21 @@ Read the original conversation for context with \`carbon session read ${source.s
                 </DropdownMenu>
               </div>}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-ui font-medium">Agent</span>
+                <span className="text-ui font-medium">{tr("Agent")}</span>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" aria-label={agent ? "Agent: " + agentName(agent) : "Select agent"}>
+                    <Button type="button" variant="outline" aria-label={agent ? (tr("Agent:") + " ") + agentName(agent) : tr("Select agent")}>
                       {agent && <AgentIcon harness={agent} brand server={server} />}
-                      {agent ? agentName(agent) : "Select agent"}<ChevronDown />
+                      {agent ? agentName(agent) : tr("Select agent")}<ChevronDown />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-max">
-                    <DropdownMenuRadioGroup value={agent} aria-label="Agent">
+                    <DropdownMenuRadioGroup value={agent} aria-label={tr("Agent")}>
                       {agents.map(h => (
                         <DropdownMenuRadioItem key={h} value={h} textValue={agentName(h)} disabled={missing(h)} onSelect={() => setPick(h)}>
                           <AgentIcon harness={h} brand server={server} />
                           {agentName(h)}
-                          {missing(h) && <span className="text-muted-foreground">Not installed</span>}
+                          {missing(h) && <span className="text-muted-foreground">{tr("Not installed")}</span>}
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
@@ -195,28 +197,28 @@ Read the original conversation for context with \`carbon session read ${source.s
                 </DropdownMenu>
               </div>
               {source && <p className="text-ui text-muted-foreground">
-                The Atom gets its own workspace and a reference to this conversation in memory. The original thread stays here.
+                {tr("The Atom gets its own workspace and a reference to this conversation in memory. The original thread stays here.")}
               </p>}
               {onCloud && !blocked && <p className="text-ui text-muted-foreground">
-                Sleeps when idle. Wakes for your messages and its routines, and can work on any project with a GitHub repository.
+                {tr("Sleeps when idle. Wakes for your messages and its routines, and can work on any project with a GitHub repository.")}
               </p>}
               {notice && <p role="note" className="text-ui text-muted-foreground">{notice}</p>}
             </fieldset>
           )}
           {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
           <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
-            {(boardOn || onBoardStep) && <span className="mr-auto text-ui text-muted-foreground">Step {onBoardStep ? 2 : 1} of 2</span>}
+            {(boardOn || onBoardStep) && <span className="mr-auto text-ui text-muted-foreground">{tr("Step")} {onBoardStep ? 2 : 1} {tr("of 2")}</span>}
             {onBoardStep ? (
               <>
-                <Button type="button" variant="ghost" disabled={busy} onClick={() => { setError(""); setOnBoardStep(false); }}>Back</Button>
-                <Button type="button" variant="outline" autoFocus={step.state !== "ready"} disabled={busy || !ready} onClick={() => void create([])}>Skip</Button>
-                <Button key="create" type="submit" disabled={busy || !ready || !follows.length}>{busy ? "Creating…" : "Create"}</Button>
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => { setError(""); setOnBoardStep(false); }}>{tr("Back")}</Button>
+                <Button type="button" variant="outline" autoFocus={step.state !== "ready"} disabled={busy || !ready} onClick={() => void create([])}>{tr("Skip")}</Button>
+                <Button key="create" type="submit" disabled={busy || !ready || !follows.length}>{busy ? tr("Creating…") : tr("Create")}</Button>
               </>
             ) : (
               <>
-                <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+                <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>
                 <Button key="next" type="submit" disabled={busy || !ready || !settled}>
-                  {boardOn ? "Next" : busy ? "Creating…" : "Create"}
+                  {boardOn ? tr("Next") : busy ? tr("Creating…") : tr("Create")}
                 </Button>
               </>
             )}

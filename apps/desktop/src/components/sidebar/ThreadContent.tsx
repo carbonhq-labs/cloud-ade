@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Cloud, Laptop, Pin } from "lucide-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import PrStateIcon, { prStateLabel } from "@/components/PrStateIcon";
@@ -38,12 +39,13 @@ export function ThreadPull({ pr, checksRunning = pr.state === "OPEN" && pr.check
   pr: BranchMark;
   checksRunning?: boolean;
 }) {
-  const label = checksRunning ? "Checks running" : prStateLabel(pr);
+  const tr = useTranslate();
+  const label = checksRunning ? tr("Checks running") : prStateLabel(pr);
   return (
     <span className={cn("flex shrink-0 items-center gap-0.5 text-xs leading-4", checksRunning ? "text-accent-command"
       : pr.state === "MERGED" ? "text-accent-merged" : pr.checksState === "FAILING" ? "text-destructive"
       : pr.isDraft ? "text-muted-foreground" : "text-accent-add")}
-      role="img" aria-label={`Pull request #${pr.number}, ${label}` + (pr.additional ? `, ${pr.additional} more on this branch` : "")}>
+      role="img" aria-label={tr("Pull request #{{0}}, {{1}}", pr.number, label) + (pr.additional ? tr(", {{0}} more on this branch", pr.additional) : "")}>
       <PrStateIcon pr={pr} className="size-3 text-current" />
       #{pr.number}{!!pr.additional && ` +${pr.additional}`}
     </span>
@@ -78,11 +80,12 @@ export function ThreadContent({
   status: ReactNode;
   pull?: ReactNode;
 }) {
+  const tr = useTranslate();
   const Machine = server === LOCAL ? Laptop : Cloud;
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="relative flex h-5 items-center gap-1.5">
-        {pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
+        {pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label={tr("Pinned")} />}
         {title}
         {status}
       </span>

@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -18,13 +19,13 @@ const SUB_TABS = [
   // "Uncommitted" rather than "Changes": the view is already called Changes,
   // and a tab repeating its parent's name says nothing about what sets it apart
   // from the tab beside it.
-  { value: "uncommitted", label: "Uncommitted" },
+  { value: "uncommitted", get label() { return translate("Uncommitted"); } },
   // Between the two, because it is between them in what it answers: this
   // branch's own commits are narrower than the whole of HEAD's history and
   // wider than what has not been committed yet.
-  { value: "branch", label: "Branch" },
-  { value: "history", label: "History" },
-  { value: "latest", label: "Latest turn" },
+  { value: "branch", get label() { return translate("Branch"); } },
+  { value: "history", get label() { return translate("History"); } },
+  { value: "latest", get label() { return translate("Latest turn"); } },
 ] as const satisfies readonly { value: SubTab; label: string }[];
 
 /// Holds identity for the two lists' `files` when a read hasn't landed, so the
@@ -67,6 +68,7 @@ export default function ChangesView({
   writeRevision: string;
   busy: boolean;
 }) {
+  const tr = useTranslate();
   // `null` is "the reader never picked", the rule `panelTab` reads by: a hand
   // pick wins from there on, and until there is one the derived default stands.
   // Storing `"uncommitted"` as the initial value would make a fresh arrival
@@ -172,7 +174,7 @@ export default function ChangesView({
     files.find((f) => f.path === path) ?? files[0] ?? null;
 
   const earlier = subTab === "earlier" ? summaryDiff?.earlier : null;
-  const scopes = earlier ? [...SUB_TABS, { value: "earlier" as const, label: "Earlier turn" }] : SUB_TABS;
+  const scopes = earlier ? [...SUB_TABS, { value: "earlier" as const, label: tr("Earlier turn") }] : SUB_TABS;
   const isTurn = subTab === "latest" || !!earlier;
   const latest = useChanges(cwd, latestRange.baseline, latestRange.head, writeRevision, active && subTab === "latest", busy);
   const tree = earlier ? { changes: earlier, loading: false, error: null } : isTurn ? latest : working;
@@ -272,7 +274,7 @@ export default function ChangesView({
         {treeTab ? (
           treeFiles.length === 0 ? (
             <p className="min-h-0 flex-1 px-3 py-6 text-ui text-muted-foreground">
-              {tree.error ?? (isTurn ? (tree.loading ? "Reading latest turn…" : "No changes from the latest turn.") : working.changes ? "No uncommitted changes." : "Reading the working tree…")}
+              {tree.error ?? (isTurn ? (tree.loading ? tr("Reading latest turn…") : tr("No changes from the latest turn.")) : working.changes ? tr("No uncommitted changes.") : tr("Reading the working tree…"))}
             </p>
           ) : (
             <FileList
@@ -300,7 +302,7 @@ export default function ChangesView({
             onLoadMore={branchLog.loadMore}
             loading={branchLog.loading}
             error={branchLog.error}
-            empty="This branch has no commits of its own yet."
+            empty={tr("This branch has no commits of its own yet.")}
           />
         ) : (
           <HistoryList
@@ -337,10 +339,10 @@ export default function ChangesView({
           file={showing.changes ? selectedFile : null}
           empty={
             subTab === "history" && !commit
-              ? "Open a commit to see what it changed."
+              ? tr("Open a commit to see what it changed.")
               : subTab === "branch" && !branchCommit
-                ? "This branch has no commits of its own yet."
-                : "Select a file to see what changed."
+                ? tr("This branch has no commits of its own yet.")
+                : tr("Select a file to see what changed.")
           }
         />
       </div>

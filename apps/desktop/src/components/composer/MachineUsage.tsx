@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { invoke } from "@/lib/transport";
 
@@ -19,6 +20,7 @@ function Chart({ label, detail, points }: { label: string; detail: string; point
 }
 
 export default function MachineUsage({ server }: { server: string }) {
+  const tr = useTranslate();
   const [samples, setSamples] = useState<Reading[]>([]);
   useEffect(() => {
     let closed = false;
@@ -36,11 +38,11 @@ export default function MachineUsage({ server }: { server: string }) {
   const last = samples.at(-1);
   if (!last) return null;
   return <div className="grid gap-1.5 pb-3 text-xs tabular-nums text-muted-foreground [&>*]:px-3">
-    <p className="-mt-2 pb-0.5">{last.cores} vCPU · {gb(last.memory[1])} GB · {gb(last.disk[1])} GB disk</p>
-    <div className="flex justify-between border-y py-2"><span>Refresh</span><span>{refreshMs / 1000}s</span></div>
+    <p className="-mt-2 pb-0.5">{last.cores} {tr("vCPU ·")} {gb(last.memory[1])} {tr("GB ·")} {gb(last.disk[1])} {tr("GB disk")}</p>
+    <div className="flex justify-between border-y py-2"><span>{tr("Refresh")}</span><span>{refreshMs / 1000}s</span></div>
     <Chart label="CPU" detail={Math.round(last.cpu * 100) + "%"} points={samples.map(s => s.cpu)} />
-    <Chart label="Memory" detail={amount(last.memory)} points={samples.map(s => s.memory[0] / s.memory[1])} />
-    <div className="flex justify-between"><span>Disk</span><span>{amount(last.disk)}</span></div>
+    <Chart label={tr("Memory")} detail={amount(last.memory)} points={samples.map(s => s.memory[0] / s.memory[1])} />
+    <div className="flex justify-between"><span>{tr("Disk")}</span><span>{amount(last.disk)}</span></div>
     <div className="mx-3 h-1.5 overflow-hidden rounded-full bg-foreground/10 px-0!">
       <div className="h-full bg-[#4869f6]" style={{ width: last.disk[0] / last.disk[1] * 100 + "%" }} />
     </div>

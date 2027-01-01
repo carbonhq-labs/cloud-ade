@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import {
   ChevronDown, House, MoreHorizontal, Play, RotateCcw, Square, SquareDashedMousePointer, X,
 } from "lucide-react";
@@ -42,6 +43,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
   /// Brings this conversation's composer on screen.
   reveal: () => void;
 }) {
+  const tr = useTranslate();
   const { state, error: unreachable, connection, retry } = useSimulator(sessionId);
   const [failure, setFailure] = useState<string | null>(null);
   const [dropped, setDropped] = useState<string | null>(null);
@@ -73,8 +75,8 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
   if (!state || state.unsupported) {
     return (
       <Blank>
-        {state?.unsupported ?? unreachable ?? <Waiting>Looking for the simulator…</Waiting>}
-        {!state && unreachable && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
+        {state?.unsupported ?? unreachable ?? <Waiting>{tr("Looking for the simulator…")}</Waiting>}
+        {!state && unreachable && <Button variant="outline" size="sm" onClick={retry}>{tr("Try again")}</Button>}
       </Blank>
     );
   }
@@ -95,7 +97,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-card px-2 py-1.5">
         <div className="flex flex-1 basis-0 items-center gap-1.5">
           <div className={cn(GROUP, "shrink-0")}>
-            <Tip label={app ? `Build and open ${app.name}` : "Build and open the app"}>
+            <Tip label={app ? tr("Build and open {{0}}", app.name) : tr("Build and open the app")}>
               <button
                 type="button"
                 className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap outline-none select-none hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
@@ -103,23 +105,23 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
                 onClick={() => run(app?.id ?? null)}
               >
                 <Play className="size-3.5 shrink-0 fill-current" />
-                {state.run.phase === "running" ? "Run again" : "Run"}
+                {state.run.phase === "running" ? tr("Run again") : tr("Run")}
               </button>
             </Tip>
             {(apps?.length ?? 0) > 1 && (
               <AppMenu apps={apps!} picked={app?.id ?? ""} disabled={working} onOpen={readApps} onPick={run} />
             )}
-            <Tip label={state.run.again && !working ? "Stop, and stop running it after each change" : "Stop"}>
-              <Button variant="ghost" size="icon-sm" className={cn(ROUND_BTN, "mr-0.5")} aria-label="Stop"
+            <Tip label={state.run.again && !working ? tr("Stop, and stop running it after each change") : tr("Stop")}>
+              <Button variant="ghost" size="icon-sm" className={cn(ROUND_BTN, "mr-0.5")} aria-label={tr("Stop")}
                 disabled={!stoppable} onClick={() => attempt(stopRun(sessionId))}>
                 <Square className="size-3 fill-current" />
               </Button>
             </Tip>
           </div>
-          <Tip label={asking ? "Stop annotating" : "Click or drag on the screen to annotate it"}>
+          <Tip label={asking ? tr("Stop annotating") : tr("Click or drag on the screen to annotate it")}>
             <button
               type="button"
-              aria-label="Ask"
+              aria-label={tr("Ask")}
               aria-pressed={asking}
               disabled={phase !== "on"}
               className={cn(
@@ -130,7 +132,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
               onClick={() => setAsking(!asking)}
             >
               <SquareDashedMousePointer className="pointer-events-none size-4 shrink-0" />
-              <span className="@max-md:hidden">Ask</span>
+              <span className="@max-md:hidden">{tr("Ask")}</span>
             </button>
           </Tip>
         </div>
@@ -140,29 +142,29 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
         )}
         <div className="flex flex-1 basis-0 items-center justify-end gap-1.5">
           <div className={cn(GROUP, "shrink-0 px-0.5")}>
-            <Tip label="Home">
-              <Button variant="ghost" size="icon-sm" className={ROUND_BTN} aria-label="Home" disabled={!live || asking}
+            <Tip label={tr("Home")}>
+              <Button variant="ghost" size="icon-sm" className={ROUND_BTN} aria-label={tr("Home")} disabled={!live || asking}
                 onClick={() => send({ op: "button", name: "home" })}>
                 <House className="size-3.5" />
               </Button>
             </Tip>
-            <Tip label="Rotate">
-              <Button variant="ghost" size="icon-sm" className={ROUND_BTN} aria-label="Rotate" disabled={!live || asking}
+            <Tip label={tr("Rotate")}>
+              <Button variant="ghost" size="icon-sm" className={ROUND_BTN} aria-label={tr("Rotate")} disabled={!live || asking}
                 onClick={() => send({ op: "rotate", orientation: turned(state.orientation) })}>
                 <RotateCcw className="size-3.5" />
               </Button>
             </Tip>
           </div>
           <DropdownMenu>
-            <Tip label="More">
+            <Tip label={tr("More")}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className={END_BUTTON} aria-label="More">
+                <Button variant="ghost" size="icon" className={END_BUTTON} aria-label={tr("More")}>
                   <MoreHorizontal className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
             </Tip>
             <DropdownMenuContent align="end" className="w-auto min-w-48">
-              <DropdownMenuItem onSelect={() => setLogs("app")}>Show logs</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setLogs("app")}>{tr("Show logs")}</DropdownMenuItem>
               <DropdownMenuSeparator />
               {([["app-switcher", "App switcher"], ["lock", "Lock"], ["siri", "Siri"], ["keyboard", "Show or hide the keyboard"]] as const)
                 .map(([name, label]) => (
@@ -171,7 +173,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
                   </DropdownMenuItem>
                 ))}
               <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!live} onSelect={() => attempt(closeSimulator(sessionId))}>Shut down</DropdownMenuItem>
+              <DropdownMenuItem disabled={!live} onSelect={() => attempt(closeSimulator(sessionId))}>{tr("Shut down")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -185,7 +187,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
       {failure && (
         <div role="alert" className="flex items-start gap-2 border-b border-border px-3 py-1.5 text-ui text-destructive">
           <p className="min-w-0 flex-1 break-words">{failure}</p>
-          <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setFailure(null)}><X /></Button>
+          <Button variant="ghost" size="icon-xs" aria-label={tr("Dismiss")} onClick={() => setFailure(null)}><X /></Button>
         </div>
       )}
 
@@ -193,7 +195,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
         {live && dropped ? (
           <Blank>
             {dropped}
-            <Button variant="outline" size="sm" onClick={() => setDropped(null)}>Try again</Button>
+            <Button variant="outline" size="sm" onClick={() => setDropped(null)}>{tr("Try again")}</Button>
           </Blank>
         ) : live && !active ? null : live && asking ? (
           <SimulatorAsk sessionId={sessionId} onClose={closeAsk}
@@ -202,7 +204,7 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
         ) : live ? (
           <SimulatorScreen key={connection} sessionId={sessionId} orientation={state.orientation} stream={stream} onError={setDropped} />
         ) : phase === "creating" ? (
-          <Blank><Waiting>Making a simulator for this conversation…</Waiting></Blank>
+          <Blank><Waiting>{tr("Making a simulator for this conversation…")}</Waiting></Blank>
         ) : (
           <Start sessionId={sessionId} apps={apps} app={app} made={!!state.device} error={phase === "failed" ? state.error : null}
             run={() => run(app?.id ?? null)} open={() => attempt(openSimulator(sessionId))} onPick={replace} />
@@ -214,15 +216,14 @@ export default function SimulatorPane({ sessionId, active, reveal }: {
       <AlertDialog open={!!replacing} onOpenChange={(open) => { if (!open) setReplacing(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Replace this simulator?</AlertDialogTitle>
+            <AlertDialogTitle>{tr("Replace this simulator?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This conversation gets {replacing?.id ? `a copy of ${replacing.name}` : `a new ${replacing?.name.replace(/^New /, "")}`},
-              and the apps and data on the one it has now are deleted. New conversations in this project start from the same one.
+              {tr("This conversation gets")} {replacing?.id ? tr("a copy of {{0}}", replacing.name) : tr("a new {{0}}", replacing?.name.replace(/^New /, ""))}{tr(", and the apps and data on the one it has now are deleted. New conversations in this project start from the same one.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction destructive onClick={() => replacing && attempt(pickBase(sessionId, replacing.id))}>Replace</AlertDialogAction>
+            <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction destructive onClick={() => replacing && attempt(pickBase(sessionId, replacing.id))}>{tr("Replace")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -269,11 +270,12 @@ function AppMenu({ apps, picked, disabled, onOpen, onPick }: {
   onOpen: () => void;
   onPick: (id: string) => void;
 }) {
+  const tr = useTranslate();
   return (
     <DropdownMenu onOpenChange={(open) => { if (open) onOpen(); }}>
-      <Tip label="Pick an app">
+      <Tip label={tr("Pick an app")}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" className={ROUND_BTN} aria-label="Pick an app" disabled={disabled}>
+          <Button variant="ghost" size="icon-xs" className={ROUND_BTN} aria-label={tr("Pick an app")} disabled={disabled}>
             <ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
@@ -300,6 +302,7 @@ function Choice({ value, name, detail, disabled }: { value: string; name: string
 
 /// The simulators a new one can be a copy of, read when the list is opened.
 function BaseChoices({ sessionId, onPick }: { sessionId: string; onPick: (base: SimulatorBase) => void }) {
+  const tr = useTranslate();
   const [bases, setBases] = useState<SimulatorBase[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -308,14 +311,14 @@ function BaseChoices({ sessionId, onPick }: { sessionId: string; onPick: (base: 
     return () => { live = false; };
   }, [sessionId]);
   if (error) return <p className="px-2 py-1 text-ui text-destructive">{error}</p>;
-  if (!bases) return <p className="px-2 py-1 text-ui text-muted-foreground"><Waiting>Reading Xcode's simulators…</Waiting></p>;
+  if (!bases) return <p className="px-2 py-1 text-ui text-muted-foreground"><Waiting>{tr("Reading Xcode's simulators…")}</Waiting></p>;
   return (
     <DropdownMenuRadioGroup value={bases.find((b) => b.selected)?.id ?? ""}
       onValueChange={(id) => { const base = bases.find((b) => b.id === id); if (base) onPick(base); }}>
       {/* Xcode copies only a simulator that is off. */}
       {bases.map((base) => (
         <Choice key={base.id} value={base.id} name={base.name} disabled={base.running}
-          detail={base.running ? `${base.detail} · shut it down to copy it` : base.detail} />
+          detail={base.running ? tr("{{0}} · shut it down to copy it", base.detail) : base.detail} />
       ))}
     </DropdownMenuRadioGroup>
   );
@@ -328,6 +331,7 @@ function DeviceMenu({ sessionId, label, system, disabled, onPick }: {
   disabled: boolean;
   onPick: (base: SimulatorBase) => void;
 }) {
+  const tr = useTranslate();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -338,7 +342,7 @@ function DeviceMenu({ sessionId, label, system, disabled, onPick }: {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" className="w-auto max-w-80 min-w-64">
-        <DropdownMenuLabel>Start from</DropdownMenuLabel>
+        <DropdownMenuLabel>{tr("Start from")}</DropdownMenuLabel>
         <BaseChoices sessionId={sessionId} onPick={onPick} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -357,24 +361,25 @@ function Start({ sessionId, apps, app, made, error, run, open, onPick }: {
   open: () => void;
   onPick: (base: SimulatorBase) => void;
 }) {
+  const tr = useTranslate();
   return (
     <Blank>
       <MobileOutline18 aria-hidden className="size-8" strokeWidth={1} />
       {error
         ? <p role="alert" className="max-w-md text-destructive">{error}</p>
         : <p className="max-w-sm">
-            {app ? `Build ${app.name} and use it here. It runs again each time the agent changes the code.`
-              : apps ? "No iOS app was found in this folder. You can still open the simulator."
-              : "An iPhone of this conversation's own, to run your app on."}
+            {app ? tr("Build {{0}} and use it here. It runs again each time the agent changes the code.", app.name)
+              : apps ? tr("No iOS app was found in this folder. You can still open the simulator.")
+              : tr("An iPhone of this conversation's own, to run your app on.")}
           </p>}
       <div className="flex items-center gap-2">
-        {app && <Button size="sm" onClick={run}><Play className="size-3.5 fill-current" />Run {app.name}</Button>}
-        <Button variant="outline" size="sm" onClick={open}>{error ? "Try again" : "Open simulator"}</Button>
+        {app && <Button size="sm" onClick={run}><Play className="size-3.5 fill-current" />{tr("Run")} {app.name}</Button>}
+        <Button variant="outline" size="sm" onClick={open}>{error ? tr("Try again") : tr("Open simulator")}</Button>
       </div>
       {!made && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="text-muted-foreground">Start from another simulator<ChevronDown className="size-3.5" /></Button>
+            <Button variant="ghost" size="sm" className="text-muted-foreground">{tr("Start from another simulator")}<ChevronDown className="size-3.5" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center" className="w-auto max-w-80 min-w-64">
             <BaseChoices sessionId={sessionId} onPick={onPick} />
@@ -388,16 +393,17 @@ function Start({ sessionId, apps, app, made, error, run, open, onPick }: {
 /// What a run is doing, or why it failed. Keyed by the run, so putting one
 /// failure away never hides the next.
 function RunStrip({ run, onLog, onFix }: { run: SimulatorRun; onLog: () => void; onFix: (error: string) => void }) {
+  const tr = useTranslate();
   const [dismissed, setDismissed] = useState(false);
   const now = useNow(run.phase === "working");
   if (run.phase === "working") {
     return (
       <Strip>
         <Spinner className="size-3.5 shrink-0" />
-        <span role="status" className="min-w-0 truncate">{run.step ?? "Starting"}…</span>
+        <span role="status" className="min-w-0 truncate">{run.step ?? tr("Starting")}…</span>
         {run.app && <span className="min-w-0 truncate text-muted-foreground">{run.app}</span>}
         {run.started && <span className="shrink-0 text-muted-foreground tabular-nums">{elapsed(run.started, now)}</span>}
-        <Button variant="ghost" size="xs" className="ml-auto" onClick={onLog}>Show log</Button>
+        <Button variant="ghost" size="xs" className="ml-auto" onClick={onLog}>{tr("Show log")}</Button>
       </Strip>
     );
   }
@@ -406,10 +412,10 @@ function RunStrip({ run, onLog, onFix }: { run: SimulatorRun; onLog: () => void;
   return (
     <div role="alert" className="flex shrink-0 flex-col gap-1.5 border-b border-border px-3 py-2 text-ui">
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate font-medium text-destructive">{run.app ? `${run.app} did not run` : "The app did not run"}</span>
-        <Button variant="outline" size="xs" onClick={() => onFix(error)}>Ask to fix</Button>
-        <Button variant="ghost" size="xs" onClick={onLog}>Show log</Button>
-        <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setDismissed(true)}><X /></Button>
+        <span className="min-w-0 flex-1 truncate font-medium text-destructive">{run.app ? tr("{{0}} did not run", run.app) : tr("The app did not run")}</span>
+        <Button variant="outline" size="xs" onClick={() => onFix(error)}>{tr("Ask to fix")}</Button>
+        <Button variant="ghost" size="xs" onClick={onLog}>{tr("Show log")}</Button>
+        <Button variant="ghost" size="icon-xs" aria-label={tr("Dismiss")} onClick={() => setDismissed(true)}><X /></Button>
       </div>
       <pre className="max-h-32 overflow-auto font-mono text-[0.92em] break-words whitespace-pre-wrap text-muted-foreground select-text">{error}</pre>
     </div>
@@ -440,6 +446,7 @@ function Logs({ sessionId, active, which, onWhich, onClose }: {
   onWhich: (which: "app" | "build") => void;
   onClose: () => void;
 }) {
+  const tr = useTranslate();
   const [read, setRead] = useState<{ which: string; text: string } | null>(null);
   const body = useRef<HTMLPreElement>(null);
   // Follows the end until the reader scrolls up to read something.
@@ -467,18 +474,18 @@ function Logs({ sessionId, active, which, onWhich, onClose }: {
   }, [read]);
   const text = read?.which === which ? read.text : null;
   return (
-    <section aria-label="Logs" className="flex h-56 max-h-1/2 shrink-0 flex-col border-t border-border bg-card">
+    <section aria-label={tr("Logs")} className="flex h-56 max-h-1/2 shrink-0 flex-col border-t border-border bg-card">
       <div className="flex shrink-0 items-center justify-between px-2 py-1.5">
-        <Segmented label="Log" value={which} onPick={onWhich}
-          options={[{ value: "app", label: "App" }, { value: "build", label: "Build" }]} />
-        <Button variant="ghost" size="icon-xs" aria-label="Close logs" onClick={onClose}><X /></Button>
+        <Segmented label={tr("Log")} value={which} onPick={onWhich}
+          options={[{ value: "app", label: tr("App") }, { value: "build", label: tr("Build") }]} />
+        <Button variant="ghost" size="icon-xs" aria-label={tr("Close logs")} onClick={onClose}><X /></Button>
       </div>
       <pre
         ref={body}
         onScroll={({ currentTarget: at }) => { following.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24; }}
         className="min-h-0 flex-1 overflow-auto px-3 pb-2 font-mono text-[0.92em] text-ui break-words whitespace-pre-wrap select-text"
       >
-        {text || <span className="text-muted-foreground">{text === null ? "Reading…" : "Nothing yet."}</span>}
+        {text || <span className="text-muted-foreground">{text === null ? tr("Reading…") : tr("Nothing yet.")}</span>}
       </pre>
     </section>
   );

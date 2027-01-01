@@ -1,3 +1,4 @@
+import { displayLocale } from "@/lib/i18n";
 import type { ApprovalPolicy, Effort, Harness } from "@/types/events";
 
 export type Schedule = {
@@ -158,7 +159,7 @@ export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
 export function stamp(instant: string, timeZone: string) {
   const date = new Date(instant);
   try {
-    return date.toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" });
+    return date.toLocaleString(displayLocale(), { timeZone, dateStyle: "medium", timeStyle: "short" });
   } catch {
     // The server can have newer IANA zone data than the webview.
     return date.toISOString();

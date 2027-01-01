@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import Avatar from "@/components/Avatar";
 import FileList from "@/components/changes/FileList";
 import { useAvatar } from "@/hooks/useAvatar";
@@ -52,11 +53,12 @@ export default function HistoryList({
   /// it asked for.
   empty?: string;
 }) {
+  const tr = useTranslate();
   if (error) return <p className="px-3 py-6 text-ui text-destructive">{error}</p>;
   if (!commits.length) {
     return (
       <p className="px-3 py-6 text-ui text-muted-foreground">
-        {loading ? "Reading the history…" : empty}
+        {loading ? tr("Reading the history…") : empty}
       </p>
     );
   }
@@ -92,7 +94,7 @@ export default function HistoryList({
           onClick={onLoadMore}
           className="w-full px-3 py-2 text-left text-ui text-muted-foreground hover:text-foreground"
         >
-          Load more
+          {tr("Load more")}
         </button>
       )}
     </div>

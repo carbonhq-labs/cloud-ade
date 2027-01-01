@@ -26,8 +26,8 @@
   }
   & [data-composer-actions] {
     &[data-mic-primary] .lucide-mic rect { fill: currentColor; }
-    & button:is([type="submit"], [aria-label="Stop"], [aria-label="Stop and transcribe"]):enabled,
-    &[data-mic-primary] button[aria-label="Dictate"], & [aria-label="Transcribing"] {
+    & button:is([type="submit"], [data-composer-action="stop"], [data-composer-action="transcribe"]):enabled,
+    &[data-mic-primary] button[data-composer-action="dictate"], & [data-composer-action="transcribing"] {
       color: var(--background);
       background: var(--foreground);
       box-shadow: var(--shadow-button);

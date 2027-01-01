@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { AppearanceSync } from "@/hooks/useAppearanceSync";
 import { useThreadMoves } from "@/lib/threadMoves";
 import { AtomConversation, useAtomConversation } from "@/components/atoms/AtomConversation";
@@ -332,6 +333,7 @@ const NO_ROWS: ReadonlySet<string> = new Set();
 const allProjects = () => true;
 
 function App() {
+  const tr = useTranslate();
   const demoUI = useWorkspacePreview();
   const [designOpen, setDesignOpen] = useState(false);
   const {
@@ -672,7 +674,7 @@ function App() {
     if (!request || handoffBlocked || selectedSession?.sessionId !== request.source.sessionId ||
       selectedSession.harness !== request.source.harness || activeServer !== request.server || recoveryMode !== request.mode ||
       (request.reason.kind === "login" && request.reason.id !== authTurn)) {
-      setError("This conversation has changed. Open the handoff again.");
+      setError(tr("This conversation has changed. Open the handoff again."));
       return;
     }
     const generation = navGen.current;
@@ -812,7 +814,7 @@ function App() {
       else goToSession(() => void selectAndLeaveCrew(landing.sessionId));
     } else if (landing.kind === "refused") {
       pushNotice({ sessionId: "atoms-link", kind: "link-refused", label: "Can’t open in a new tab",
-        detail: `This opens outside Atoms. Click it without ${IS_MAC ? "⌘" : "Ctrl"} to go there.` });
+        detail: tr("This opens outside Atoms. Click it without {{0}} to go there.", IS_MAC ? "⌘" : "Ctrl") });
     }
   };
   const goAtoms = (view: AtomsView, click = atomsClick()) => landAtoms({ kind: "view", view }, click);
@@ -2755,7 +2757,7 @@ function App() {
   const openAutomationSession = async (id: string, server: string) => {
     noteSession(id, server);
     const item = await indexItem(id);
-    if (!item) return setError("This session is no longer available.");
+    if (!item) return setError(tr("This session is no longer available."));
     goToSession(() => {
       leaveCrew();
       setViewTabs(tabs => ({ ...tabs, [id]: "chat" }));
@@ -3245,7 +3247,7 @@ function App() {
   /// "Automate this session": Automations, with the editor filled in from the session.
   const automateSession = async (id: string) => {
     const item = await indexItem(id);
-    if (!item) return setError("This session is no longer available.");
+    if (!item) return setError(tr("This session is no longer available."));
     setAutomationPrefill({
       sessionId: id,
       server: serverOfPath(item.cwd),
@@ -3518,7 +3520,7 @@ function App() {
         issueTrackers={integrations.connected}
         issuesConnected={issuesConnected}
         floating={floating}
-        placeholder={`Message ${atom.name}…`}
+        placeholder={tr("Message {{0}}…", atom.name)}
         held={machine.progress ?? (atom.moving ? "Moving…" : null) ?? (!item ? "Starting…" : switchingTo ? "Switching agent…" : null)}
         busy={pane.busy}
         modelTakesImages={model.model?.acceptsImages ?? true}
@@ -3608,7 +3610,7 @@ function App() {
     ? mainGroup
       ? groupName(mainGroup)
       : [projectNameOf(projects, shownSession.projectPath), shownSession.title].filter(Boolean).join(" / ")
-    : "New Thread";
+    : tr("New Thread");
   const summaryCard = shownSession && (
     <PinnedSummary
       key={summaryId}
@@ -3744,12 +3746,12 @@ function App() {
       floating={floating}
       actionsBelow={canvasFullTab}
       inlineContext={conversation && <AddContext {...contextActions} />}
-      placeholder={previewAtom ? `Message ${shownSession?.title}…` : !selectedSessionId && pendingIssue ? "Describe an issue. @files. /skills."
-        : !floating && !shownSession ? "Ask anything, / for commands, @ for context" : undefined}
+      placeholder={previewAtom ? tr("Message {{0}}…", shownSession?.title) : !selectedSessionId && pendingIssue ? tr("Describe an issue. @files. /skills.")
+        : !floating && !shownSession ? tr("Ask anything, / for commands, @ for context") : undefined}
       onSend={(message, attachments, annotations, delivery) => {
         if (!managedTask) return void sendFromComposer(message, attachments, annotations, delivery);
         if (attachments.length || annotations.length) {
-          setError("Remove local attachments and annotations before sending to Cloud.");
+          setError(tr("Remove local attachments and annotations before sending to Cloud."));
           return false;
         }
         if (task.cloudStart) {
@@ -3871,10 +3873,10 @@ function App() {
       draftHint={
         openDraftId ? (
           <span className={cn("transition-colors duration-300", draftNudge && "text-foreground")}>
-            Changes auto-saved
+            {tr("Changes auto-saved")}
           </span>
         ) : (
-          draftChord && `${formatChords([draftChord])[0].join("")} to save as draft`
+          draftChord && tr("{{0}} to save as draft", formatChords([draftChord])[0].join(""))
         )
       }
       agentUpdate={
@@ -3938,7 +3940,7 @@ function App() {
   const issuesSidebar = (
     <IssuesSidebar floating={sidebarMode !== "docked"}
       query={issueListContext?.kind === "list" ? issueListContext.query : null}
-      label={issueListContext?.kind === "list" ? issueListContext.name || issueListContext.label : "Issues"}
+      label={issueListContext?.kind === "list" ? issueListContext.name || issueListContext.label : tr("Issues")}
       onNewIssue={newIssue} onSearch={() => { openIssues(); searchIssues(); }}
       onApply={view => { openIssues(); applySavedIssueView(view); }} />
   );
@@ -4071,7 +4073,7 @@ function App() {
         onSend={(text, attachments, annotations, delivery) => {
           if (!getSession(sessionId)) {
             void ensureLoaded(sessionId);
-            setError("The thread is still loading. Try sending again in a moment.");
+            setError(tr("The thread is still loading. Try sending again in a moment."));
             return false;
           }
           const pick = { harness, modelId: model, effort, permissionMode, fast, projectPath, branch: null, useWorktree: false };
@@ -4297,7 +4299,7 @@ function App() {
   };
   const sharedBoard = organization && !boardChannelOwnerId ? boardOverview.data : undefined;
   const boardBody = activeBoardRoute && !settingsOpen && boardScope && !organization
-    ? boardOverview.error ? <BoardState kind="error" detail={boardOverview.error} onRetry={refreshBoard} /> : <BoardState kind="loading" title="Board" />
+    ? boardOverview.error ? <BoardState kind="error" detail={boardOverview.error} onRetry={refreshBoard} /> : <BoardState kind="loading" title={tr("Board")} />
     : activeBoardRoute && !settingsOpen ? <OrganizationBoardContext key={boardScope} value={sharedBoard}>
     <BoardView route={activeBoardRoute}
     onThread={(thread) => openBoardThread(activeBoardRoute, thread)}
@@ -4308,7 +4310,7 @@ function App() {
     channel={(path, thread) => {
       const channel = boardChannels.find((entry) => entry.path === path)
         ?? (createdBoardChannel?.path === path ? createdBoardChannel : undefined);
-      if (!channel) return <BoardState kind="error" detail="This channel isn’t available." onRetry={boardOverview.refresh} />;
+      if (!channel) return <BoardState kind="error" detail={tr("This channel isn’t available.")} onRetry={boardOverview.refresh} />;
       return <BoardChannel key={path} channel={channel} atoms={atoms.inventory?.atoms ?? []}
         threadId={thread} onThread={(id) => openBoardThread(activeBoardRoute, id)}
         onLink={openBoardLink} onRefreshOverview={boardOverview.refresh} onTask={() => {}}
@@ -4440,14 +4442,14 @@ function App() {
     }
     if (view.kind === "atom") {
       const atom = atoms.inventory?.atoms.find((a) => a.id === view.atomId);
-      return { label: atom?.name ?? "Atom", icon: <StillAtomAvatar look={atom?.look ?? "carbon-blue"} size={16} /> };
+      return { label: atom?.name ?? tr("Atom"), icon: <StillAtomAvatar look={atom?.look ?? "carbon-blue"} size={16} /> };
     }
-    if (view.kind === "new") return { label: "New tab", icon: <PlusOutline18 className="size-3.5 shrink-0 text-muted-foreground" /> };
+    if (view.kind === "new") return { label: tr("New tab"), icon: <PlusOutline18 className="size-3.5 shrink-0 text-muted-foreground" /> };
     return {
       // Before the index is read, a restored tab has no name yet.
-      label: atomItems.find((i) => i.sessionId === view.sessionId)?.title || "Task",
+      label: atomItems.find((i) => i.sessionId === view.sessionId)?.title || tr("Task"),
       icon: atomStatus(view.sessionId) === "in_progress"
-        ? <Orb state="working" label="Working" size={16} />
+        ? <Orb state="working" label={tr("Working")} size={16} />
         : <ChatBubbleOvalLeftIcon className="size-4 shrink-0 text-muted-foreground" />,
     };
   };
@@ -4730,22 +4732,22 @@ function App() {
             alignX={tabsStart} />
 
           {terminalSession && fullTool && (
-            <Button variant="ghost" size="sm" onClick={() => returnToSide(fullTool)}><Minimize2 />Exit full view</Button>
+            <Button variant="ghost" size="sm" onClick={() => returnToSide(fullTool)}><Minimize2 />{tr("Exit full view")}</Button>
           )}
           {terminalSession && (
-            <div role="group" aria-label="Session tools" className="flex shrink-0 items-center gap-0.5">
-              {activeAtom && <HeaderIconButton label="Atom" expanded={visibleTool("atom")}
+            <div role="group" aria-label={tr("Session tools")} className="flex shrink-0 items-center gap-0.5">
+              {activeAtom && <HeaderIconButton label={tr("Atom")} expanded={visibleTool("atom")}
                 onClick={() => dock.active === "atom" ? hideDock() : showPanel("atom")}>
                 <AtomAvatar look={activeAtom.atom.look} presence="idle" size={16} />
               </HeaderIconButton>}
-              {previewUI.isAtom(terminalSession) && <HeaderIconButton label="Threads" expanded={visibleTool("threads")}
+              {previewUI.isAtom(terminalSession) && <HeaderIconButton label={tr("Threads")} expanded={visibleTool("threads")}
                 onClick={() => { previewUI.threadDock.list(terminalSession); showPanel("threads"); }}>
                 <SessionToolIcon tab="threads" className="size-4" />
               </HeaderIconButton>}
-              <HeaderIconButton label="Changes" expanded={changesVisible} onClick={() => showPanel("changes")}>
+              <HeaderIconButton label={tr("Changes")} expanded={changesVisible} onClick={() => showPanel("changes")}>
                 <FileDiff className="size-4" />
               </HeaderIconButton>
-              <HeaderIconButton label="Terminal" shortcut="terminal.toggle" expanded={dock.active === "terminal" || !!fullTerminal} onClick={toggleTerminal}>
+              <HeaderIconButton label={tr("Terminal")} shortcut="terminal.toggle" expanded={dock.active === "terminal" || !!fullTerminal} onClick={toggleTerminal}>
                 <TerminalOutline18 className="size-4" />
               </HeaderIconButton>
               {tabs.filter((tab) => tab !== "changes" && tab !== "more").map(toolButton)}
@@ -4757,7 +4759,7 @@ function App() {
           )}
           {canvasEditorOpen && <div ref={setCanvasRailEnd} className="contents" />}
           {canvasEditorOpen && canvasDock && (
-            <HeaderIconButton label="Canvas chat" expanded={canvasChatVisible} onClick={() => canvasDock.setOpen(!canvasChatVisible)}>
+            <HeaderIconButton label={tr("Canvas chat")} expanded={canvasChatVisible} onClick={() => canvasDock.setOpen(!canvasChatVisible)}>
               <ChatBubbleOvalLeftIcon className="size-4" />
             </HeaderIconButton>
           )}
@@ -4766,7 +4768,7 @@ function App() {
                 <>
                   {activeIssueTab.kind === "issue" && (
                     <HeaderIconButton
-                      label={`Open in ${activeIssueTab.ref.tracker === "github" ? "GitHub" : "Linear"}`}
+                      label={tr("Open in {{0}}", activeIssueTab.ref.tracker === "github" ? "GitHub" : "Linear")}
                       onClick={() => void openUrl(activeIssueTab.ref.url)}
                     >
                       <ExternalLink className="size-3.5" />
@@ -4855,7 +4857,7 @@ function App() {
             // and nothing to switch to. "Details" and not "Issue", which would
             // name the tab this replaced and say the same thing as the pane's
             // own contents.
-            heading="Details"
+            heading={tr("Details")}
             tab="issue"
             onTabChange={() => {}}
             refresh={{
@@ -4869,13 +4871,13 @@ function App() {
               pickedIssue && (
                 <>
                   <Button variant="secondary" size="xs" onClick={() => workOnIssue(pickedIssue)}>
-                    Work on it
+                    {tr("Work on it")}
                     <Plus data-icon="inline-end" />
                   </Button>
                   {/* Moves the issue out of the pane into a tab of its own,
                       so the pane closes behind it. */}
                   <HeaderIconButton
-                    label="Open full view"
+                    label={tr("Open full view")}
                     size="icon-xs"
                     onClick={() => {
                       const issue = pickedIssue;

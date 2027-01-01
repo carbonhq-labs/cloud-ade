@@ -60,8 +60,8 @@ enum Picks {
     /// answer from their own settings.
     static let defaultModel = ["claude_code": "opus", "codex": "gpt-6-sol", "pi": "", "fx": "", "grok": "grok-4.7", "vibe": ""]
     static let defaultEffort = "high"
-    static let effortLabels = ["low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra"]
-    static let stances = [("bypassPermissions", "Bypass permissions"), ("manual", "Ask every time"), ("plan", "Plan"), ("auto", "Auto")]
+    static var effortLabels: [String: String] { ["low": localized("Low"), "medium": localized("Medium"), "high": localized("High"), "xhigh": localized("Extra High"), "max": localized("Max"), "ultra": localized("Ultra")] }
+    static var stances: [(String, String)] { [("bypassPermissions", localized("Bypass permissions")), ("manual", localized("Ask every time")), ("plan", localized("Plan")), ("auto", localized("Auto"))] }
 
     /// `HONOURED`: absent means every stance applies.
     private static let honoured: [String: [String]] = [

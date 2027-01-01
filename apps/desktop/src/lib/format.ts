@@ -1,17 +1,19 @@
+import { displayLocale, translate } from "@/lib/i18n";
 import { pathBasename } from "@/lib/paths";
 import { shorten } from "@/lib/shorten";
+
 /// Compact relative time for session rows — "now", "4m", "3h", "2d", then a date.
 export function relativeTime(iso: string): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return "";
 
   const secs = Math.round((Date.now() - then) / 1000);
-  if (secs < 60) return "now";
+  if (secs < 60) return translate("now");
   if (secs < 3600) return `${Math.floor(secs / 60)}m`;
   if (secs < 86400) return `${Math.floor(secs / 3600)}h`;
   if (secs < 604800) return `${Math.floor(secs / 86400)}d`;
 
-  return new Date(then).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(then).toLocaleDateString(displayLocale(), { month: "short", day: "numeric" });
 }
 
 /// Whether a timestamp falls on the local calendar day. Calendar days, not a
@@ -33,7 +35,7 @@ export function resetTime(iso: string): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return "";
 
-  const time = new Date(at).toLocaleTimeString(undefined, {
+  const time = new Date(at).toLocaleTimeString(displayLocale(), {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -42,10 +44,10 @@ export function resetTime(iso: string): string {
   // is two hours away and still needs "tomorrow" on it.
   const days = daysApart(new Date(), new Date(at));
   if (days <= 0) return time;
-  if (days === 1) return `${time} tomorrow`;
+  if (days === 1) return translate("{{0}} tomorrow", time);
 
-  const date = new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return `${time} on ${date}`;
+  const date = new Date(at).toLocaleDateString(displayLocale(), { month: "short", day: "numeric" });
+  return translate("{{0}} on {{1}}", time, date);
 }
 
 /// When a message was sent: the clock time today, with the date in front on
@@ -55,11 +57,11 @@ export function messageTime(iso: string): string {
   if (Number.isNaN(at)) return "";
 
   const date = new Date(at);
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = date.toLocaleTimeString(displayLocale(), { hour: "numeric", minute: "2-digit" });
   if (daysApart(date, new Date()) === 0) return time;
 
   const sameYear = date.getFullYear() === new Date().getFullYear();
-  const day = date.toLocaleDateString(undefined, {
+  const day = date.toLocaleDateString(displayLocale(), {
     month: "short",
     day: "numeric",
     year: sameYear ? undefined : "numeric",
@@ -71,15 +73,15 @@ export function messageTime(iso: string): string {
 /// "Yesterday 3:20 PM", "Tue, Nov 3 12:51 PM", with the year outside this one.
 /// `now` decides Today and Yesterday, so a caller re-renders past midnight.
 /// `locale` is the system's unless given; tests pin it.
-export function stampTime(iso: string, now: Date = new Date(), locale?: string): string {
+export function stampTime(iso: string, now: Date = new Date(), locale: string | undefined = displayLocale()): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return "";
 
   const date = new Date(at);
   const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   const days = daysApart(date, now);
-  if (days === 0) return `Today ${time}`;
-  if (days === 1) return `Yesterday ${time}`;
+  if (days === 0) return translate("Today {{0}}", time);
+  if (days === 1) return translate("Yesterday {{0}}", time);
 
   const day = date.toLocaleDateString(locale, {
     weekday: "short",
@@ -103,15 +105,15 @@ export function calendarDay(iso: string): string {
   if (Number.isNaN(at)) return "";
 
   const days = daysApart(new Date(at), new Date());
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
+  if (days <= 0) return translate("Today");
+  if (days === 1) return translate("Yesterday");
 
   const date = new Date(at);
   // The year only once it stops being obvious. Within this year it is noise on
   // every row; across one it is the only thing that tells them apart.
   const sameYear = date.getFullYear() === new Date().getFullYear();
 
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(displayLocale(), {
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),

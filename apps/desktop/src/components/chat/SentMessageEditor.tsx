@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,7 @@ export function useSentMessageEditing(eventId?: string) {
 
 /// The bubble itself becomes the editor, so the prompt stays in its transcript position.
 export function SentMessageInlineEditor() {
+  const tr = useTranslate();
   const context = useContext(EditContext);
   const input = useRef<HTMLTextAreaElement>(null);
   const descriptionId = useId();
@@ -115,7 +117,7 @@ export function SentMessageInlineEditor() {
   if (!context?.editing) return null;
   const { editing, eligibility, error, submitting, busy, change, cancel, submit } = context;
   return (
-    <form aria-label="Edit sent message" aria-busy={submitting}
+    <form aria-label={tr("Edit sent message")} aria-busy={submitting}
       onSubmit={(event) => { event.preventDefault(); submit(); }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing && !submitting) {
@@ -125,17 +127,17 @@ export function SentMessageInlineEditor() {
         }
       }}
       className="user-bubble flex w-full min-w-0 flex-col gap-3 rounded-xl bg-card p-3 text-card-foreground shadow-(--shadow-card) focus-within:ring-2 focus-within:ring-ring/30">
-      <p id={descriptionId} className="sr-only">{busy ? "Sending stops the running turn and replays your revised prompt in this chat." : "Sending replaces the latest turn and replays your revised prompt in this chat."} Editing is blocked if Carbon cannot undo every effect.</p>
-      <textarea ref={input} data-dictation-field="text" aria-label="Revised message" aria-describedby={descriptionId} autoFocus
+      <p id={descriptionId} className="sr-only">{busy ? tr("Sending stops the running turn and replays your revised prompt in this chat.") : tr("Sending replaces the latest turn and replays your revised prompt in this chat.")} {tr("Editing is blocked if Carbon cannot undo every effect.")}</p>
+      <textarea ref={input} data-dictation-field="text" aria-label={tr("Revised message")} aria-describedby={descriptionId} autoFocus
         rows={3} value={text} disabled={submitting} onChange={(event) => change(event.target.value)}
         className="min-h-20 max-h-[45vh] w-full resize-none bg-transparent text-chat outline-none disabled:opacity-60" />
-      {!eligibility && !error && <p role="status" className="text-ui text-muted-foreground">Checking whether this turn can be undone…</p>}
+      {!eligibility && !error && <p role="status" className="text-ui text-muted-foreground">{tr("Checking whether this turn can be undone…")}</p>}
       {eligibility?.reason && <p role="status" className="text-ui text-muted-foreground">{eligibility.reason}</p>}
-      {error && <p role="alert" className="text-ui text-destructive">{error} Your revised text is kept here.</p>}
+      {error && <p role="alert" className="text-ui text-destructive">{error} {tr("Your revised text is kept here.")}</p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" disabled={submitting} onClick={cancel}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={submitting} onClick={cancel}>{tr("Cancel")}</Button>
         <Button type="submit" disabled={submitting || !eligibility?.allowed || !text.trim() || text === editing.original}>
-          {submitting ? "Sending…" : "Send"}
+          {submitting ? tr("Sending…") : tr("Send")}
         </Button>
       </div>
     </form>
@@ -144,21 +146,22 @@ export function SentMessageInlineEditor() {
 
 /// Editing is offered on the latest own prompt; the server decides whether replay is safe.
 export default function SentMessageEditAction({ eventId, own }: { eventId?: string; own: boolean }) {
+  const tr = useTranslate();
   const context = useContext(EditContext);
   if (!context || !eventId) return null;
   const edited = context.revised.has(eventId);
   return (
     <>
-      {edited && <span className="text-ui text-muted-foreground">Edited · replayed</span>}
+      {edited && <span className="text-ui text-muted-foreground">{tr("Edited · replayed")}</span>}
       {own && context.latest === eventId && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="Edit message" onClick={() => context.open(eventId)}
+            <Button variant="ghost" size="icon-xs" aria-label={tr("Edit message")} onClick={() => context.open(eventId)}
               className="text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-visible:opacity-100">
               <Pencil className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Edit message</TooltipContent>
+          <TooltipContent>{tr("Edit message")}</TooltipContent>
         </Tooltip>
       )}
     </>

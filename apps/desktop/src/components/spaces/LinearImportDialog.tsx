@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Link2, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ export default function LinearImportDialog({ open, onOpenChange, server, project
   projectPaths: string[];
   onImported: (page: Page) => void;
 }) {
+  const tr = useTranslate();
   const [query, setQuery] = useState("");
   const [documents, setDocuments] = useState<LinearDocumentSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -93,17 +95,17 @@ export default function LinearImportDialog({ open, onOpenChange, server, project
   return <Dialog open={open} onOpenChange={(next) => { if (!importing) onOpenChange(next); }}>
     <DialogContent className="max-w-xl" dismissible={!importing}>
       <DialogHeader>
-        <DialogTitle>Link a Linear document</DialogTitle>
-        <DialogDescription>Keep a Markdown Page in sync with Linear. Edits in either app update the linked document.</DialogDescription>
+        <DialogTitle>{tr("Link a Linear document")}</DialogTitle>
+        <DialogDescription>{tr("Keep a Markdown Page in sync with Linear. Edits in either app update the linked document.")}</DialogDescription>
       </DialogHeader>
       <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
         <Search className="size-4 shrink-0" strokeWidth={1.5} />
-        <input className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" aria-label="Search Linear documents" placeholder="Search documents" value={query} disabled={importing}
+        <input className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" aria-label={tr("Search Linear documents")} placeholder={tr("Search documents")} value={query} disabled={importing}
           onChange={(event) => { generation.current++; setLoading(true); setQuery(event.target.value); }} />
       </label>
-      {error && <div role="alert" className="flex items-start gap-3 rounded-lg border border-border p-3 text-xs text-destructive"><p className="min-w-0 flex-1">{error}</p><button className="shrink-0 underline underline-offset-2" disabled={importing} onClick={() => setRetry((value) => value + 1)}>Retry</button></div>}
+      {error && <div role="alert" className="flex items-start gap-3 rounded-lg border border-border p-3 text-xs text-destructive"><p className="min-w-0 flex-1">{error}</p><button className="shrink-0 underline underline-offset-2" disabled={importing} onClick={() => setRetry((value) => value + 1)}>{tr("Retry")}</button></div>}
       <div className="max-h-80 min-h-36 overflow-auto" aria-busy={loading}>
-        {documents.length > 0 && <div className="flex flex-col gap-1" role="radiogroup" aria-label="Linear document">
+        {documents.length > 0 && <div className="flex flex-col gap-1" role="radiogroup" aria-label={tr("Linear document")}>
           {documents.map((document, index) => <button key={document.id} role="radio" aria-checked={selected === document.id} tabIndex={selected ? (selected === document.id ? 0 : -1) : (index === 0 ? 0 : -1)} disabled={importing || loading}
             className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-sidebar-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60", selected === document.id && "bg-sidebar-accent")}
             onClick={() => setSelected(document.id)}
@@ -119,14 +121,14 @@ export default function LinearImportDialog({ open, onOpenChange, server, project
             <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(document.updatedAt)}</span>
           </button>)}
         </div>}
-        {loading && <div role="status" className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading documents…</div>}
-        {!loading && !error && documents.length === 0 && <p className="px-3 py-12 text-center text-sm text-muted-foreground">{query.trim() ? "No documents match your search." : "No Linear documents are available."}</p>}
+        {loading && <div role="status" className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" />{tr("Loading documents…")}</div>}
+        {!loading && !error && documents.length === 0 && <p className="px-3 py-12 text-center text-sm text-muted-foreground">{query.trim() ? tr("No documents match your search.") : tr("No Linear documents are available.")}</p>}
       </div>
       <div className="flex items-center gap-2">
-        {cursor && <Button variant="ghost" size="sm" disabled={loading || importing} onClick={() => void more()}>Load more</Button>}
-        <div className="ml-auto flex gap-2"><Button variant="ghost" size="sm" disabled={importing} onClick={() => onOpenChange(false)}>Cancel</Button><Button size="sm" disabled={!selected || loading || importing} onClick={() => void link()}>{importing ? <Loader2 className="animate-spin" /> : <Link2 />}{importing ? "Linking…" : "Link document"}</Button></div>
+        {cursor && <Button variant="ghost" size="sm" disabled={loading || importing} onClick={() => void more()}>{tr("Load more")}</Button>}
+        <div className="ml-auto flex gap-2"><Button variant="ghost" size="sm" disabled={importing} onClick={() => onOpenChange(false)}>{tr("Cancel")}</Button><Button size="sm" disabled={!selected || loading || importing} onClick={() => void link()}>{importing ? <Loader2 className="animate-spin" /> : <Link2 />}{importing ? tr("Linking…") : tr("Link document")}</Button></div>
       </div>
-      <p className="text-xs text-muted-foreground">Uses the Linear account connected in Carbon’s Settings. Linking an existing Page opens the same Page.</p>
+      <p className="text-xs text-muted-foreground">{tr("Uses the Linear account connected in Carbon’s Settings. Linking an existing Page opens the same Page.")}</p>
     </DialogContent>
   </Dialog>;
 }

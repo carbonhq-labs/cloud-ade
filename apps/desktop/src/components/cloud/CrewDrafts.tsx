@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ function without(tasks: Draft[], index: number) {
 }
 
 function DraftRow({ tasks, index, change }: { tasks: Draft[]; index: number; change: (tasks: Draft[]) => void }) {
+  const tr = useTranslate();
   const task = tasks[index];
   const position = index + 1;
   const deps = task.dependsOn ?? [];
@@ -60,33 +62,33 @@ function DraftRow({ tasks, index, change }: { tasks: Draft[]; index: number; cha
   }
   return <div className="grid min-w-0 gap-2 rounded-xl bg-muted/40 p-3 ring-1 ring-border">
     <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-auto font-medium">Task {position}</span>
-      <div className="flex gap-0.5 rounded-lg bg-(--surface-well) p-0.5" role="group" aria-label={`Task ${position} mode`}>
+      <span className="mr-auto font-medium">{tr("Task")} {position}</span>
+      <div className="flex gap-0.5 rounded-lg bg-(--surface-well) p-0.5" role="group" aria-label={tr("Task {{0}} mode", position)}>
         {(["reader", "writer"] as const).map(mode =>
           <Button key={mode} size="xs" variant="ghost" aria-pressed={task.mode === mode} onClick={() => patch({ mode })}
             className="text-muted-foreground aria-pressed:bg-(--surface-thumb) aria-pressed:text-foreground aria-pressed:shadow-(--shadow-button)">
-            {mode === "reader" ? <><BookOpen />Reader</> : <><Pencil />Writer</>}
+            {mode === "reader" ? <><BookOpen />{tr("Reader")}</> : <><Pencil />{tr("Writer")}</>}
           </Button>)}
       </div>
-      {tasks.length > 1 && <Button size="icon-sm" variant="ghost" aria-label={`Remove task ${position}`}
+      {tasks.length > 1 && <Button size="icon-sm" variant="ghost" aria-label={tr("Remove task {{0}}", position)}
         onClick={() => change(without(tasks, index))}><Trash2 /></Button>}
     </div>
-    <Input aria-label={`Task ${position} title`} placeholder="Title" maxLength={80} value={task.title}
+    <Input aria-label={tr("Task {{0}} title", position)} placeholder={tr("Title")} maxLength={80} value={task.title}
       onChange={e => patch({ title: e.target.value })} />
-    <textarea className={area} aria-label={`Task ${position} instructions`} placeholder="What should this task do?"
+    <textarea className={area} aria-label={tr("Task {{0}} instructions", position)} placeholder={tr("What should this task do?")}
       rows={2} maxLength={4000} value={task.prompt} onChange={e => patch({ prompt: e.target.value })} />
     {task.mode === "reader" && <label className="grid gap-1 text-xs text-muted-foreground">
-      Project files · 1–6 paths, one per line
-      <textarea className={cn(area, "font-mono text-foreground md:text-xs")} rows={2} aria-label={`Task ${position} project files`} placeholder="src/index.ts" spellCheck={false}
+      {tr("Project files · 1–6 paths, one per line")}
+      <textarea className={cn(area, "font-mono text-foreground md:text-xs")} rows={2} aria-label={tr("Task {{0}} project files", position)} placeholder={tr("src/index.ts")} spellCheck={false}
         value={task.paths?.join("\n") ?? ""} onChange={e => patch({ paths: e.target.value.split("\n") })} />
     </label>}
     {index > 0 && <fieldset className="grid min-w-0 gap-1">
-      <legend className="mb-1 text-xs text-muted-foreground">Wait for</legend>
+      <legend className="mb-1 text-xs text-muted-foreground">{tr("Wait for")}</legend>
       {tasks.slice(0, index).map((prior, i) => <label key={i} className="flex items-start gap-2">
         <input className="mt-0.5" type="checkbox" checked={deps.includes(i + 1)} onChange={e => patch({
           dependsOn: e.target.checked ? [...deps, i + 1].sort((a, b) => a - b) : deps.filter(n => n !== i + 1),
         })} />
-        {i + 1}. {prior.title.trim() || "Untitled task"}
+        {i + 1}. {prior.title.trim() || tr("Untitled task")}
       </label>)}
     </fieldset>}
   </div>;
@@ -96,6 +98,7 @@ export function CrewDrafts({ w, project, m, overview, initial, working, provider
   w: Workspace; project: Project; m: Machine; overview: Overview; initial?: Draft[]; working: boolean;
   provider: string; execute: Execute; enabled: boolean; replacing: boolean;
 }) {
+  const tr = useTranslate();
   const [goal, setGoal] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>(() => initial?.map(editable) ?? []);
   const [model, setModel] = useState("");
@@ -111,53 +114,53 @@ export function CrewDrafts({ w, project, m, overview, initial, working, provider
     (readers && (!model.trim() || looksSecret(model))) || (!!writers && (!writer || expectedSetup === undefined));
   if (!tasks.length) return <div className="grid gap-3">
     <label className="grid gap-2">
-      <span className="font-medium">What should the crew work on?</span>
+      <span className="font-medium">{tr("What should the crew work on?")}</span>
       <textarea className={area} rows={3} maxLength={2000} value={goal} onChange={e => setGoal(e.target.value)}
-        placeholder="Review the new checkout flow and fix any gaps in test coverage." />
+        placeholder={tr("Review the new checkout flow and fix any gaps in test coverage.")} />
     </label>
-    <p className="text-muted-foreground">The parent agent will draft up to 8 tasks. Your goal appears in the parent conversation. Review and edit the tasks before starting.</p>
-    {working && <p role="status">Wait for the parent agent to finish before asking for a plan.</p>}
-    {looksSecret(goal) && <p role="alert">Remove any secrets from the goal.</p>}
+    <p className="text-muted-foreground">{tr("The parent agent will draft up to 8 tasks. Your goal appears in the parent conversation. Review and edit the tasks before starting.")}</p>
+    {working && <p role="status">{tr("Wait for the parent agent to finish before asking for a plan.")}</p>}
+    {looksSecret(goal) && <p role="alert">{tr("Remove any secrets from the goal.")}</p>}
     <div className="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" size="sm" onClick={() => setDrafts([blank])}><Plus />Add manually</Button>
+      <Button variant="outline" size="sm" onClick={() => setDrafts([blank])}><Plus />{tr("Add manually")}</Button>
       <Button size="sm" disabled={!enabled || working || m.state !== "running" || !goal.trim() || looksSecret(goal)}
-        onClick={() => execute("crewPlan", { goal: goal.trim() })}>Ask for a plan</Button>
+        onClick={() => execute("crewPlan", { goal: goal.trim() })}>{tr("Ask for a plan")}</Button>
     </div>
   </div>;
   return <div className="grid min-w-0 gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-medium">Review tasks · {tasks.length} of 8</h3>
-      <Button size="xs" variant="ghost" onClick={() => setDrafts([])}>Start over</Button>
+      <h3 className="font-medium">{tr("Review tasks ·")} {tasks.length} {tr("of 8")}</h3>
+      <Button size="xs" variant="ghost" onClick={() => setDrafts([])}>{tr("Start over")}</Button>
     </div>
     {drafts.map((_, i) => <DraftRow key={i} index={i} tasks={drafts} change={setDrafts} />)}
     {tasks.length < 8 && <Button size="sm" className="justify-self-start" variant="outline"
-      onClick={() => setDrafts([...drafts, blank])}><Plus />Add task</Button>}
+      onClick={() => setDrafts([...drafts, blank])}><Plus />{tr("Add task")}</Button>}
     {readers && <div className="grid gap-1.5">
-      <label className="grid gap-1.5 font-medium">Reader model · {provider}
-        <Input placeholder="Model API ID" spellCheck={false} autoComplete="off" className="font-normal" value={model}
+      <label className="grid gap-1.5 font-medium">{tr("Reader model ·")} {provider}
+        <Input placeholder={tr("Model API ID")} spellCheck={false} autoComplete="off" className="font-normal" value={model}
           onChange={e => setModel(e.target.value)} />
       </label>
-      <p className="text-xs text-muted-foreground">Each reader runs without tools on the parent machine. It sends up to 48 KiB of the selected live files to {provider}.</p>
-      {looksSecret(model) && <p role="alert">Enter a model ID, not a key.</p>}
+      <p className="text-xs text-muted-foreground">{tr("Each reader runs without tools on the parent machine. It sends up to 48 KiB of the selected live files to")} {provider}.</p>
+      {looksSecret(model) && <p role="alert">{tr("Enter a model ID, not a key.")}</p>}
     </div>}
     {writers > 0 && <div className="grid min-w-0 gap-2">
-      <h3 className="font-medium">Writer machines · {writers}</h3>
-      <SelectField label="Writer size" value={writer?.id ?? null} onChange={setSize}
-        options={sizes.map(s => ({ value: s.id, label: `${s.id} · ${s.cpu} CPU / ${s.ram} GB · ${s.weight}× minutes each` }))} />
-      <p className="text-xs text-muted-foreground">Each writer starts a private {m.harness} task on a separate machine using your connections and this setup, without uncommitted parent changes.</p>
-      {project.copyVersion && <p className="text-xs text-muted-foreground">Uses the uploaded copy of {project.fileCount} files.</p>}
-      {!writer && <p role="alert">Choose an available writer size before starting.</p>}
+      <h3 className="font-medium">{tr("Writer machines ·")} {writers}</h3>
+      <SelectField label={tr("Writer size")} value={writer?.id ?? null} onChange={setSize}
+        options={sizes.map(s => ({ value: s.id, label: tr("{{0}} · {{1}} CPU / {{2}} GB · {{3}}× minutes each", s.id, s.cpu, s.ram, s.weight) }))} />
+      <p className="text-xs text-muted-foreground">{tr("Each writer starts a private")} {m.harness} {tr("task on a separate machine using your connections and this setup, without uncommitted parent changes.")}</p>
+      {project.copyVersion && <p className="text-xs text-muted-foreground">{tr("Uses the uploaded copy of")} {project.fileCount} {tr("files.")}</p>}
+      {!writer && <p role="alert">{tr("Choose an available writer size before starting.")}</p>}
       {review}
     </div>}
     <div className="grid gap-2 border-t pt-3">
-      <p className="text-xs text-muted-foreground">Everyone with access to the parent and project sees task titles, modes, status and dependencies.
-        {replacing && " Starting replaces the previous batch and its reports."}</p>
+      <p className="text-xs text-muted-foreground">{tr("Everyone with access to the parent and project sees task titles, modes, status and dependencies.")}
+        {replacing && tr(" Starting replaces the previous batch and its reports.")}</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {invalid >= 0 && <p className="mr-auto flex-1 text-xs text-muted-foreground">Task {invalid + 1}: {problem(tasks[invalid], invalid)}</p>}
+        {invalid >= 0 && <p className="mr-auto flex-1 text-xs text-muted-foreground">{tr("Task")} {invalid + 1}: {problem(tasks[invalid], invalid)}</p>}
         <Button size="sm" disabled={blocked} onClick={() => execute("crewStart", {
           tasks, ...(readers && { readerModel: model.trim() }),
           ...(writers && { writerSize: writer?.id, expectedSetup, expectedCopy: project.copyVersion, expectedBranch: expectedSetup === 0 ? repositories?.[0]?.branch : undefined }),
-        }, writers ? writer?.weight : undefined)}>Approve and start</Button>
+        }, writers ? writer?.weight : undefined)}>{tr("Approve and start")}</Button>
       </div>
     </div>
   </div>;

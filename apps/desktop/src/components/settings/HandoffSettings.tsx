@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpOutline18, PlusOutline18, PointerOutline18, Trash2Outline18 } from "@/components/icons/nucleo";
 
@@ -25,6 +26,7 @@ const WHEN: Record<BuiltinHandoffId, string> = {
 /// are, then one list of built-ins and the reader's own, dragged into the order
 /// the row draws them in.
 export default function HandoffSettings() {
+  const tr = useTranslate();
   const config = useHandoffConfig();
   // The row just added, whose label field takes focus once it is drawn.
   const [added, setAdded] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export default function HandoffSettings() {
       <RowPicture config={config} />
 
       <section className="settings-section" data-setting="Quick actions">
-        <h2>Quick actions</h2>
+        <h2>{tr("Quick actions")}</h2>
         <div ref={drag.list} className="settings-card settings-list">
           {drag.shown.map((entry, i) =>
             entry.kind === "builtin" ? (
@@ -93,7 +95,7 @@ export default function HandoffSettings() {
             }}
           >
             <PlusOutline18 />
-            Add button
+            {tr("Add button")}
           </Button>
         </div>
       </section>
@@ -155,12 +157,13 @@ function BuiltinRow({
   onChange: (on: boolean) => void;
   onGripKey: (e: React.KeyboardEvent) => void;
 }) {
+  const tr = useTranslate();
   const switchId = useId();
   const { label } = builtinHandoff(id);
   return (
     <>
       <div className="flex min-w-0 items-center gap-1.5">
-        <Grip label={`Reorder ${label}`} onKeyDown={onGripKey} />
+        <Grip label={tr("Reorder {{0}}", label)} onKeyDown={onGripKey} />
         <div className="flex min-w-0 flex-col gap-0.5">
           <label htmlFor={switchId} className="text-ui font-medium">
             {label}
@@ -192,6 +195,7 @@ function CustomRow({
   onRemove: () => void;
   onGripKey: (e: React.KeyboardEvent) => void;
 }) {
+  const tr = useTranslate();
   const labelId = useId();
   const promptId = useId();
   const label = useRef<HTMLInputElement>(null);
@@ -205,13 +209,13 @@ function CustomRow({
   return (
     <>
       <div className="mt-6 shrink-0">
-        <Grip label={`Reorder ${name}`} onKeyDown={onGripKey} />
+        <Grip label={tr("Reorder {{0}}", name)} onKeyDown={onGripKey} />
       </div>
       <div className="flex w-50 shrink-0 flex-col gap-1.5">
         {/* Real labels, not placeholders alone: a placeholder is gone the
             moment something is typed, and the two fields look alike. */}
         <label htmlFor={labelId} className="flex h-6 items-center text-ui text-muted-foreground">
-          Label
+          {tr("Label")}
         </label>
         <div className="flex gap-1.5">
           <HandoffIconPicker value={button.icon} name={name} onChange={(icon) => onChange({ icon })} />
@@ -220,7 +224,7 @@ function CustomRow({
             id={labelId}
             // Empty falls back to the prompt's first words, so the placeholder
             // is what the button will be called.
-            placeholder={fallback || "Commit and push"}
+            placeholder={fallback || tr("Commit and push")}
             value={button.label}
             onChange={(e) => onChange({ label: e.target.value })}
             className="text-ui md:text-ui"
@@ -229,7 +233,7 @@ function CustomRow({
       </div>
       <div className="relative flex min-w-40 flex-1 flex-col gap-1.5">
         <label htmlFor={promptId} className="flex h-6 items-center text-ui text-muted-foreground">
-          Prompt
+          {tr("Prompt")}
         </label>
         {/* A textarea, since a pasted checklist or code block must keep its
             line breaks — an `<input>` strips them and sends different
@@ -238,7 +242,7 @@ function CustomRow({
         <textarea
           id={promptId}
           rows={1}
-          placeholder="commit your changes and push them"
+          placeholder={tr("commit your changes and push them")}
           value={button.prompt}
           onChange={(e) => onChange({ prompt: e.target.value })}
           className={cn(
@@ -252,7 +256,7 @@ function CustomRow({
         <div className="absolute top-0 right-0">
           {confirming ? (
             <ConfirmOrKeep
-              confirmLabel={`Remove ${name}`}
+              confirmLabel={tr("Remove {{0}}", name)}
               keepLabel={`Keep ${name}`}
               onConfirm={onRemove}
               onKeep={onKeep}
@@ -263,7 +267,7 @@ function CustomRow({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={`Remove ${name}`}
+              aria-label={tr("Remove {{0}}", name)}
               onClick={onAskRemove}
               className="text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
             >

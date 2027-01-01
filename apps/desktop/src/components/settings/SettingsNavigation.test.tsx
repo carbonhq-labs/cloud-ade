@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { setLanguage } from "@/lib/i18n";
 import SettingsPage, { type SettingsTab } from "@/components/SettingsPage";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserProfile } from "@/lib/userProfile";
@@ -462,5 +463,20 @@ it("lands on Your connections for a provider that is not connected yet", async (
     await press("Enter");
     expect(title()).toBe("Models");
     expect(document.activeElement?.getAttribute("data-setting"), name).toBe("Your connections");
+  }
+});
+
+it("finds the language picker in the current language and in English", async () => {
+  try {
+    await act(async () => { await setLanguage("fr", false); });
+    for (const query of ["langue", "language"]) {
+      await type(query, host.querySelector<HTMLInputElement>('[aria-label="Rechercher un paramètre"]')!);
+      await press("Enter");
+      expect(title()).toBe("Général");
+      expect(document.activeElement?.getAttribute("data-setting")).toBe("Language");
+      expect(host.querySelector('[aria-label="Langue"]')?.textContent).toContain("Français");
+    }
+  } finally {
+    await act(async () => { await setLanguage("en", false); });
   }
 });

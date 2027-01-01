@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ChatActivityMark } from "@/components/chat/WorkingIndicator";
 import SubagentAvatar from "@/components/SubagentAvatar";
 
@@ -24,11 +25,12 @@ export default function BackgroundTasksIndicator({
   agentIds?: string[];
   onOpen: () => void;
 }) {
+  const tr = useTranslate();
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`Show ${count} background task${count === 1 ? "" : "s"} in the subagent panel`}
+      aria-label={tr("Show {{0}} background task{{1}} in the subagent panel", count, count === 1 ? "" : "s")}
       className="flex cursor-pointer items-center gap-2 text-left"
     >
       {agentIds.length ? <span className="flex shrink-0 gap-0.5">
@@ -36,7 +38,7 @@ export default function BackgroundTasksIndicator({
       </span> : <ChatActivityMark state="background" variant="spiral" />}
 
       <span className="shimmer-text text-chat">
-        {count} Background Task{count === 1 ? "" : "s"}
+        {count} {tr("Background Task")}{count === 1 ? "" : "s"}
       </span>
     </button>
   );

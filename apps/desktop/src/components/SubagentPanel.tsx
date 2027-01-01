@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useRef } from "react";
 import { ChevronRight, Square } from "lucide-react";
 
@@ -44,9 +45,10 @@ export default function SubagentPanel({
   onSelect,
   onStopTask,
 }: SubagentPanelProps) {
+  const tr = useTranslate();
   if (runs.length === 0) {
     return (
-      <p className="px-3 py-6 text-ui text-muted-foreground">No subagents in this session.</p>
+      <p className="px-3 py-6 text-ui text-muted-foreground">{tr("No subagents in this session.")}</p>
     );
   }
 
@@ -62,14 +64,14 @@ export default function SubagentPanel({
           scrolling under a sticky bar drew straight through it. */}
       {stoppable.length > 1 && (
         <div className="flex shrink-0 items-center border-b border-border text-ui text-muted-foreground">
-          <span className="flex-1 px-3 py-2.5">{stoppable.length} running</span>
+          <span className="flex-1 px-3 py-2.5">{stoppable.length} {tr("running")}</span>
           <Button
             variant="ghost"
             size="xs"
             className="mr-2 shrink-0"
             onClick={() => stoppable.forEach((run) => onStopTask(run.taskId!))}
           >
-            Stop all
+            {tr("Stop all")}
           </Button>
         </div>
       )}
@@ -127,6 +129,7 @@ function RunRow({
   onToggle: () => void;
   onStopTask: (taskId: string) => void;
 }) {
+  const tr = useTranslate();
   const ref = useRef<HTMLDivElement>(null);
 
   // Opening a run from the chat scrolls it into view — the panel keeps its own
@@ -213,14 +216,14 @@ function RunRow({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="Stop this subagent"
+                aria-label={tr("Stop this subagent")}
                 className="mr-2 shrink-0 text-muted-foreground hover:text-foreground"
                 onClick={() => onStopTask(run.taskId!)}
               >
                 <Square className="fill-current" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Stop this subagent</TooltipContent>
+            <TooltipContent>{tr("Stop this subagent")}</TooltipContent>
           </Tooltip>
         )}
       </div>

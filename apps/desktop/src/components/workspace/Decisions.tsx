@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Popover } from "radix-ui";
 import { useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowDown, ChevronRight, ChevronUp, Square, X } from "lucide-react";
@@ -33,6 +34,7 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
   children?: ReactNode;
   minimize: () => void;
 }) {
+  const tr = useTranslate();
   const data = useContext(WorkspaceData);
   const open = useContext(PreviewNavigation);
   const item = data?.items.find(t => t.sessionId === sessionId);
@@ -53,7 +55,7 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
   return <Popover.Root open={!!children} onOpenChange={open => { if (!open) minimize(); }}>
     <Popover.Anchor asChild>
       <div className="thread-action-bar">
-        {onLatest && <button className="thread-chip shrink-0" onClick={onLatest}><ArrowDown size={13}/>Scroll to end</button>}
+        {onLatest && <button className="thread-chip shrink-0" onClick={onLatest}><ArrowDown size={13}/>{tr("Scroll to end")}</button>}
         {requests.length > 1 ? <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="thread-chip thread-ask">{label}<ChevronUp size={12}/></DropdownMenuTrigger>
           <DropdownMenuContent side="top" className="max-h-72 w-72 overflow-auto rounded-2xl">
@@ -64,29 +66,29 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
         </DropdownMenu> : first && <button className="thread-chip thread-ask" onClick={() => reveal(first.key)}>{label}</button>}
         {pr?.state === "OPEN" && pr.checksState === "RUNNING" &&
           <button className="thread-chip" onClick={() => open(sessionId, "pr")}>
-            <span className="truncate">Waiting on checks for #{pr.number}</span>
+            <span className="truncate">{tr("Waiting on checks for #")}{pr.number}</span>
           </button>}
         {count > 0 && <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="thread-chip">
-            <ThreadActivity state="background"/><span className="truncate">{count} running</span><ChevronUp className="size-3 shrink-0"/>
+            <ThreadActivity state="background"/><span className="truncate">{count} {tr("running")}</span><ChevronUp className="size-3 shrink-0"/>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" sideOffset={6} className="max-h-72 w-72 overflow-auto rounded-2xl p-1">
             {working && <DropdownMenuLabel className="flex items-center gap-2 px-2.5 py-2">
-              <ThreadActivity sessionId={sessionId}/><span className="truncate">{item?.title || "Current thread"}</span>
+              <ThreadActivity sessionId={sessionId}/><span className="truncate">{item?.title || tr("Current thread")}</span>
             </DropdownMenuLabel>}
             {threads.map(thread => <DropdownMenuItem key={thread.sessionId} className="rounded-xl px-2.5 py-2" onSelect={() => open(thread.sessionId)}>
-              <ThreadActivity sessionId={thread.sessionId}/><span className="truncate">{thread.title || thread.branch || "Thread"}</span>
+              <ThreadActivity sessionId={thread.sessionId}/><span className="truncate">{thread.title || thread.branch || tr("Thread")}</span>
             </DropdownMenuItem>)}
             {running.map(a => <DropdownMenuItem key={a.id} className="rounded-xl px-2.5 py-2" onSelect={() => onAgent(a.id)}>
-              <ThreadActivity state="background"/><span className="truncate">{a.description || a.label || a.status || "Subagent"}</span>
+              <ThreadActivity state="background"/><span className="truncate">{a.description || a.label || a.status || tr("Subagent")}</span>
             </DropdownMenuItem>)}
-            {working && onStop && <DropdownMenuItem onSelect={onStop}><Square/>Stop working</DropdownMenuItem>}
+            {working && onStop && <DropdownMenuItem onSelect={onStop}><Square/>{tr("Stop working")}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>}
       </div>
     </Popover.Anchor>
     <Popover.Portal>
-      <Popover.Content side="top" sideOffset={-29} collisionPadding={10} aria-label="Needs you"
+      <Popover.Content side="top" sideOffset={-29} collisionPadding={10} aria-label={tr("Needs you")}
         className="thread-decision workspace-decision scrollbar-overlay"
         onInteractOutside={event => {
           if (!(event.target instanceof Element)) return;
@@ -94,8 +96,8 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
               event.target.closest("[data-dictation-control]")) event.preventDefault();
         }}>
         <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-          Needs you
-          <Popover.Close aria-label="Minimize question" className="grid size-6 place-items-center hover:bg-foreground/10"><X size={12}/></Popover.Close>
+          {tr("Needs you")}
+          <Popover.Close aria-label={tr("Minimize question")} className="grid size-6 place-items-center hover:bg-foreground/10"><X size={12}/></Popover.Close>
         </div>
         {children}
       </Popover.Content>

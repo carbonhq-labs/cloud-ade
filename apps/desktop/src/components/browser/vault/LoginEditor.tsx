@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Eye, EyeOff } from "lucide-react";
 import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 
@@ -18,6 +19,7 @@ export default function LoginEditor({ login, site, onSaved, onCancel }: {
   onSaved: (id: string) => void;
   onCancel: () => void;
 }) {
+  const tr = useTranslate();
   const [provider, setProvider] = useState(login?.provider ?? PASSWORD);
   const [dropCode, setDropCode] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,28 +49,28 @@ export default function LoginEditor({ login, site, onSaved, onCancel }: {
   };
 
   return (
-    <form onSubmit={save} autoComplete="off" aria-label={login ? "Edit login" : "New login"} className="flex min-h-0 flex-1 flex-col">
-      <h3 className="flex h-11 shrink-0 items-center px-4 text-ui font-medium">{login ? "Edit login" : "New login"}</h3>
+    <form onSubmit={save} autoComplete="off" aria-label={login ? tr("Edit login") : tr("New login")} className="flex min-h-0 flex-1 flex-col">
+      <h3 className="flex h-11 shrink-0 items-center px-4 text-ui font-medium">{login ? tr("Edit login") : tr("New login")}</h3>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
-        <Field label="Website" name="url" defaultValue={login ? login.url || login.origin : site?.url} placeholder="example.com" autoFocus={!login && !site} required />
-        <Field label="Name" name="title" defaultValue={login?.title ?? site?.title} placeholder="Optional" />
+        <Field label={tr("Website")} name="url" defaultValue={login ? login.url || login.origin : site?.url} placeholder="example.com" autoFocus={!login && !site} required />
+        <Field label={tr("Name")} name="title" defaultValue={login?.title ?? site?.title} placeholder={tr("Optional")} />
         <div className="space-y-1">
-          <span className="text-xs text-muted-foreground">Sign in with</span>
-          <SelectField label="Sign in with" value={provider} className="w-full" onChange={setProvider}
+          <span className="text-xs text-muted-foreground">{tr("Sign in with")}</span>
+          <SelectField label={tr("Sign in with")} value={provider} className="w-full" onChange={setProvider}
             options={[PASSWORD, ...PROVIDERS].map((value) => ({ value, label: value }))} />
         </div>
-        <Field label={signsIn ? "Username" : "Account"} name="username" defaultValue={login?.username} placeholder={signsIn ? "" : "Optional"} autoFocus={!login && !!site} />
-        {signsIn && <SecretField label="Password" name="password" placeholder={login && !login.provider ? "Unchanged" : ""} />}
-        <SecretField label="Two-factor setup key" name="setup"
-          placeholder={login?.hasCode && !dropCode ? "Unchanged" : "Optional"}
+        <Field label={signsIn ? tr("Username") : tr("Account")} name="username" defaultValue={login?.username} placeholder={signsIn ? "" : tr("Optional")} autoFocus={!login && !!site} />
+        {signsIn && <SecretField label={tr("Password")} name="password" placeholder={login && !login.provider ? tr("Unchanged") : ""} />}
+        <SecretField label={tr("Two-factor setup key")} name="setup"
+          placeholder={login?.hasCode && !dropCode ? tr("Unchanged") : tr("Optional")}
           note={login?.hasCode && !dropCode
-            ? <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setDropCode(true)}>Remove the code</button>
-            : "Where a site shows a QR code, choose to enter a key by hand and paste it here."} />
+            ? <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setDropCode(true)}>{tr("Remove the code")}</button>
+            : tr("Where a site shows a QR code, choose to enter a key by hand and paste it here.")} />
         {problem && <p role="alert" className="text-ui text-destructive">{problem}</p>}
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-foreground/8 px-4 py-2.5">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={busy}>Save</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>{tr("Cancel")}</Button>
+        <Button type="submit" size="sm" disabled={busy}>{tr("Save")}</Button>
       </div>
     </form>
   );

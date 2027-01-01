@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Download } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -24,18 +25,19 @@ export default function UpdateRailButton({
   failure: string | null;
   onInstall: () => void;
 }) {
+  const tr = useTranslate();
   if (!status) return null;
 
   const downloading = status.state === "downloading";
   const percent = downloading ? status.percent : null;
   const waiting = downloading || blocked;
   const label = downloading
-    ? `Downloading v${status.version}${percent === null ? "" : ` · ${percent}%`}`
+    ? tr("Downloading v{{0}}{{1}}", status.version, percent === null ? "" : ` · ${percent}%`)
     : blocked
-      ? "Waiting for the running turn to finish."
+      ? tr("Waiting for the running turn to finish.")
       : failure
-        ? `${failure} Click to try again.`
-        : `Restart to update to v${status.version}`;
+        ? tr("{{0}} Click to try again.", failure)
+        : tr("Restart to update to v{{0}}", status.version);
 
   return (
     <Tooltip>

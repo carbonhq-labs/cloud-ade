@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ArrowUpLeft, Check, Folder, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import CarbonIcon from "@/components/CarbonIcon";
@@ -30,6 +31,7 @@ export default function ProjectFolderPicker(props: Props) {
 }
 
 function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: Props) {
+  const tr = useTranslate();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -85,10 +87,10 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
   }, [active, query]);
 
   return <>
-    <input ref={input} role="combobox" aria-label="Folder path" aria-autocomplete="list" aria-expanded
+    <input ref={input} role="combobox" aria-label={tr("Folder path")} aria-autocomplete="list" aria-expanded
       aria-controls={id} aria-activedescendant={focused ? id + active : undefined}
       className="h-11 w-full shrink-0 border-b border-hairline px-4 text-ui outline-none"
-      autoComplete="off" spellCheck={false} readOnly={pending} placeholder="Folder path" value={query}
+      autoComplete="off" spellCheck={false} readOnly={pending} placeholder={tr("Folder path")} value={query}
       onChange={event => {
         setQuery(event.target.value);
         setActive(0);
@@ -117,16 +119,16 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
       <div className="flex h-7 items-center gap-2 px-2.5 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">{server === LOCAL ? LOCAL_MACHINE : serverName(server)}{directory && " · " + label}</span>
         {directory && <Button type="button" size="sm" variant="ghost" onClick={() => onSelect(destination ? [directory.path] : [...new Set([...selected, directory.path])])}>
-          Select this folder
+          {tr("Select this folder")}
         </Button>}
       </div>
-      {pending && <div role="status" className="flex h-10 items-center gap-2 px-2.5 text-muted-foreground"><Spinner />Loading folders…</div>}
+      {pending && <div role="status" className="flex h-10 items-center gap-2 px-2.5 text-muted-foreground"><Spinner />{tr("Loading folders…")}</div>}
       {error && <div role="alert" className="flex items-center gap-2 px-2.5 py-2">
         <span className="flex-1 text-destructive wrap-anywhere">{error}</span>
-        <Button type="button" variant="outline" size="sm" onClick={() => open({ path: query || undefined })}>Retry</Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => open({ path: undefined })}>Home</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => open({ path: query || undefined })}>{tr("Retry")}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => open({ path: undefined })}>{tr("Home")}</Button>
       </div>}
-      <div role="listbox" aria-label="Folders" id={id} aria-multiselectable={!destination} aria-busy={pending}>
+      <div role="listbox" aria-label={tr("Folders")} id={id} aria-multiselectable={!destination} aria-busy={pending}>
         {rows.map(({ path, name, parent }, index) => {
           const checked = selected.includes(path);
           return <div key={path} id={id + index} role="option" aria-selected={checked}
@@ -136,7 +138,7 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
             onClick={() => open({ path })}>
             {parent ? <ArrowUpLeft className="size-4 shrink-0 text-muted-foreground" /> : <Folder className="size-4 shrink-0 text-muted-foreground" />}
             <span className="flex-1 truncate">{name}</span>
-            {!parent && <button type="button" tabIndex={-1} aria-label={"Select " + name} aria-pressed={checked}
+            {!parent && <button type="button" tabIndex={-1} aria-label={(tr("Select") + " ") + name} aria-pressed={checked}
               className="grid size-10 shrink-0 cursor-pointer place-items-center"
               onClick={event => { event.stopPropagation(); toggle(path); }}>
               <span className={cn("grid size-4 place-items-center rounded-sm border border-input bg-background", checked && "bg-primary text-primary-foreground")}>
@@ -147,19 +149,19 @@ function FolderBrowser({ server, initialPath, destination, onBack, onSelect }: P
         })}
       </div>
       {directory && !rows.some(r => !r.parent) && <div role="status" className="px-2.5 py-3 text-muted-foreground">
-        {term ? "No matching folders. Press Enter to open the path." : "No subfolders"}
+        {term ? tr("No matching folders. Press Enter to open the path.") : tr("No subfolders")}
       </div>}
     </div>
     {!!selected.length && <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-hairline px-4 py-2">
-      {selected.map(path => <Button key={path} type="button" size="sm" variant="secondary" aria-label={"Remove " + path}
+      {selected.map(path => <Button key={path} type="button" size="sm" variant="secondary" aria-label={(tr("Remove") + " ") + path}
         title={path} onClick={() => toggle(path)}><span className="max-w-40 truncate">{pathBasename(path)}</span><X /></Button>)}
     </div>}
     <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-4 py-2 text-ui">
       <CarbonIcon className="mr-auto text-muted-foreground opacity-60" />
-      <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">{!term && <><Kbd>␣</Kbd> Toggle</>} <Kbd>↵</Kbd> Open</span>
-      <Button type="button" size="sm" variant="ghost" onClick={onBack}>Back <Kbd>Esc</Kbd></Button>
+      <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">{!term && <><Kbd>␣</Kbd> {tr("Toggle")}</>} <Kbd>↵</Kbd> {tr("Open")}</span>
+      <Button type="button" size="sm" variant="ghost" onClick={onBack}>{tr("Back")} <Kbd>Esc</Kbd></Button>
       <Button type="button" size="sm" className="min-w-0 shrink" disabled={!targets.length || !directory} onClick={submit}>
-        <span className="truncate">Select {targets.length > 1 ? targets.length + " folders" : targets.length ? pathBasename(targets[0]) : "folder"}</span>
+        <span className="truncate">{tr("Select")} {targets.length > 1 ? targets.length + (" " + tr("folders")) : targets.length ? pathBasename(targets[0]) : tr("folder")}</span>
         <Kbd className="shrink-0 bg-current/10 text-inherit">{shortcutCaps("⌘⏎").join("")}</Kbd>
       </Button>
     </div>

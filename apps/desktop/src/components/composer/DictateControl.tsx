@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check, FolderOpen, Mic, RotateCcw, X } from "lucide-react";
 
 import AudioVisualizer from "@/components/composer/AudioVisualizer";
@@ -47,6 +48,7 @@ export default function DictateControl({
   onRetry: () => void;
   onReveal: () => void;
 }) {
+  const tr = useTranslate();
   if (state === "transcribing") {
     return (
       // The stop button again, with the tick swapped for a spinner. Recording's
@@ -68,7 +70,7 @@ export default function DictateControl({
           ROW_H,
         )}
         role="status"
-        aria-label="Transcribing"
+        data-composer-action="transcribing" aria-label={tr("Transcribing")}
         aria-live="polite"
       >
         <Spinner />
@@ -95,16 +97,16 @@ export default function DictateControl({
               size="icon-sm"
               data-dictation-control
               onClick={onCancel}
-              aria-label="Discard recording"
+              aria-label={tr("Discard recording")}
               className="rounded-full text-muted-foreground"
             >
               <X strokeWidth={2} />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top">
-            Discard
+            {tr("Discard")}
             <KbdGroup>
-              <Kbd>esc</Kbd>
+              <Kbd>{tr("esc")}</Kbd>
             </KbdGroup>
           </TooltipContent>
         </Tooltip>
@@ -119,14 +121,14 @@ export default function DictateControl({
               data-dictation-control
               onMouseDown={event => event.preventDefault()}
               onClick={onStop}
-              aria-label="Stop and transcribe"
+              data-composer-action="transcribe" aria-label={tr("Stop and transcribe")}
               className="rounded-full"
             >
               <Check strokeWidth={2.5} />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top">
-            Stop and transcribe
+            {tr("Stop and transcribe")}
             <ShortcutKeys ids={["dictate"]} />
           </TooltipContent>
         </Tooltip>
@@ -144,14 +146,14 @@ export default function DictateControl({
           onMouseDown={event => event.preventDefault()}
           data-dictation-control
           onClick={onStart}
-          aria-label="Dictate"
+          data-composer-action="dictate" aria-label={tr("Dictate")}
           className="rounded-full text-muted-foreground"
         >
           <Mic />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="top">
-        Dictate
+        {tr("Dictate")}
         <ShortcutKeys ids={["dictate"]} />
       </TooltipContent>
     </Tooltip>
@@ -175,13 +177,13 @@ export default function DictateControl({
             variant="ghost"
             size="icon-sm"
             onClick={onReveal}
-            aria-label="Show the recording"
+            aria-label={tr("Show the recording")}
             className="rounded-full text-muted-foreground"
           >
             <FolderOpen strokeWidth={2} />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="top">Show the recording</TooltipContent>
+        <TooltipContent side="top">{tr("Show the recording")}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
@@ -194,13 +196,13 @@ export default function DictateControl({
             data-dictation-control
             onMouseDown={event => event.preventDefault()}
             onClick={onRetry}
-            aria-label="Transcribe the recording again"
+            aria-label={tr("Transcribe the recording again")}
             className="rounded-full"
           >
             <RotateCcw strokeWidth={2.5} />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="top">Transcribe again</TooltipContent>
+        <TooltipContent side="top">{tr("Transcribe again")}</TooltipContent>
       </Tooltip>
 
       {mic}

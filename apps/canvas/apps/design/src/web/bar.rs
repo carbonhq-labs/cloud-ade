@@ -39,6 +39,11 @@ pub fn say(s: &App, ed: &Editor, layers: bool, single_panel: bool) {
 pub fn run(id: &str, s: &mut App, tx: &mut Tx) {
     let (layers, single_panel) = PANELS.get();
     match id {
+        id if id.starts_with("language:") => {
+            if let Some(language) = crate::i18n::Language::parse(&id["language:".len()..]) {
+                s.choose_language(language);
+            }
+        }
         "layers" => editor_view::toggle_layers(s, layers, single_panel),
         "page" => {
             let shown = s.editor().and_then(|e| editor_view::page_shown(e, single_panel && layers));

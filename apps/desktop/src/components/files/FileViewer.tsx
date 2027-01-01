@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fileSrc, invoke, splitPath } from "@/lib/transport";
 import { DEFAULT_VIRTUAL_FILE_METRICS, getFiletypeFromFileName } from "@pierre/diffs";
@@ -44,6 +45,7 @@ export default function FileViewer({
   /// The session these files belong to, named on a video saved to Spaces.
   sessionId?: string;
 }) {
+  const tr = useTranslate();
   const { pair, resolvedMode } = useCodeThemeWithMode();
   const path = file?.path ?? "";
   const name = basename(path);
@@ -145,7 +147,7 @@ export default function FileViewer({
   if (!file) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-ui text-muted-foreground">
-        Pick a file to read it.
+        {tr("Pick a file to read it.")}
       </div>
     );
   }
@@ -183,7 +185,8 @@ function Body({
   options: Parameters<typeof File>[0]["options"];
   ready: boolean;
 }) {
-  if (file.state.status === "loading") return <Note text="Loading…" />;
+  const tr = useTranslate();
+  if (file.state.status === "loading") return <Note text={tr("Loading…")} />;
   if (file.state.status === "error") return <Note text={file.state.message} error />;
 
   if (file.state.body.kind === "image") {
@@ -302,6 +305,7 @@ function useKeepTopLine(lineHeight: number) {
 /// changing, the turn ending — tries the player again rather than keeping the
 /// note up over a file that may be fine now.
 function Video({ body, sessionId }: { body: { path: string }; sessionId?: string }) {
+  const tr = useTranslate();
   const [failed, setFailed] = useState<{ for: object; message: string; there: boolean } | null>(null);
   const { server, path } = splitPath(body.path);
   // The editor takes MP4 alone, so a MOV or WebM plays and is not offered.
@@ -326,7 +330,7 @@ function Video({ body, sessionId }: { body: { path: string }; sessionId?: string
   // reads is one this player cannot decode.
   const onError = () => {
     invoke<FileBody>("read_file", { path: body.path }).then(
-      () => setFailed({ for: body, message: "This video's format can't be played here.", there: true }),
+      () => setFailed({ for: body, message: tr("This video's format can't be played here."), there: true }),
       (e) => setFailed({ for: body, message: String(e), there: false }),
     );
   };

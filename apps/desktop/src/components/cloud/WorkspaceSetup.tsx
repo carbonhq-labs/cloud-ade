@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarClock, CircleCheck, GitPullRequest, LoaderCircle, RefreshCw, Users } from "lucide-react";
 import { AlertDialog as Alert } from "radix-ui";
@@ -15,21 +16,22 @@ import { NewWorkerTask } from "./WorkerComposer";
 import { useCloud, type Run } from "./useCloud";
 
 function PrivateWorkflows({ w, overview }: { w: Workspace; overview: Overview }) {
+  const tr = useTranslate();
   const [view, setView] = useState<"automations" | "reviews">();
   return <>
     <NewWorkerTask w={w} overview={overview} atom />
     <Button variant="ghost" size="sm" onClick={() => setView("automations")}>
-      <CalendarClock />Automations
+      <CalendarClock />{tr("Automations")}
     </Button>
     {overview.codeReviews && <Button variant="ghost" size="sm" onClick={() => setView("reviews")}>
-      <GitPullRequest />Private reviews
+      <GitPullRequest />{tr("Private reviews")}
     </Button>}
     <Dialog open={!!view} onOpenChange={show => { if (!show) setView(undefined); }}>
       {view === "automations" && <Schedules w={w} overview={overview} />}
       {view === "reviews" && <DialogContent className="max-h-[90dvh] w-[92vw] max-w-xl grid-cols-[minmax(0,1fr)] gap-3 overflow-auto text-ui motion-reduce:animate-none">
         <div className="grid gap-1 pe-6">
-          <DialogTitle>Private reviews</DialogTitle>
-          <DialogDescription>Read pull requests with your GitHub connection. Findings stay in Carbon.</DialogDescription>
+          <DialogTitle>{tr("Private reviews")}</DialogTitle>
+          <DialogDescription>{tr("Read pull requests with your GitHub connection. Findings stay in Carbon.")}</DialogDescription>
         </div>
         <Reviews w={w} overview={overview} />
       </DialogContent>}
@@ -49,39 +51,40 @@ export function WorkspaceActions({ w, overview }: { w: Workspace; overview: Over
 }
 
 function SuspendedHandoffs({ w, run, refresh }: { w: Workspace; run: Run; refresh: () => Promise<void> }) {
+  const tr = useTranslate();
   const [error, setError] = useState("");
   const revoke = (id: string, grant: string) => run(async () => {
     setError("");
     try {
       await request("team/revoke", { workspace: w.id, id, grant });
     } catch {
-      setError("Couldn’t confirm revocation. Review the list before renewing.");
+      setError(tr("Couldn’t confirm revocation. Review the list before renewing."));
     }
     await refresh();
   });
   return <section className="settings-section mb-6 text-left text-ui">
     <header>
-      <h2>Shared tasks</h2>
-      <p className="text-muted-foreground">Teammate access is suspended. It may return when you renew unless you revoke it.</p>
+      <h2>{tr("Shared tasks")}</h2>
+      <p className="text-muted-foreground">{tr("Teammate access is suspended. It may return when you renew unless you revoke it.")}</p>
     </header>
     <div className="settings-card settings-rows">
       {w.handoffs?.map(({ id, grant, email }) => <div key={id} className="flex items-center justify-between gap-3">
         <div className="min-w-0 wrap-anywhere">
           <p>{email}</p>
-          <p className="text-xs text-muted-foreground">Task <span className="select-all font-mono">{id}</span></p>
+          <p className="text-xs text-muted-foreground">{tr("Task")} <span className="select-all font-mono">{id}</span></p>
         </div>
         <AlertDialog key={grant}>
           <Alert.Trigger asChild>
-            <Button variant="outline" size="sm" aria-label={`Revoke access for ${email} to task ${id}`}>Revoke</Button>
+            <Button variant="outline" size="sm" aria-label={tr("Revoke access for {{0}} to task {{1}}", email, id)}>{tr("Revoke")}</Button>
           </Alert.Trigger>
           <AlertDialogContent className="w-[94vw] wrap-anywhere motion-reduce:animate-none">
-            <AlertDialogTitle>Revoke task access?</AlertDialogTitle>
+            <AlertDialogTitle>{tr("Revoke task access?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {email} won’t regain access to task {id} when you renew {w.name}.
+              {email} {tr("won’t regain access to task")} {id} {tr("when you renew")} {w.name}.
             </AlertDialogDescription>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction destructive onClick={() => revoke(id, grant)}>Revoke access</AlertDialogAction>
+              <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
+              <AlertDialogAction destructive onClick={() => revoke(id, grant)}>{tr("Revoke access")}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -92,6 +95,7 @@ function SuspendedHandoffs({ w, run, refresh }: { w: Workspace; run: Run; refres
 }
 
 export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
+  const tr = useTranslate();
   const { overview, w, plan, pending, busy, error, setError, setPending, run, refresh, checkout, portal, enterWorkspace } = useCloud(true);
   const [route, setRoute] = useState<"home" | "join" | "create">("home");
   const [choice, setChoice] = useState("");
@@ -113,15 +117,15 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
     const account = `${w?.name} (${overview.user.email ?? overview.user.name})`;
     if (route === "home" && hasHostedDelivery(overview) && w && !w.owner) return <section className="mx-auto grid max-w-md justify-items-center gap-3 text-center">
       <Users aria-hidden className="size-6 text-muted-foreground" />
-      <h2 className="text-lg font-medium">Tasks shared with you</h2>
-      <p className="wrap-anywhere text-muted-foreground">Open a shared thread from {w.name}. The workspace owner pays for machine time and model usage. You don’t need a subscription.</p>
-      {onFree ? <Button onClick={onFree}>Continue<ArrowRight /></Button> : <Button variant="outline" onClick={again}><RefreshCw />Refresh</Button>}
+      <h2 className="text-lg font-medium">{tr("Tasks shared with you")}</h2>
+      <p className="wrap-anywhere text-muted-foreground">{tr("Open a shared thread from")} {w.name}{tr(". The workspace owner pays for machine time and model usage. You don’t need a subscription.")}</p>
+      {onFree ? <Button onClick={onFree}>{tr("Continue")}<ArrowRight /></Button> : <Button variant="outline" onClick={again}><RefreshCw />{tr("Refresh")}</Button>}
       {!onFree && hosted?.enrollment && !overview.workspaces.some(item => item.owner) &&
-        <Button variant="ghost" onClick={() => { setChoice(""); setRoute("create"); }}>Create my own workspace</Button>}
+        <Button variant="ghost" onClick={() => { setChoice(""); setRoute("create"); }}>{tr("Create my own workspace")}</Button>}
     </section>;
     if (onboarding && !w && !onboarding.enrollment) return <div className="grid justify-items-center gap-3">
-      <p>Workspace creation is unavailable on this server.</p>
-      {onFree && <Button onClick={onFree}>Continue with Free<ArrowRight /></Button>}
+      <p>{tr("Workspace creation is unavailable on this server.")}</p>
+      {onFree && <Button onClick={onFree}>{tr("Continue with Free")}<ArrowRight /></Button>}
     </div>;
     if (route !== "home" || (onboarding && !w)) return <form className="mx-auto grid max-w-sm gap-4 text-center" onSubmit={e => {
       e.preventDefault();
@@ -132,13 +136,13 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
         if (!joining && choice) await checkout(id, choice);
       });
     }}>
-      <h1 className="text-center text-2xl font-medium tracking-tight">{joining ? "Join a workspace" : "Name your workspace"}</h1>
-      {sandbox && <p className="text-sm text-pretty text-muted-foreground">Your workspace starts without a subscription. You can try a plan in the Polar sandbox next.</p>}
-      {hosted && <p className="text-sm text-pretty text-muted-foreground">Creating a workspace is free. Choose a paid plan next to run private tasks on Boat.</p>}
-      <Input required autoFocus name="value" className="h-10" aria-label={joining ? "Invite code" : "Workspace name"}
-        placeholder={joining ? "Paste your invite code" : "Workspace name"} />
-      <Button>{onboarding ? "Create workspace" : joining ? "Join workspace" : choice ? "Continue to checkout" : "Choose plan"}</Button>
-      {onboarding && onFree && <Button type="button" variant="ghost" onClick={onFree}>Continue with Free<ArrowRight /></Button>}
+      <h1 className="text-center text-2xl font-medium tracking-tight">{joining ? tr("Join a workspace") : tr("Name your workspace")}</h1>
+      {sandbox && <p className="text-sm text-pretty text-muted-foreground">{tr("Your workspace starts without a subscription. You can try a plan in the Polar sandbox next.")}</p>}
+      {hosted && <p className="text-sm text-pretty text-muted-foreground">{tr("Creating a workspace is free. Choose a paid plan next to run private tasks on Boat.")}</p>}
+      <Input required autoFocus name="value" className="h-10" aria-label={joining ? tr("Invite code") : tr("Workspace name")}
+        placeholder={joining ? tr("Paste your invite code") : tr("Workspace name")} />
+      <Button>{onboarding ? tr("Create workspace") : joining ? tr("Join workspace") : choice ? tr("Continue to checkout") : tr("Choose plan")}</Button>
+      {onboarding && onFree && <Button type="button" variant="ghost" onClick={onFree}>{tr("Continue with Free")}<ArrowRight /></Button>}
     </form>;
     if (onboarding && w && plan) {
       const available = Math.max(0, plan.minutes - Math.ceil(w.reserved / 60));
@@ -146,89 +150,89 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
       return <section className="mx-auto grid max-w-md justify-items-center gap-4 text-center">
         <CircleCheck aria-hidden className="size-8 stroke-[1.5] text-emerald-600 dark:text-emerald-400" />
         <div className="grid gap-1">
-          <h2 className="text-xl font-medium tracking-tight" role="status">{plan.name} verified</h2>
-          <p className="wrap-anywhere text-sm text-muted-foreground">{hosted ? `${account} · $${plan.dollars}/month` : `${w.name} · Polar sandbox`}</p>
+          <h2 className="text-xl font-medium tracking-tight" role="status">{plan.name} {tr("verified")}</h2>
+          <p className="wrap-anywhere text-sm text-muted-foreground">{hosted ? tr("{{0}} · ${{1}}/month", account, plan.dollars) : tr("{{0}} · Polar sandbox", w.name)}</p>
         </div>
         <div className="grid w-full gap-1 rounded-xl bg-card px-5 py-4 shadow-(--shadow-surface) ring-1 ring-foreground/10">
           <strong className="text-2xl font-medium tracking-tight tabular-nums">{available.toLocaleString("en-US")}</strong>
-          <p>of {plan.minutes.toLocaleString("en-US")} weighted machine minutes available</p>
+          <p>{tr("of")} {plan.minutes.toLocaleString("en-US")} {tr("weighted machine minutes available")}</p>
           <p className="mt-1 text-xs text-muted-foreground">{hosted
-            ? "Private tasks use this allowance. Your agent account covers model usage."
-            : "Test allowance only. No real charges or paid machines."}</p>
+            ? tr("Private tasks use this allowance. Your agent account covers model usage.")
+            : tr("Test allowance only. No real charges or paid machines.")}</p>
         </div>
         {hosted && (project
-          ? <p role="status" className="wrap-anywhere">{project.repo} is ready. {overview.macLogins && "Choose Cloud in the new thread composer."}</p>
+          ? <p role="status" className="wrap-anywhere">{project.repo} {tr("is ready.")} {overview.macLogins && tr("Choose Cloud in the new thread composer.")}</p>
           : w.owner && hosted.setup
             ? <NewWorkerTask key={`${overview.user.id}:${w.id}`} w={w} overview={overview} setupOnly />
-            : <p className="text-muted-foreground">Private project setup is unavailable for this workspace.</p>)}
+            : <p className="text-muted-foreground">{tr("Private project setup is unavailable for this workspace.")}</p>)}
         {!onFree && <WorkspaceActions w={w} overview={overview} />}
         <div className="flex flex-wrap justify-center gap-2">
-          {w.owner && onboarding.checkout && <Button variant="outline" onClick={() => run(() => portal(w.id))}>Manage subscription</Button>}
-          {onFree ? <Button onClick={onFree}>Continue<ArrowRight /></Button> : <Button onClick={again}><RefreshCw />Refresh</Button>}
+          {w.owner && onboarding.checkout && <Button variant="outline" onClick={() => run(() => portal(w.id))}>{tr("Manage subscription")}</Button>}
+          {onFree ? <Button onClick={onFree}>{tr("Continue")}<ArrowRight /></Button> : <Button onClick={again}><RefreshCw />{tr("Refresh")}</Button>}
         </div>
       </section>;
     }
     if (onboarding && (!onboarding.checkout || !w?.owner)) return <div className="grid justify-items-center gap-3">
-      <p>{hosted ? "Hosted" : "Sandbox"} checkout is unavailable for this workspace.</p>
-      {onFree && <Button onClick={onFree}>Continue with Free<ArrowRight /></Button>}
+      <p>{hosted ? tr("Hosted") : tr("Sandbox")} {tr("checkout is unavailable for this workspace.")}</p>
+      {onFree && <Button onClick={onFree}>{tr("Continue with Free")}<ArrowRight /></Button>}
     </div>;
     const manage = hosted && w?.owner && w.portalAvailable &&
-      <Button variant="outline" onClick={() => run(() => portal(w.id))}>Manage subscription</Button>;
+      <Button variant="outline" onClick={() => run(() => portal(w.id))}>{tr("Manage subscription")}</Button>;
     if (pending && !plan) return <section className="mx-auto grid max-w-md justify-items-center gap-4 text-center">
-      <h1 className="text-2xl font-medium tracking-tight">Finish checkout in your browser</h1>
+      <h1 className="text-2xl font-medium tracking-tight">{tr("Finish checkout in your browser")}</h1>
       <p className="text-muted-foreground" role="status">{sandbox
-        ? "Waiting for Polar to verify your sandbox subscription. Returning to Carbon won’t activate a plan on its own."
-        : hosted ? `Waiting for Polar to verify the subscription for ${account}.`
-        : "We’ll continue once your subscription is active."}</p>
+        ? tr("Waiting for Polar to verify your sandbox subscription. Returning to Carbon won’t activate a plan on its own.")
+        : hosted ? tr("Waiting for Polar to verify the subscription for {{0}}.", account)
+        : tr("We’ll continue once your subscription is active.")}</p>
       <div className="flex gap-2">
-        <Button variant="outline" onClick={() => run(() => checkout(pending, choice))}>Reopen checkout</Button>
-        <Button onClick={again}><RefreshCw />Check payment</Button>
+        <Button variant="outline" onClick={() => run(() => checkout(pending, choice))}>{tr("Reopen checkout")}</Button>
+        <Button onClick={again}><RefreshCw />{tr("Check payment")}</Button>
       </div>
       {manage}
     </section>;
     if (!w || !plan) return <>
       {w?.billing ? <section className="grid justify-items-center gap-4">
-        <h1 className="text-2xl font-medium">Renew {w.name}</h1>
-        <Button onClick={() => run(() => portal(w.id))}>Manage subscription</Button>
-        <Button variant="outline" onClick={again}>Check subscription</Button>
+        <h1 className="text-2xl font-medium">{tr("Renew")} {w.name}</h1>
+        <Button onClick={() => run(() => portal(w.id))}>{tr("Manage subscription")}</Button>
+        <Button variant="outline" onClick={again}>{tr("Check subscription")}</Button>
       </section> : <>
         {manage && <div className="mb-3 grid justify-items-center gap-2 text-center">
-          <p className="text-sm text-muted-foreground">No verified plan. Check your existing subscription before starting a new one.</p>
+          <p className="text-sm text-muted-foreground">{tr("No verified plan. Check your existing subscription before starting a new one.")}</p>
           {manage}
         </div>}
         <Plans catalog={overview} choose={choose} account={account} />
       </>}
       <div className="mt-6 text-center">
-        {onFree ? <Button type="button" variant="outline" onClick={onFree}>Continue with Free<ArrowRight /></Button> : onboarding ? null
-          : <Button variant="outline" onClick={() => { setError(""); setRoute("join"); }}><Users />Join a workspace</Button>}
+        {onFree ? <Button type="button" variant="outline" onClick={onFree}>{tr("Continue with Free")}<ArrowRight /></Button> : onboarding ? null
+          : <Button variant="outline" onClick={() => { setError(""); setRoute("join"); }}><Users />{tr("Join a workspace")}</Button>}
       </div>
     </>;
     return <div className="flex flex-wrap gap-2">
       <CloudActivity w={w} overview={overview} />
-      <Button variant="outline" size="sm" onClick={() => setRoute("join")}>Join a workspace</Button>
-      <Button variant="outline" size="sm" onClick={() => { setChoice(""); setRoute("create"); }}>New workspace</Button>
+      <Button variant="outline" size="sm" onClick={() => setRoute("join")}>{tr("Join a workspace")}</Button>
+      <Button variant="outline" size="sm" onClick={() => { setChoice(""); setRoute("create"); }}>{tr("New workspace")}</Button>
     </div>;
   }
   return <>
     {overview && w && hasHostedDelivery(overview) && overview.workspaces.length > 1 &&
       <div className="mb-4 flex justify-center">
-        <SelectField label="Workspace" value={w.id} disabled={busy} onChange={id => {
+        <SelectField label={tr("Workspace")} value={w.id} disabled={busy} onChange={id => {
           setError(""); setPending(""); setChoice(""); setRoute("home"); selectWorkspace(id);
         }} options={overview.workspaces.map(item => ({
-          value: item.id, label: item.owner ? item.name : `${item.name} · Shared`,
+          value: item.id, label: item.owner ? item.name : tr("{{0}} · Shared", item.name),
         }))} />
       </div>}
     {(pending || route !== "home") && <Button className="mb-3" disabled={busy} variant="ghost" size="sm" onClick={() => {
       setError("");
       setPending("");
       setRoute("home");
-    }}><ArrowLeft />Back</Button>}
+    }}><ArrowLeft />{tr("Back")}</Button>}
     <fieldset disabled={busy} className="min-w-0">
       {route === "home" && hasHostedDelivery(overview) && w?.owner && !w.plan && !!w.handoffs?.length &&
         <SuspendedHandoffs key={w.id} w={w} run={run} refresh={refresh} />}
       {content()}
     </fieldset>
-    {busy && <LoaderCircle aria-label="Working" className="mx-auto my-2 size-4 animate-spin" />}
+    {busy && <LoaderCircle aria-label={tr("Working")} className="mx-auto my-2 size-4 animate-spin" />}
     {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
   </>;
 }

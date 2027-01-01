@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { ArrowUpDown, Check, ChevronDown, KeyRound, LockKeyhole, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -98,6 +99,7 @@ function Locked({ problem, logins, onFill, onUnlock }: {
   onFill?: (login: SavedLogin) => void;
   onUnlock: () => Promise<unknown>;
 }) {
+  const tr = useTranslate();
   const [asking, setAsking] = useState(false);
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
@@ -107,11 +109,11 @@ function Locked({ problem, logins, onFill, onUnlock }: {
       <Button type="button" autoFocus disabled={asking} className="mt-2 min-w-44" onClick={() => {
         setAsking(true);
         void onUnlock().finally(() => setAsking(false));
-      }}>{asking ? "Waiting for macOS…" : problem ? "Try again" : "Unlock"}</Button>
-      <p role={problem ? "alert" : undefined} className="text-ui text-muted-foreground">{problem ?? "Uses Touch ID or your Mac’s password"}</p>
+      }}>{asking ? tr("Waiting for macOS…") : problem ? tr("Try again") : tr("Unlock")}</Button>
+      <p role={problem ? "alert" : undefined} className="text-ui text-muted-foreground">{problem ?? tr("Uses Touch ID or your Mac’s password")}</p>
       {onFill && logins.length > 0 && (
-        <div role="group" aria-label="For this page" className="mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5">
-          <span className="text-ui text-muted-foreground">Fill on this page:</span>
+        <div role="group" aria-label={tr("For this page")} className="mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5">
+          <span className="text-ui text-muted-foreground">{tr("Fill on this page:")}</span>
           {logins.filter((login) => !login.provider).map((login) => (
             <Button key={login.id} type="button" variant="outline" size="sm" className="max-w-56" onClick={() => onFill(login)}>
               <span className="truncate">{loginAccount(login)}</span>
@@ -131,6 +133,7 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
   onFill?: (login: SavedLogin) => void;
   onOpen?: (url: string) => void;
 }) {
+  const tr = useTranslate();
   const [find, setFind] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [order, setOrder] = useState<Order>("recent");
@@ -181,15 +184,15 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
         <div className="flex gap-1.5">
           <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-foreground/6 px-2.5 text-ui focus-within:ring-1 focus-within:ring-ring/60">
             <Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-            <input type="search" autoFocus value={find} aria-label="Search all logins" placeholder="Search all logins" spellCheck={false}
+            <input type="search" autoFocus value={find} aria-label={tr("Search all logins")} placeholder={tr("Search all logins")} spellCheck={false}
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
               onChange={(e) => { setFind(e.target.value); setPicked(null); if (never) setKind("all"); }} />
           </label>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" className="bg-foreground/6" aria-label="New login" onClick={() => setEditing("new")}><Plus /></Button>
+              <Button type="button" variant="ghost" size="icon" className="bg-foreground/6" aria-label={tr("New login")} onClick={() => setEditing("new")}><Plus /></Button>
             </TooltipTrigger>
-            <TooltipContent side="top" className="z-[80]">New login</TooltipContent>
+            <TooltipContent side="top" className="z-[80]">{tr("New login")}</TooltipContent>
           </Tooltip>
         </div>
         <div className="flex items-center">
@@ -204,7 +207,7 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
                 {Object.entries(KINDS).map(([value, label]) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void run(vaultAction({ kind: "lock" })).then(reload)}><LockKeyhole />Lock now</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void run(vaultAction({ kind: "lock" })).then(reload)}><LockKeyhole />{tr("Lock now")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="flex-1" />
@@ -212,10 +215,10 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
             <Tooltip>
               <TooltipTrigger asChild>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Sort"><ArrowUpDown className="size-3.5 text-muted-foreground" /></Button>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("Sort")}><ArrowUpDown className="size-3.5 text-muted-foreground" /></Button>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent side="top" className="z-[80]">Sort</TooltipContent>
+              <TooltipContent side="top" className="z-[80]">{tr("Sort")}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="z-[70] w-max">
               <DropdownMenuRadioGroup value={order} onValueChange={(value) => setOrder(value as Order)}>
@@ -229,13 +232,13 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
             {[false, true].map((only) => (
               <Button key={String(only)} type="button" variant="ghost" size="sm" aria-pressed={codesOnly === only}
                 className={cn(codesOnly === only ? "bg-foreground/8" : "text-muted-foreground")} onClick={() => { setCodesOnly(only); setPicked(null); }}>
-                {only ? "Codes" : "All items"}
+                {only ? tr("Codes") : tr("All items")}
               </Button>
             ))}
             <span className="flex-1" />
             {(listed.length > 0 || marked) && (
               <Button type="button" variant="ghost" size="sm" className="text-primary hover:text-primary" onClick={() => { setMarked(marked ? null : new Set()); setRemoving(false); }}>
-                {marked ? "Done" : "Select"}
+                {marked ? tr("Done") : tr("Select")}
               </Button>
             )}
           </div>
@@ -247,13 +250,13 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
                 {vault.never.map((origin) => (
                   <li key={origin} className="flex h-9 items-center gap-1 pl-2 text-ui">
                     <span className="min-w-0 flex-1 truncate">{siteName(origin)}</span>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => void run(vaultAction({ kind: "allow", origin })).then(reload)}>Ask again</Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void run(vaultAction({ kind: "allow", origin })).then(reload)}>{tr("Ask again")}</Button>
                   </li>
                 ))}
               </ul>
-            ) : <Empty>Sites where you chose Never are listed here.</Empty>
+            ) : <Empty>{tr("Sites where you chose Never are listed here.")}</Empty>
           ) : groups.length ? groups.map((group) => (
-            <section key={group.title ?? ""} aria-label={group.title ?? "Logins"} className="mb-2">
+            <section key={group.title ?? ""} aria-label={group.title ?? tr("Logins")} className="mb-2">
               {group.title && <h3 className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">{group.title}</h3>}
               <ul>
                 {group.logins.map((entry) => {
@@ -285,19 +288,19 @@ function Unlocked({ vault, page, run, reload, onFill, onOpen }: {
             </section>
           )) : (
             <Empty>{
-              find ? "No matches."
-                : codesOnly ? "No codes yet. Edit a login and paste its two-factor setup key."
-                : vault.logins.length ? "Nothing here."
-                : "Nothing saved yet. Sign in to a site and Carbon offers to save it, or import from another browser in Settings → General."
+              find ? tr("No matches.")
+                : codesOnly ? tr("No codes yet. Edit a login and paste its two-factor setup key.")
+                : vault.logins.length ? tr("Nothing here.")
+                : tr("Nothing saved yet. Sign in to a site and Carbon offers to save it, or import from another browser in Settings → General.")
             }</Empty>
           )}
         </div>
         {marked && marked.size > 0 && (
           <div className="flex shrink-0 items-center gap-1 border-t border-foreground/8 pt-1.5 text-ui">
-            <span className="flex-1 truncate px-2 text-muted-foreground">{marked.size} selected</span>
-            {removing && <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(false)}>Cancel</Button>}
+            <span className="flex-1 truncate px-2 text-muted-foreground">{marked.size} {tr("selected")}</span>
+            {removing && <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(false)}>{tr("Cancel")}</Button>}
             <Button type="button" variant="destructive" size="sm" onClick={() => (removing ? remove([...marked]) : setRemoving(true))}>
-              {removing ? `Delete ${marked.size}` : "Delete…"}
+              {removing ? tr("Delete {{0}}", marked.size) : tr("Delete…")}
             </Button>
           </div>
         )}

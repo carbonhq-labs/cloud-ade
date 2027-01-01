@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { OrbLine } from "@/components/chat/WorkingIndicator";
 
 /// Shown while the harness retries a failed model request, from `api_retry`
@@ -21,6 +22,7 @@ export default function ApiRetryIndicator({
   status?: number | null;
   reason?: string | null;
 }) {
+  const tr = useTranslate();
   // `529 overloaded` where both are known, either alone otherwise. The harness
   // sends `unknown` as its own way of saying nothing, and the mapper drops that
   // on the way in, so anything arriving here is worth showing.
@@ -29,7 +31,7 @@ export default function ApiRetryIndicator({
   return (
     <OrbLine
       state="retrying"
-      label={`Retrying — attempt ${attempt} of ${maxRetries}${cause ? ` (${cause})` : ""}`}
+      label={tr("Retrying — attempt {{0}} of {{1}}{{2}}", attempt, maxRetries, cause ? ` (${cause})` : "")}
     />
   );
 }

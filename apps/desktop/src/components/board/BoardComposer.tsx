@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent } from "react";
 import { ArrowUp, AtSign, Link2, Paperclip, Plus, Tag, X } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -68,6 +69,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   mentionRequest?: { postId: string };
   draftKey?: string;
 }) {
+  const tr = useTranslate();
   const form = useRef<HTMLFormElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
@@ -135,7 +137,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   async function pick() {
     let picked: string | string[] | null;
     try {
-      picked = await openDialog({ multiple: true, title: "Attach files" });
+      picked = await openDialog({ multiple: true, title: tr("Attach files") });
     } catch (reason) {
       setNotice(String(reason));
       return;
@@ -306,7 +308,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
         <AtomAvatar look={option.atom.look ?? "molecule"} presence="idle" size={16} />
         <span className="truncate">{option.atom.name}</span>
         <span className="truncate text-muted-foreground">{option.atom.handle}</span>
-        <span className="ml-auto truncate pl-2 text-muted-foreground">{option.atom.wakes ? option.atom.role : "Doesn’t follow this channel"}</span>
+        <span className="ml-auto truncate pl-2 text-muted-foreground">{option.atom.wakes ? option.atom.role : tr("Doesn’t follow this channel")}</span>
       </> : option.type === "owner" ? <>
         <BoardOwnerAvatar owner={option.owner} size={16} />
         <span className="truncate">{option.owner.name}</span>
@@ -328,7 +330,7 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
   return (
     <form ref={form} className="board-composer" data-dragging={dragging || undefined}
       onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      {open && <div className="board-mention-picker" role="listbox" aria-label={span?.trigger === "#" ? "Mention a Carbon item" : "Mention an Atom or a Carbon item"} id={listId}>
+      {open && <div className="board-mention-picker" role="listbox" aria-label={span?.trigger === "#" ? tr("Mention a Carbon item") : tr("Mention an Atom or a Carbon item")} id={listId}>
         {group("Wakes and answers here", followers.map(atomOption))}
         {group("Mention only, won’t wake", others.map(atomOption))}
         {group("People", people)}
@@ -354,13 +356,13 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
       {allowLabels && (Object.keys(labels).length > 0 || labelInput !== null) && (
         <div className="flex flex-wrap items-center gap-1 px-4 pb-1 text-xs">
           {Object.entries(labels).map(([name, value]) => (
-            <button type="button" className="board-chip" key={name} aria-label={`Remove label ${name}`} onClick={() => {
+            <button type="button" className="board-chip" key={name} aria-label={tr("Remove label {{0}}", name)} onClick={() => {
               const next = { ...labels };
               delete next[name];
               setLabels(next);
             }}>{name}={value}<X className="size-3" /></button>
           ))}
-          {labelInput !== null && <Input autoFocus value={labelInput} aria-label="Label key and value" placeholder="key=value"
+          {labelInput !== null && <Input autoFocus value={labelInput} aria-label={tr("Label key and value")} placeholder="key=value"
             className="h-6 w-40"
             onChange={(event) => setLabelInput(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -380,20 +382,20 @@ export function BoardComposer({ placeholder, mentions = [], onSend, disabled, al
       <div className="board-composer-actions">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={shared ? "Insert link" : "Attach or insert"} disabled={disabled || busy}>
+            <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={shared ? tr("Insert link") : tr("Attach or insert")} disabled={disabled || busy}>
               <Plus className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top">
-            {!shared && <DropdownMenuItem onSelect={() => void pick()}><Paperclip />Attach files…</DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => insert("[label](https://)")}><Link2 />Insert a link</DropdownMenuItem>
+            {!shared && <DropdownMenuItem onSelect={() => void pick()}><Paperclip />{tr("Attach files…")}</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => insert("[label](https://)")}><Link2 />{tr("Insert a link")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         {allowLabels && <Button type="button" size="sm" variant="ghost" className="text-muted-foreground"
-          onClick={() => setLabelInput((value) => value === null ? "" : null)}><Tag />Labels</Button>}
+          onClick={() => setLabelInput((value) => value === null ? "" : null)}><Tag />{tr("Labels")}</Button>}
         <Button type="button" size="sm" variant="ghost" className={cn("text-muted-foreground")}
-          onClick={() => { setMentionOnlyFollowers(false); insert(shared || mentions.length ? "@" : "#"); }}><AtSign />Mention</Button>
-        <Button type="submit" size="icon-sm" className="board-send ml-auto rounded-full" aria-label="Send" disabled={!canSend}>
+          onClick={() => { setMentionOnlyFollowers(false); insert(shared || mentions.length ? "@" : "#"); }}><AtSign />{tr("Mention")}</Button>
+        <Button type="submit" size="icon-sm" className="board-send ml-auto rounded-full" aria-label={tr("Send")} disabled={!canSend}>
           <ArrowUp className="size-4" />
         </Button>
       </div>

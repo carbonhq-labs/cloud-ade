@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useRef } from "react";
 import { moleculeSurface } from "@/components/atoms/halftoneMolecule";
 import { ATOM_COLORS } from "@/components/atoms/looks";
@@ -191,6 +192,7 @@ function Sculpture({ name }: { name: Stop }) {
 }
 
 export default function Tour({ name, jump }: { name: Stop; jump: (stop: Stop) => void }) {
+  const tr = useTranslate();
   const index = tour.findIndex(stop => stop.name === name);
   const { title, copy } = tour[index];
   return <>
@@ -198,13 +200,13 @@ export default function Tour({ name, jump }: { name: Stop; jump: (stop: Stop) =>
       <Sculpture name={name} />
     </div>
     <div key={name} className="onboarding-step">
-      <div className="mb-3 text-sm text-muted-foreground">{name} · {index + 1} of {tour.length}</div>
-      <h1 className="text-[clamp(30px,5vw,50px)] leading-tight font-medium tracking-[-.045em]">{title}</h1>
-      <p className="mx-auto mt-3 min-h-[72px] max-w-[440px] text-base leading-6 text-balance text-muted-foreground">{copy}</p>
+      <div className="mb-3 text-sm text-muted-foreground">{tr(name)} · {index + 1} {tr("of")} {tour.length}</div>
+      <h1 className="text-[clamp(30px,5vw,50px)] leading-tight font-medium tracking-[-.045em]">{tr(title)}</h1>
+      <p className="mx-auto mt-3 min-h-[72px] max-w-[440px] text-base leading-6 text-balance text-muted-foreground">{tr(copy)}</p>
     </div>
-    <nav aria-label="Tour" className="mt-1 flex justify-center">
+    <nav aria-label={tr("Tour")} className="mt-1 flex justify-center">
       {tour.map(stop => (
-        <button key={stop.name} type="button" aria-label={stop.name} aria-current={name === stop.name ? "step" : undefined}
+        <button key={stop.name} type="button" aria-label={tr(stop.name)} aria-current={name === stop.name ? "step" : undefined}
           className="group grid size-6 cursor-pointer place-items-center rounded-full" onClick={() => jump(stop.name)}>
           <span className="size-1.5 rounded-full bg-foreground/20 group-hover:bg-foreground/50 group-aria-[current=step]:bg-foreground" />
         </button>

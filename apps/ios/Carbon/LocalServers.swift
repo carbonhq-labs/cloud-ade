@@ -19,7 +19,7 @@ struct LocalServersButton: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .toolbar { Button("Local servers", systemImage: "globe") { open = true } }
+            .toolbar { Button(localized("Local servers"), systemImage: "globe") { open = true } }
             .sheet(isPresented: $open) { LocalServersView(key: key) }
     }
 }
@@ -43,9 +43,9 @@ struct LocalServersView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Local servers")
+                .navigationTitle(localized("Local servers"))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
+                .toolbar { Button(localized("Done")) { dismiss() } }
         }
         .presentationDetents([.medium, .large])
         .task {
@@ -60,9 +60,9 @@ struct LocalServersView: View {
         if let servers, !servers.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    GroupLabel("Running on \(store.name(of: key.server))")
+                    GroupLabel(localized("Running on {{0}}", store.name(of: key.server)))
                     ForEach(servers, id: \.port) { row($0).card() }
-                    Text("A public link is one anyone can open, until you stop it.")
+                    Text(localized("A public link is one anyone can open, until you stop it."))
                         .font(Theme.Font.meta).foregroundStyle(Theme.tertiary)
                         .padding(.horizontal, Theme.Space.xs)
                 }
@@ -70,21 +70,21 @@ struct LocalServersView: View {
             }
             .page()
         } else if servers != nil {
-            EmptyState(title: "No servers running",
-                       message: "Dev servers this session starts, or ones started in its checkout, show here.") {
+            EmptyState(title: localized("No servers running"),
+                       message: localized("Dev servers this session starts, or ones started in its checkout, show here.")) {
                 Image(systemName: "globe").font(.largeTitle).foregroundStyle(Theme.tertiary)
             }
             .page()
         } else if let readError {
-            EmptyState(title: "Couldn't list servers", message: readError) {
+            EmptyState(title: localized("Couldn't list servers"), message: readError) {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(Theme.tertiary)
             } actions: {
-                Button { Task { await read() } } label: { Text("Try again").frame(maxWidth: .infinity) }
+                Button { Task { await read() } } label: { Text(localized("Try again")).frame(maxWidth: .infinity) }
                     .buttonStyle(SecondaryButtonStyle())
             }
             .page()
         } else {
-            Orb(.loading, size: 32, label: "Loading").frame(maxWidth: .infinity, maxHeight: .infinity).page()
+            Orb(.loading, size: 32, label: localized("Loading")).frame(maxWidth: .infinity, maxHeight: .infinity).page()
         }
     }
 
@@ -94,7 +94,7 @@ struct LocalServersView: View {
                 Text(verbatim: "localhost:\(s.port)").font(Theme.Font.mono.weight(.medium)).foregroundStyle(Theme.text)
                 Text(s.process).font(Theme.Font.meta).foregroundStyle(Theme.secondary).lineLimit(1)
                 Spacer()
-                if s.mine { Text("This session").font(Theme.Font.micro).foregroundStyle(Theme.tertiary) }
+                if s.mine { Text(localized("This session")).font(Theme.Font.micro).foregroundStyle(Theme.tertiary) }
             }
             if let link = s.share.flatMap(URL.init(string:)) {
                 shared(link, port: s.port)
@@ -102,7 +102,7 @@ struct LocalServersView: View {
                 waiting(since: sharing.since)
             } else {
                 Button { share(s.port) } label: {
-                    Label("Get public link", systemImage: "link").frame(maxWidth: .infinity)
+                    Label(localized("Get public link"), systemImage: "link").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(sharing != nil)
@@ -120,13 +120,13 @@ struct LocalServersView: View {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 HStack(spacing: Theme.Space.s) {
                     Orb(.working)
-                    Text(settingUp ? "Setting up tunnel…" : "Creating link…")
+                    Text(settingUp ? localized("Setting up tunnel…") : localized("Creating link…"))
                         .font(Theme.Font.callout).foregroundStyle(Theme.secondary).shimmer()
                 }
                 if context.date.timeIntervalSince(since) >= 30 {
                     Text(settingUp
-                        ? "A first link registers the tunnel, which can take a few minutes. It shows here once it's up, or why it failed."
-                        : "Still waiting on the relay. The link shows here once it's up, or why it failed.")
+                        ? localized("A first link registers the tunnel, which can take a few minutes. It shows here once it's up, or why it failed.")
+                        : localized("Still waiting on the relay. The link shows here once it's up, or why it failed."))
                         .font(Theme.Font.meta).foregroundStyle(Theme.secondary)
                 }
             }
@@ -154,13 +154,13 @@ struct LocalServersView: View {
                 Image(systemName: copied == link ? "checkmark" : "doc.on.doc")
             }
             .buttonStyle(IconButtonStyle())
-            .accessibilityLabel(copied == link ? "Copied" : "Copy link")
+            .accessibilityLabel(copied == link ? localized("Copied") : localized("Copy link"))
             ShareLink(item: link) { Image(systemName: "square.and.arrow.up") }
                 .buttonStyle(IconButtonStyle())
-                .accessibilityLabel("Share link")
+                .accessibilityLabel(localized("Share link"))
             Button { stop(port) } label: { Image(systemName: "xmark") }
                 .buttonStyle(IconButtonStyle())
-                .accessibilityLabel("Stop sharing")
+                .accessibilityLabel(localized("Stop sharing"))
         }
     }
 
@@ -211,7 +211,7 @@ struct LocalServersView: View {
     }
 
     private func call<T: Decodable>(_ cmd: String, _ args: [String: JSON] = [:], timeout: Duration = .seconds(60)) async throws -> T {
-        guard let c = store.connection(key.server) else { throw CarbonError("Not connected") }
+        guard let c = store.connection(key.server) else { throw CarbonError(localized("Not connected")) }
         return try await c.call(cmd, args, timeout: timeout)
     }
 }

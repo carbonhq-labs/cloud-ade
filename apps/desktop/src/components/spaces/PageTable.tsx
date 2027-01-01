@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { folderNameOf } from "@/lib/projectFolders";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Check, Download, FileText, Loader2, MessageSquarePlus, Minus, Presentation, RotateCcw, Star, Trash2, X } from "lucide-react";
@@ -24,6 +25,7 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
   onChanged: () => void;
   onError: (message: string) => void;
 }) {
+  const tr = useTranslate();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"chat" | "download" | "trash" | null>(null);
   const anchor = useRef<number | null>(null);
@@ -97,7 +99,7 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
       {pages.map((page) => page.format === "opf" ? <button key={pageKey(page)} className="spaces-deck-card" onClick={() => onOpen({ id: page.id, server: page.server })}>
         <DeckCover page={page} />
         <span className="spaces-deck-card-text">
-          <span className="flex min-w-0 items-center gap-1.5"><span className="truncate font-medium">{page.title}</span>{page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" aria-label="Favorite" />}</span>
+          <span className="flex min-w-0 items-center gap-1.5"><span className="truncate font-medium">{page.title}</span>{page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" aria-label={tr("Favorite")} />}</span>
           <span className="truncate text-xs text-muted-foreground">{[page.excerpt, relativeTime(page.modified)].filter(Boolean).join(" · ")}</span>
         </span>
       </button> : <button key={pageKey(page)} className="spaces-card" onClick={() => onOpen({ id: page.id, server: page.server })}>
@@ -109,20 +111,20 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
   }
 
   return <>
-    <div className="spaces-table" role="grid" aria-label="Documents" aria-multiselectable>
+    <div className="spaces-table" role="grid" aria-label={tr("Documents")} aria-multiselectable>
       <div className="spaces-row spaces-row-head" role="row">
-        <span className="spaces-row-check"><Checkbox checked={all ? true : selected.length > 0 ? "mixed" : false} label="Select all documents" onToggle={toggleAll} /></span>
-        <span className="spaces-row-body"><span role="columnheader">Name</span><span role="columnheader">Source</span><span role="columnheader">Last activity</span></span>
+        <span className="spaces-row-check"><Checkbox checked={all ? true : selected.length > 0 ? "mixed" : false} label={tr("Select all documents")} onToggle={toggleAll} /></span>
+        <span className="spaces-row-body"><span role="columnheader">{tr("Name")}</span><span role="columnheader">{tr("Source")}</span><span role="columnheader">{tr("Last activity")}</span></span>
       </div>
       {pages.map((page, index) => {
         const isPicked = picked.has(pageKey(page));
         return <div key={pageKey(page)} className="spaces-row" role="row" aria-selected={isPicked}>
-          <span className="spaces-row-check"><Checkbox checked={isPicked} label={`Select ${page.title}`} onToggle={(range) => toggle(index, range)} /></span>
+          <span className="spaces-row-check"><Checkbox checked={isPicked} label={tr("Select {{0}}", page.title)} onToggle={(range) => toggle(index, range)} /></span>
           <span className="spaces-row-body" onClick={(event) => clickRow(event, index)}>
             <span role="gridcell" className="flex min-w-0 items-center gap-3">
               {covers && page.format === "opf" ? <DeckCover page={page} /> : <PageIcon deck={page.format === "opf"} />}
               <button className="truncate text-left outline-none focus-visible:underline" onClick={(event) => { event.stopPropagation(); clickRow(event, index); }}>{page.title}</button>
-              {page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" aria-label="Favorite" />}
+              {page.favorite && <Star className="size-3 shrink-0 fill-current text-primary" aria-label={tr("Favorite")} />}
             </span>
             <span role="gridcell" className="truncate text-muted-foreground">{source(page)}</span>
             <span role="gridcell" className="text-muted-foreground">{relativeTime(page.modified)}</span>
@@ -130,14 +132,14 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
         </div>;
       })}
     </div>
-    {selected.length > 0 && <div className="spaces-selection" role="toolbar" aria-label="Selected documents">
-      <span className="spaces-selection-count">{selected.length} selected</span>
-      {!trash && <Action busy={busy === "chat"} disabled={!!busy} variant="default" icon={<MessageSquarePlus />} onClick={startChat}>Start chat</Action>}
-      {selected.every((page) => page.format !== "opf") && <Action busy={busy === "download"} disabled={!!busy} variant="outline" icon={<Download />} onClick={download}>Download</Action>}
+    {selected.length > 0 && <div className="spaces-selection" role="toolbar" aria-label={tr("Selected documents")}>
+      <span className="spaces-selection-count">{selected.length} {tr("selected")}</span>
+      {!trash && <Action busy={busy === "chat"} disabled={!!busy} variant="default" icon={<MessageSquarePlus />} onClick={startChat}>{tr("Start chat")}</Action>}
+      {selected.every((page) => page.format !== "opf") && <Action busy={busy === "download"} disabled={!!busy} variant="outline" icon={<Download />} onClick={download}>{tr("Download")}</Action>}
       {trash
-        ? <Action busy={busy === "trash"} disabled={!!busy} variant="outline" icon={<RotateCcw />} onClick={moveToTrash}>Restore</Action>
-        : <Action busy={busy === "trash"} disabled={!!busy} variant="destructive" icon={<Trash2 />} onClick={moveToTrash}>Delete</Action>}
-      <Button size="icon-sm" variant="ghost" aria-label="Clear selection" onClick={clear}><X /></Button>
+        ? <Action busy={busy === "trash"} disabled={!!busy} variant="outline" icon={<RotateCcw />} onClick={moveToTrash}>{tr("Restore")}</Action>
+        : <Action busy={busy === "trash"} disabled={!!busy} variant="destructive" icon={<Trash2 />} onClick={moveToTrash}>{tr("Delete")}</Action>}
+      <Button size="icon-sm" variant="ghost" aria-label={tr("Clear selection")} onClick={clear}><X /></Button>
     </div>}
   </>;
 }

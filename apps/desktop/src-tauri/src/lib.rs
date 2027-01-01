@@ -1342,6 +1342,7 @@ pub fn run() {
             updater::install_update,
             #[cfg(windows)]
             windows_window::show_snap_layouts,
+            quit::localize_menu,
             quit::confirm_quit,
             quit::dismiss_quit,
             apps::list_open_apps,

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 import { X } from "lucide-react"
@@ -12,6 +13,7 @@ function SheetContent({
   children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const tr = useTranslate();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -32,7 +34,7 @@ function SheetContent({
           className="absolute top-4 right-4 grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <X className="size-4" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{tr("Close")}</span>
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

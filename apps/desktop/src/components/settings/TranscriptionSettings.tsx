@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { LOCAL_MACHINE_LOWER } from "@/lib/platform";
 import { useState } from "react";
 
@@ -40,8 +41,9 @@ const SYSTEM_DEFAULT = "__default__";
 /// error rate or a real-time factor. A bar answers the question the reader
 /// actually has, which is which of two models to pick.
 function ScoreBar({ label, value }: { label: string; value: number }) {
+  const tr = useTranslate();
   return (
-    <span className="flex items-center gap-1.5" title={`${label} ${value} of 100`}>
+    <span className="flex items-center gap-1.5" title={tr("{{0}} {{1}} of 100", label, value)}>
       <span className="text-[10px] text-muted-foreground">{label}</span>
       <span
         role="meter"
@@ -105,6 +107,7 @@ function ModelRow({
   onDelete: () => void;
   onKeepIt: () => void;
 }) {
+  const tr = useTranslate();
   const downloading = progress !== undefined;
   const percent = progress ? Math.round((progress.received / progress.total) * 100) : 0;
 
@@ -145,7 +148,7 @@ function ModelRow({
           <span className="text-ui font-medium">{model.name}</span>
           {recommended && (
             <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              Recommended
+              {tr("Recommended")}
             </span>
           )}
           {selected && <CheckOutline18 className="ml-auto size-4 shrink-0" aria-hidden />}
@@ -188,8 +191,8 @@ function ModelRow({
           give up nothing, so the buttons can grow into the gap between. */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <ScoreBar label="Speed" value={model.speed} />
-          <ScoreBar label="Accuracy" value={model.accuracy} />
+          <ScoreBar label={tr("Speed")} value={model.speed} />
+          <ScoreBar label={tr("Accuracy")} value={model.accuracy} />
         </div>
 
         {/* Every button here sits inside the row's own click target, so the
@@ -209,7 +212,7 @@ function ModelRow({
                 size="icon-sm"
                 variant="ghost"
                 onClick={onCancelDownload}
-                aria-label={`Cancel downloading ${model.name}`}
+                aria-label={tr("Cancel downloading {{0}}", model.name)}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <XmarkOutline18 />
@@ -220,7 +223,7 @@ function ModelRow({
             // whole window over a file Download gets back.
             <ConfirmOrKeep
               size="sm"
-              confirmLabel={`Delete ${model.name}`}
+              confirmLabel={tr("Delete {{0}}", model.name)}
               keepLabel={`Keep ${model.name}`}
               onConfirm={onDelete}
               onKeep={onKeepIt}
@@ -231,7 +234,7 @@ function ModelRow({
               size="icon-sm"
               variant="ghost"
               onClick={onAskDelete}
-              aria-label={`Delete ${model.name}`}
+              aria-label={tr("Delete {{0}}", model.name)}
               className="text-muted-foreground hover:text-foreground"
             >
               <Trash2Outline18 />
@@ -243,7 +246,7 @@ function ModelRow({
               size="icon-sm"
               variant="ghost"
               onClick={onDownload}
-              aria-label={`Download ${model.name}`}
+              aria-label={tr("Download {{0}}", model.name)}
               className="text-muted-foreground hover:text-foreground"
             >
               <DownloadOutline18 />
@@ -290,13 +293,14 @@ export default function TranscriptionSettings({
   onSelectDevice: (device: string | null) => void;
   onSetMute: (mute: boolean) => void;
 }) {
+  const tr = useTranslate();
   // One id, not a flag per row: two rows asking the question at once would be
   // two red buttons where only one press was ever made.
   const [confirming, setConfirming] = useState<string | null>(null);
 
   if (!status) {
     return (
-      <p className="text-ui text-muted-foreground">Reading transcription settings…</p>
+      <p className="text-ui text-muted-foreground">{tr("Reading transcription settings…")}</p>
     );
   }
 
@@ -304,17 +308,17 @@ export default function TranscriptionSettings({
     <div className="settings-stack">
       <section className="settings-section">
         <header data-setting="Model" className="flex flex-col gap-1">
-          <h2>Model</h2>
+          <h2>{tr("Model")}</h2>
           {/* The one thing worth saying here, and the reason the download is
               worth its size: nothing is sent anywhere. */}
           <p className="text-ui text-muted-foreground">
-            Transcription runs on {LOCAL_MACHINE_LOWER}. Audio never leaves it.
+            {tr("Transcription runs on")} {LOCAL_MACHINE_LOWER}{tr(". Audio never leaves it.")}
           </p>
         </header>
 
         {/* The list is a single choice, so it says so — that is also what makes
             arrow keys move between rows rather than tab. */}
-        <div role="radiogroup" aria-label="Transcription model" className="settings-card settings-list">
+        <div role="radiogroup" aria-label={tr("Transcription model")} className="settings-card settings-list">
           {status.models.map((model) => (
             <ModelRow
               key={model.id}
@@ -348,11 +352,11 @@ export default function TranscriptionSettings({
       </section>
 
       <section className="settings-section" data-setting="Input">
-        <h2>Input</h2>
+        <h2>{tr("Input")}</h2>
         <div className="settings-card settings-rows">
           <MicrophoneRow status={status} onSelectDevice={onSelectDevice} />
           <SettingRow label="Mute while recording" id="transcription-mute"
-            description="Keeps other audio out of the transcript. Audio unmutes when recording stops.">
+            description={tr("Keeps other audio out of the transcript. Audio unmutes when recording stops.")}>
             <Switch id="transcription-mute" checked={status.muteWhileRecording} onCheckedChange={onSetMute} />
           </SettingRow>
         </div>
@@ -365,14 +369,15 @@ export function MicrophoneRow({ status, onSelectDevice }: {
   status: TranscriptionStatus | null;
   onSelectDevice: (device: string | null) => void;
 }) {
-  if (!status) return <p className="text-muted-foreground">Reading microphones…</p>;
+  const tr = useTranslate();
+  if (!status) return <p className="text-muted-foreground">{tr("Reading microphones…")}</p>;
   const selectedDevice =
     status.devices.find((d) => d.name === status.selectedDevice)?.name ?? SYSTEM_DEFAULT;
   const deviceLabel =
     selectedDevice === SYSTEM_DEFAULT ? "System default" : selectedDevice;
 
   return <SettingRow label="Microphone" id="transcription-device"
-    description={status.devices.length ? "Used for voice input on this device" : "No microphone was found."}>
+    description={status.devices.length ? tr("Used for voice input on this device") : tr("No microphone was found.")}>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
@@ -394,7 +399,7 @@ export function MicrophoneRow({ status, onSelectDevice }: {
           }
         >
           <DropdownMenuRadioItem value={SYSTEM_DEFAULT}>
-            System default
+            {tr("System default")}
           </DropdownMenuRadioItem>
           {status.devices.map((device) => (
             <DropdownMenuRadioItem key={device.name} value={device.name}>

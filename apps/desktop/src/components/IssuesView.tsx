@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { GH_INSTALL } from "@/lib/platform";
 import { SharedItems } from "@/components/cloud/SharedItems";
 import {
@@ -116,12 +117,12 @@ const INSTALL_COMMAND = GH_INSTALL;
 /// anybody opens this page to ask.
 const SCOPES: Record<IssueTracker, { value: IssueScope; label: string }[]> = {
   linear: [
-    { value: "assigned", label: "Assigned to me" },
-    { value: "created", label: "Created" },
+    { value: "assigned", get label() { return translate("Assigned to me"); } },
+    { value: "created", get label() { return translate("Created"); } },
   ],
   github: [
-    { value: "assigned", label: "Assigned to me" },
-    { value: "all", label: "All" },
+    { value: "assigned", get label() { return translate("Assigned to me"); } },
+    { value: "all", get label() { return translate("All"); } },
   ],
 };
 
@@ -135,8 +136,8 @@ const SCOPES: Record<IssueTracker, { value: IssueScope; label: string }[]> = {
 /// different question rather than the tail of this one, so asking it swaps the
 /// list instead of growing it.
 const STATES = [
-  { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
+  { value: "open", get label() { return translate("Open"); } },
+  { value: "closed", get label() { return translate("Closed"); } },
 ] as const;
 
 /// The two buckets that are read on demand. Taken from [groupIssues]' own list,
@@ -208,6 +209,7 @@ export default function IssuesView({
   tracker?: IssueTracker;
   onTrackerChange?: (tracker: IssueTracker) => void;
 }) {
+  const tr = useTranslate();
   // **The pick is honoured, connected or not**, where this used to be resolved
   // against what was actually behind it. The switch below is drawn either way
   // now — it is the only thing in the app that says a second tracker exists, so
@@ -422,7 +424,7 @@ export default function IssuesView({
             value={query.settled ? "closed" : "open"}
             options={STATES}
             onPick={(state) => set({ settled: state === "closed" })}
-            label="Issue state"
+            label={tr("Issue state")}
             className="ml-1"
           />
         )}
@@ -465,7 +467,7 @@ export default function IssuesView({
                 onPick={(teamId) => set({ teamId, label: null, issueType: null })}
               />
               <LabelMenu
-                title="Type"
+                title={tr("Type")}
                 anyText="Any type"
                 icon={<Shapes className="size-3.5" />}
                 label={query.issueType}
@@ -490,7 +492,7 @@ export default function IssuesView({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Refresh"
+                aria-label={tr("Refresh")}
                 className="text-muted-foreground/60 hover:text-muted-foreground"
                 onClick={refresh}
               >
@@ -498,7 +500,7 @@ export default function IssuesView({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="left">
-              Refresh
+              {tr("Refresh")}
               <ShortcutKeys ids={["panel.refresh"]} />
             </TooltipContent>
           </Tooltip>
@@ -515,7 +517,7 @@ export default function IssuesView({
         <Input
           id={searchId}
           value={query.text ?? ""}
-          placeholder="Search issues"
+          placeholder={tr("Search issues")}
           spellCheck={false}
           // `dark:bg-transparent` as well as `bg-transparent`: the base input
           // carries `dark:bg-input/30`, which is the more specific rule and
@@ -570,11 +572,11 @@ export default function IssuesView({
           // thing worth putting in the space where that list goes.
           <div className="flex flex-col items-start gap-1 px-3 py-4">
             {filters === null ? (
-              <p className="text-ui text-muted-foreground">Reading…</p>
+              <p className="text-ui text-muted-foreground">{tr("Reading…")}</p>
             ) : filters.teams.length > 0 ? (
               <>
                 <p className="pb-1 text-ui text-muted-foreground">
-                  Choose a repository to see its issues.
+                  {tr("Choose a repository to see its issues.")}
                 </p>
                 {filters.teams.map((option) => (
                   <button
@@ -593,7 +595,7 @@ export default function IssuesView({
               // this one stays a sentence, and names what makes a project
               // count rather than leaving the reader to guess.
               <p className="text-ui text-muted-foreground">
-                Attach a project with a GitHub remote to see its issues.
+                {tr("Attach a project with a GitHub remote to see its issues.")}
               </p>
             )}
           </div>
@@ -606,21 +608,21 @@ export default function IssuesView({
                 without an answer and so were the only thing on screen. A page
                 whose finished work appears first, and whose open work arrives
                 second, reads as a workspace with nothing left to do. */}
-            {!loaded && <p className="px-3 py-2 text-ui text-muted-foreground">Reading…</p>}
+            {!loaded && <p className="px-3 py-2 text-ui text-muted-foreground">{tr("Reading…")}</p>}
 
             {loaded && issues.length === 0 && !loading && (
               <p className="px-3 py-4 text-ui text-muted-foreground">
                 {query.text
-                  ? "No issue matches that."
+                  ? tr("No issue matches that.")
                   : query.settled
                     ? query.scope === "all"
-                      ? "No closed issues in this repository."
-                      : "Nothing closed is assigned to you."
+                      ? tr("No closed issues in this repository.")
+                      : tr("Nothing closed is assigned to you.")
                     : query.scope === "created"
-                      ? "Nothing you filed is open."
+                      ? tr("Nothing you filed is open.")
                       : query.scope === "all"
-                        ? "No open issues in this repository."
-                        : "Nothing assigned to you."}
+                        ? tr("No open issues in this repository.")
+                        : tr("Nothing assigned to you.")}
               </p>
             )}
 
@@ -685,7 +687,7 @@ export default function IssuesView({
                     onFirstOpen={settled.request}
                   >
                     {settled.loading && !settled.loaded ? (
-                      <p className="px-3 py-2 text-ui text-muted-foreground">Reading…</p>
+                      <p className="px-3 py-2 text-ui text-muted-foreground">{tr("Reading…")}</p>
                     ) : group ? (
                       group.issues.map((issue) => (
                         <IssueRow
@@ -699,7 +701,7 @@ export default function IssuesView({
                         />
                       ))
                     ) : (
-                      <p className="px-3 py-2 text-ui text-muted-foreground">Nothing here.</p>
+                      <p className="px-3 py-2 text-ui text-muted-foreground">{tr("Nothing here.")}</p>
                     )}
                   </Group>
                 );
@@ -734,6 +736,7 @@ function Connect({
   busy: boolean;
   error: string | null;
 }) {
+  const tr = useTranslate();
   const [key, setKey] = useState("");
 
   return (
@@ -748,7 +751,7 @@ function Connect({
                   rather than a leak of the implementation. */}
               <p className="flex items-center gap-2 text-ui font-medium">
                 <LinearIcon />
-                Connect Linear
+                {tr("Connect Linear")}
               </p>
               {/* The smaller ask is still offered, and second: read alone is
                   what somebody wary of pasting a credential into a desktop app
@@ -757,8 +760,7 @@ function Connect({
                   leaving it out would have the reader find out from a status
                   menu that fails. */}
               <p className="text-ui text-muted-foreground">
-                Paste a personal API key with read and write access. A read-only key works too —
-                you just cannot change a status or priority.
+                {tr("Paste a personal API key with read and write access. A read-only key works too — you just cannot change a status or priority.")}
               </p>
             </div>
 
@@ -776,7 +778,7 @@ function Connect({
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="lin_api_…"
+                placeholder={tr("lin_api_…")}
                 onChange={(e) => setKey(e.currentTarget.value)}
               />
               {/* Height matched to the field beside it rather than left at the
@@ -784,7 +786,7 @@ function Connect({
                   how tall they are read as a mistake before they read as a
                   form. */}
               <Button type="submit" className="h-9 shrink-0" disabled={busy || !key.trim()}>
-                {busy ? "Connecting…" : "Connect"}
+                {busy ? tr("Connecting…") : tr("Connect")}
               </Button>
             </form>
 
@@ -795,7 +797,7 @@ function Connect({
               className="self-start text-ui text-muted-foreground hover:text-foreground"
               onClick={() => void openUrl(LINEAR_KEYS_URL)}
             >
-              Create a key in Linear
+              {tr("Create a key in Linear")}
             </button>
           </>
         ) : (
@@ -803,15 +805,14 @@ function Connect({
             <div className="flex flex-col gap-1">
               <p className="flex items-center gap-2 text-ui font-medium">
                 <GitHubIcon className="size-3.5" />
-                Sign in to GitHub
+                {tr("Sign in to GitHub")}
               </p>
               {/* No form, and saying why is the whole of this sentence: the
                   reader is looking at a pane that asks nothing of them, and a
                   screen with no field on it should say what is filling in for
                   one rather than leave them hunting for it. */}
               <p className="text-ui text-muted-foreground">
-                Carbon reads GitHub issues through the <code>gh</code> CLI and holds no credential of
-                its own, so there is nothing to paste here.
+                {tr("Carbon reads GitHub issues through the")} <code>gh</code> {tr("CLI and holds no credential of its own, so there is nothing to paste here.")}
               </p>
             </div>
 
@@ -821,7 +822,7 @@ function Connect({
                 optional: without it the only instruction on screen is a command
                 that does not exist on a machine that never had the CLI. */}
             <p className="text-ui text-muted-foreground">
-              Run{" "}
+              {tr("Run")}{" "}
               <button
                 type="button"
                 className="text-foreground underline underline-offset-2 hover:text-foreground/80"
@@ -829,11 +830,11 @@ function Connect({
               >
                 <code>{LOGIN_COMMAND}</code>
               </button>{" "}
-              in a terminal, then check again.
+              {tr("in a terminal, then check again.")}
             </p>
 
             <p className="text-ui text-muted-foreground">
-              No <code>gh</code> yet? <code className="text-foreground">{INSTALL_COMMAND}</code>
+              {tr("No")} <code>gh</code> {tr("yet?")} <code className="text-foreground">{INSTALL_COMMAND}</code>
             </p>
 
             {/* **The only way off this pane short of relaunching the app**, and
@@ -851,7 +852,7 @@ function Connect({
               disabled={busy}
               onClick={() => void onRecheckGithub()}
             >
-              {busy ? "Checking…" : "Check again"}
+              {busy ? tr("Checking…") : tr("Check again")}
             </Button>
           </>
         )}
@@ -865,7 +866,7 @@ function Connect({
           <p className="flex items-start gap-2 border-t border-border pt-3 text-ui text-muted-foreground">
             <GitHubIcon className="mt-0.5 size-3.5" />
             <span>
-              Or sign in to GitHub with{" "}
+              {tr("Or sign in to GitHub with")}{" "}
               <button
                 type="button"
                 className="text-foreground underline underline-offset-2 hover:text-foreground/80"
@@ -873,8 +874,7 @@ function Connect({
               >
                 <code>{LOGIN_COMMAND}</code>
               </button>{" "}
-              — Carbon reads GitHub issues through the <code>gh</code> CLI, so there is no key to
-              paste.
+              {tr("— Carbon reads GitHub issues through the")} <code>gh</code> {tr("CLI, so there is no key to paste.")}
             </span>
           </p>
         )}
@@ -882,7 +882,7 @@ function Connect({
         {tracker === "github" && !connected.linear && (
           <p className="flex items-start gap-2 border-t border-border pt-3 text-ui text-muted-foreground">
             <LinearIcon className="mt-0.5 size-3.5" />
-            <span>Or connect Linear with a personal API key — the switch above.</span>
+            <span>{tr("Or connect Linear with a personal API key — the switch above.")}</span>
           </p>
         )}
 
@@ -896,15 +896,14 @@ function Connect({
             already has, and there is nothing to add. */}
         {tracker === "linear" && (
           <p className="border-t border-border pt-3 text-ui text-muted-foreground">
-            This key is what Carbon reads issues with, and what <code>carbon issue comment</code> and{" "}
-            <code>carbon issue status</code> write with. The key stays in Carbon. To let the agent
-            do anything more, add{" "}
+            {tr("This key is what Carbon reads issues with, and what")} <code>carbon issue comment</code> {tr("and")}{" "}
+            <code>carbon issue status</code> {tr("write with. The key stays in Carbon. To let the agent do anything more, add")}{" "}
             <button
               type="button"
               className="text-foreground underline underline-offset-2 hover:text-foreground/80"
               onClick={() => void openUrl(LINEAR_MCP_URL)}
             >
-              Linear's MCP server
+              {tr("Linear's MCP server")}
             </button>
             .
           </p>
@@ -998,6 +997,7 @@ function RepoMenu({
   repos: IssueGroup[];
   onPick: (repo: string) => void;
 }) {
+  const tr = useTranslate();
   // Nothing to choose between, and the empty state below already says what to
   // do about that — a trigger reading "Choose a repository" that opens onto
   // nothing is a control that cannot be used.
@@ -1017,14 +1017,14 @@ function RepoMenu({
         >
           <GitHubIcon className="size-3.5" />
           <span className="max-w-40 truncate">
-            {repo ? repo.slice(repo.indexOf("/") + 1) : "Choose a repository"}
+            {repo ? repo.slice(repo.indexOf("/") + 1) : tr("Choose a repository")}
           </span>
           <ChevronDown className="size-3 opacity-60" />
         </button>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Repository</DropdownMenuLabel>
+        <DropdownMenuLabel>{tr("Repository")}</DropdownMenuLabel>
         {repos.map((option) => (
           <DropdownMenuCheckboxItem
             key={option.id}
@@ -1134,6 +1134,7 @@ function FilterMenu({
   tracker: IssueTracker;
   onChange: (patch: Partial<IssueQuery>) => void;
 }) {
+  const tr = useTranslate();
   const github = tracker === "github";
 
   // **Nothing at all under GitHub**, and both halves are deliberate: the
@@ -1156,7 +1157,7 @@ function FilterMenu({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Filters"
+          aria-label={tr("Filters")}
           // Lit while something is on, so a list narrowed by a filter set on a
           // previous visit says so rather than reading as an empty workspace.
           className={cn(
@@ -1170,12 +1171,12 @@ function FilterMenu({
       <DropdownMenuContent align="end" className="w-56">
         {teams.length > 0 && (
           <>
-            <DropdownMenuLabel>Team</DropdownMenuLabel>
+            <DropdownMenuLabel>{tr("Team")}</DropdownMenuLabel>
             <DropdownMenuCheckboxItem
               checked={!query.teamId}
               onCheckedChange={() => onChange({ teamId: null })}
             >
-              All teams
+              {tr("All teams")}
             </DropdownMenuCheckboxItem>
             {teams.map((team) => (
               <DropdownMenuCheckboxItem
@@ -1195,12 +1196,12 @@ function FilterMenu({
         {projects.length > 0 && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Project</DropdownMenuLabel>
+            <DropdownMenuLabel>{tr("Project")}</DropdownMenuLabel>
             <DropdownMenuCheckboxItem
               checked={!query.projectId}
               onCheckedChange={() => onChange({ projectId: null })}
             >
-              All projects
+              {tr("All projects")}
             </DropdownMenuCheckboxItem>
             {projects.map((project) => (
               <DropdownMenuCheckboxItem
@@ -1250,6 +1251,7 @@ function IssueRow({
   onPick: (issue: Issue) => void;
   onWorkOn: (issue: Issue) => void;
 }) {
+  const tr = useTranslate();
   const workOn = (e: SyntheticEvent) => {
     e.stopPropagation();
     onWorkOn(issue);
@@ -1370,7 +1372,7 @@ function IssueRow({
           "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100",
         )}
       >
-        Work on it
+        {tr("Work on it")}
         <Plus data-icon="inline-end" />
       </span>
 
@@ -1444,7 +1446,7 @@ function IssueRow({
             <GitPullRequest className="size-3.5" />
             {issue.pullRequests.length === 1
               ? `#${issue.pullRequests[0]}`
-              : `${issue.pullRequests.length} PRs`}
+              : tr("{{0}} PRs", issue.pullRequests.length)}
           </span>
         )}
 

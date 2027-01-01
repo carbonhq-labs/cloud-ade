@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { formatBytes } from "@/lib/format";
 import { invoke, isWebClient, LOCAL } from "@/lib/transport";
@@ -55,12 +56,13 @@ function Trend({ label, value, points, max = 1 }: {
 }
 
 function Details({ samples }: { samples: Reading[] }) {
+  const tr = useTranslate();
   const current = samples[samples.length - 1];
   const { cpu, cores, memory, disk, bytesPerSecond, server, children } = current;
   const peak = Math.max(1, ...samples.flatMap(s => s.bytesPerSecond ?? []));
   return <div className="settings-card settings-rows">
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-x-7 gap-y-5">
-      <Trend label={`CPU · ${cores} cores`} value={percent(cpu)} points={samples.map(s => s.cpu)} />
+      <Trend label={tr("CPU · {{0}} cores", cores)} value={percent(cpu)} points={samples.map(s => s.cpu)} />
       <Trend label="RAM" value={`${bytes(memory[0])} of ${bytes(memory[1])}`}
         points={samples.map(s => s.memory[0] / s.memory[1])} />
       {["Disk read", "Disk write"].map((label, i) => <Trend key={label} label={label}
@@ -69,8 +71,8 @@ function Details({ samples }: { samples: Reading[] }) {
     </div>
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap justify-between gap-x-2">
-        <span className="font-medium">System disk</span>
-        <span className="tabular-nums">{disk ? `${bytes(disk[0])} free of ${bytes(disk[1])}` : "Unavailable"}</span>
+        <span className="font-medium">{tr("System disk")}</span>
+        <span className="tabular-nums">{disk ? tr("{{0}} free of {{1}}", bytes(disk[0]), bytes(disk[1])) : tr("Unavailable")}</span>
       </div>
       {disk && <div className="h-1.5 overflow-hidden rounded-md bg-foreground/10">
         <div className="h-full rounded-md bg-(--accent-mention)" style={{ width: `${100 * (1 - disk[0] / disk[1])}%` }} />
@@ -79,31 +81,32 @@ function Details({ samples }: { samples: Reading[] }) {
     <div>
       <table className="w-full text-right tabular-nums">
         <thead className="text-muted-foreground"><tr>
-          <th className="text-left font-normal">Process</th>
+          <th className="text-left font-normal">{tr("Process")}</th>
           <th className="font-normal">CPU</th>
           <th className="font-normal">RAM</th>
         </tr></thead>
         <tbody>
           <tr>
-            <th className="pt-2 text-left font-medium">Carbon server</th>
+            <th className="pt-2 text-left font-medium">{tr("Carbon server")}</th>
             <td className="pt-2">{percent(server?.cpu ?? null)}</td>
             <td className="pt-2">{server ? bytes(server.memory) : "—"}</td>
           </tr>
           <tr>
-            <th className="pt-2 text-left font-medium">Child processes ({children.count})</th>
+            <th className="pt-2 text-left font-medium">{tr("Child processes (")}{children.count})</th>
             <td className="pt-2">{percent(children.cpu)}</td>
             <td className="pt-2">{bytes(children.memory)}</td>
           </tr>
         </tbody>
       </table>
       <p className="mt-2 text-xs text-muted-foreground">
-        Includes agents and tools started by the server. CPU is a share of all cores. Shared memory may count more than once.
+        {tr("Includes agents and tools started by the server. CPU is a share of all cores. Shared memory may count more than once.")}
       </p>
     </div>
   </div>;
 }
 
 export default function ResourceSettings() {
+  const tr = useTranslate();
   const section = useRef<HTMLElement>(null);
   const [samples, setSamples] = useState<Reading[]>([]);
   const [failed, setFailed] = useState(false);
@@ -148,13 +151,13 @@ export default function ResourceSettings() {
 
   return <section ref={section} className="settings-section" data-setting="Resource usage">
     <header>
-      <h2>Resource usage</h2>
-      <p className="mt-1 text-ui text-muted-foreground">{web ? "Open the desktop app to see local resource usage." :
-        "The last minute on this device. Readings stay in memory and pause when hidden."}</p>
+      <h2>{tr("Resource usage")}</h2>
+      <p className="mt-1 text-ui text-muted-foreground">{web ? tr("Open the desktop app to see local resource usage.") :
+        tr("The last minute on this device. Readings stay in memory and pause when hidden.")}</p>
     </header>
     {!web && (failed || !samples.length
       ? <p role="status" className="settings-card settings-source text-muted-foreground">
-          {failed ? "Resource usage is unavailable. Retrying…" : "Measuring resource usage…"}
+          {failed ? tr("Resource usage is unavailable. Retrying…") : tr("Measuring resource usage…")}
         </p>
       : <Details samples={samples} />)}
   </section>;

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { usePreviewAnswer } from "@/components/WorkspacePreview";
 import { useTaskPreferences } from "@/lib/taskPreferences";
 import {
@@ -311,6 +312,7 @@ export default function ChatInput({
   floating = false,
   actionsBelow = false,
 }: ChatInputProps) {
+  const tr = useTranslate();
   const conversation = !!inlineContext;
   const answer = usePreviewAnswer(conversation && !floating ? sessionId : null);
   const floatingChat = floating && (!!conversation || actionsBelow);
@@ -819,7 +821,8 @@ export default function ChatInput({
                   size="icon-sm"
                   disabled={stopping ? !onStop : !canSend}
                   onClick={stopping ? onStop : undefined}
-                  aria-label={stopping ? "Stop" : answer ? "Send answer" : "Send"}
+                  data-composer-action={stopping ? "stop" : answer ? "send-answer" : "send"}
+                  aria-label={stopping ? tr("Stop") : answer ? tr("Send answer") : tr("Send")}
                   // The one filled button that keeps `--primary`. Everywhere but
                   // Default light the two tokens are the same value, so this says
                   // nothing there; on that palette it is what makes Send the
@@ -858,12 +861,14 @@ export default function ChatInput({
               </TooltipTrigger>
               <TooltipContent side="top">
                 {stopping
-                  ? "Stop"
+                  ? tr("Stop")
                   : held
                     ? held
-                    : answer ? "Send answer" : busy
-                      ? `Steer this turn${queueChord && keys.queueKey === "queue" ? ` · ${formatChord(queueChord).join("")} queues it for after` : ""}`
-                      : "Send"}
+                    : answer ? tr("Send answer") : busy
+                      ? queueChord && keys.queueKey === "queue"
+                        ? tr("Steer this turn · {{0}} queues it for after", formatChord(queueChord).join(""))
+                        : tr("Steer this turn")
+                      : tr("Send")}
               </TooltipContent>
             </Tooltip>
           );
@@ -926,7 +931,7 @@ export default function ChatInput({
             edges, and matching only one of them is what reads as a shift. */}
         <div className={cn("mx-auto flex max-w-3xl items-center justify-between gap-3 px-3 py-3", !floating && "rounded-2xl border border-hairline bg-card")}>
           <span className="px-1 text-prompt text-muted-foreground">
-            Unsettle this task to send a follow-up.
+            {tr("Unsettle this task to send a follow-up.")}
           </span>
 
           {/* Unsettle keeps the right edge it has always had. Cleanup is the
@@ -936,12 +941,12 @@ export default function ChatInput({
           <span className="flex shrink-0 items-center gap-1">
             {onRemoveWorktree && (
               <Button variant="ghost" size="sm" onClick={onRemoveWorktree}>
-                Delete worktree
+                {tr("Delete worktree")}
               </Button>
             )}
 
             <Button variant="secondary" size="sm" onClick={onUnarchive}>
-              Unsettle
+              {tr("Unsettle")}
             </Button>
           </span>
         </div>
@@ -968,7 +973,7 @@ export default function ChatInput({
         {isNewTask && !floating && heading}
 
         {answer && (attachments.length > 0 || annotations.length > 0) &&
-          <p role="status" className="mb-2 px-2 text-xs text-muted-foreground">Answers are text only. Remove attachments or minimize the question to send a message.</p>}
+          <p role="status" className="mb-2 px-2 text-xs text-muted-foreground">{tr("Answers are text only. Remove attachments or minimize the question to send a message.")}</p>}
         {floating ? (notice ?? pending) && <div className="px-2 pt-2">{notice ?? pending}</div> : (notice ?? pending)}
 
         {/* Above the toolbar in both states, so the failure reads before the
@@ -987,7 +992,7 @@ export default function ChatInput({
               <button
                 type="button"
                 onClick={onDismissError}
-                aria-label="Dismiss error"
+                aria-label={tr("Dismiss error")}
                 className="mt-px shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
               >
                 <X className="size-3.5" strokeWidth={2} />
@@ -1110,7 +1115,7 @@ export default function ChatInput({
                 conversation ? "rounded-[inherit]" : "rounded-2xl",
               )}>
                 <Paperclip className="size-3.5" strokeWidth={2} />
-                Drop to attach
+                {tr("Drop to attach")}
               </div>
             )}
 
@@ -1119,8 +1124,8 @@ export default function ChatInput({
                 Padded on the same edges as the textarea below it. */}
             {draftKey && quote && (
               <div className="mx-2 mt-2 flex min-w-0 items-center gap-2 rounded-lg border border-hairline py-px pl-2.5 text-ui text-muted-foreground">
-                <span aria-label="Replying to" className="min-w-0 flex-1 truncate">{quote}</span>
-                <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove quote"
+                <span aria-label={tr("Replying to")} className="min-w-0 flex-1 truncate">{quote}</span>
+                <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Remove quote")}
                   onClick={() => { setAtomReply(draftKey, null); editorRef.current?.focus(); }}><X /></Button>
               </div>
             )}
@@ -1186,9 +1191,9 @@ export default function ChatInput({
                   // they would do something: a reader offered a tag they cannot
                   // use learns the app is missing a feature rather than that
                   // they haven't set one up.
-                  placeholder={answer ? "Type your answer…" : placeholder ?? (
+                  placeholder={answer ? tr("Type your answer…") : placeholder ?? (
                     !isNewTask && target ? target
-                      : conversation ? "Ask anything, @ to mention, / for commands"
+                      : conversation ? tr("Ask anything, @ to mention, / for commands")
                       : [
                           isNewTask ? "Describe a task." : "Follow-up.",
                           "@files.",
@@ -1345,7 +1350,7 @@ export default function ChatInput({
             <div className="flex min-w-0 flex-wrap items-center gap-1 text-ui text-muted-foreground/60">
               {hideHeldHint ? null : held ?? (
                 <>
-                  <CornerDownLeft className="size-3" strokeWidth={2} /> to send
+                  <CornerDownLeft className="size-3" strokeWidth={2} /> {tr("to send")}
                   {draftHint && <span className="flex items-center gap-1">· {draftHint}</span>}
                 </>
               )}
@@ -1362,7 +1367,7 @@ export default function ChatInput({
                   aria-expanded={activity.open}
                   onClick={activity.toggle}
                 >
-                  Activity
+                  {tr("Activity")}
                   <ChevronDown aria-hidden className={cn("activity-chevron size-3", activity.open && "rotate-180")} />
                 </Button>
               )}

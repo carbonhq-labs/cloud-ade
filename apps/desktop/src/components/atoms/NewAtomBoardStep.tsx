@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Lock, UsersRound, X } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -19,14 +20,15 @@ export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode, o
   onPick: (picked: string[]) => void;
   onMode: (mode: BoardFollowMode) => void;
 }) {
+  const tr = useTranslate();
   const shared = sharedPicks(step, picked);
   const isShared = (path: string) => step.state === "ready" && step.channels.some((c) => c.path === path && c.shared);
   return (
     <div className="grid min-w-0 gap-3">
       <p className="text-ui text-muted-foreground">
-        It always follows its own private channel. Pick other channels for it to follow.
+        {tr("It always follows its own private channel. Pick other channels for it to follow.")}
       </p>
-      {step.state === "loading" && <p role="status" className="text-ui text-muted-foreground">Loading Board channels…</p>}
+      {step.state === "loading" && <p role="status" className="text-ui text-muted-foreground">{tr("Loading Board channels…")}</p>}
       {(step.state === "unavailable" || step.state === "empty") && (
         <p role="status" className="rounded-lg border border-border bg-card px-3 py-2 text-ui text-muted-foreground">{step.notice}</p>
       )}
@@ -34,12 +36,12 @@ export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode, o
         <>
           <ChannelPicker channels={step.channels} picked={picked} onChange={onPick} />
           {picked.length > 0 && (
-            <ul aria-label="Followed channels" className="flex min-w-0 flex-wrap gap-1.5">
+            <ul aria-label={tr("Followed channels")} className="flex min-w-0 flex-wrap gap-1.5">
               {picked.map((channel) => (
                 <li key={channel} className="flex min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-card py-0.5 pr-0.5 pl-2 text-ui">
                   <AccessMark shared={isShared(channel)} />
                   <span className="truncate" title={channel}>{channel}</span>
-                  <Button type="button" variant="ghost" size="icon-xs" aria-label={`Don't follow ${channel}`}
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Don't follow {{0}}", channel)}
                     onClick={() => onPick(toggleChannel(picked, channel))}><X /></Button>
                 </li>
               ))}
@@ -49,16 +51,16 @@ export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode, o
             <p role="note" className="flex gap-1.5 text-ui text-muted-foreground">
               <UsersRound aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               <span>
-                {organization ? `Everyone in ${organization} can read this Atom’s posts in ${shared.join(", ")}.`
-                  : <>Others can read {shared.join(", ")}. It can follow {shared.length > 1 ? "them" : "it"}, but won't post there until you allow posting in that channel.</>}
+                {organization ? tr("Everyone in {{0}} can read this Atom’s posts in {{1}}.", organization, shared.join(", "))
+                  : <>{tr("Others can read")} {shared.join(", ")}{tr(". It can follow")} {shared.length > 1 ? tr("them") : tr("it")}{tr(", but won't post there until you allow posting in that channel.")}</>}
               </span>
             </p>
           )}
           <div className="grid min-w-0 gap-1.5">
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span aria-hidden className="shrink-0 text-ui font-medium">Wakes on</span>
+              <span aria-hidden className="shrink-0 text-ui font-medium">{tr("Wakes on")}</span>
               <SelectField
-                label="Messages that wake this Atom in these channels"
+                label={tr("Messages that wake this Atom in these channels")}
                 value={mode}
                 options={BOARD_FOLLOW_MODES}
                 onChange={onMode}
@@ -66,7 +68,7 @@ export default function NewAtomBoardStep({ step, picked, mode, onPick, onMode, o
               />
             </div>
             <p className="text-ui text-muted-foreground">
-              Applies to every channel picked. Follow-ups are new replies in threads this Atom has replied to. Change any channel later in the Atom's panel.
+              {tr("Applies to every channel picked. Follow-ups are new replies in threads this Atom has replied to. Change any channel later in the Atom's panel.")}
             </p>
           </div>
         </>
@@ -82,6 +84,7 @@ function ChannelPicker({ channels, picked, onChange }: {
   picked: string[];
   onChange: (picked: string[]) => void;
 }) {
+  const tr = useTranslate();
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRow = useRef<HTMLDivElement>(null);
@@ -116,12 +119,12 @@ function ChannelPicker({ channels, picked, onChange }: {
             ref={inputRef}
             autoFocus
             role="combobox"
-            aria-label="Channels to follow"
+            aria-label={tr("Channels to follow")}
             aria-autocomplete="list"
             aria-expanded={expanded}
             aria-controls={expanded ? id : undefined}
             aria-activedescendant={expanded && activeChannel ? `${id}-${active}` : undefined}
-            placeholder={picked.length ? `${picked.length} selected · search channels` : "Search channels"}
+            placeholder={picked.length ? tr("{{0}} selected · search channels", picked.length) : tr("Search channels")}
             value={query}
             onClick={() => setOpen(true)}
             onBlur={close}
@@ -160,7 +163,7 @@ function ChannelPicker({ channels, picked, onChange }: {
             }}
             className="z-50 w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
           >
-            <div id={id} role="listbox" aria-label="Board channels" aria-multiselectable="true"
+            <div id={id} role="listbox" aria-label={tr("Board channels")} aria-multiselectable="true"
               className="max-h-[min(15rem,var(--radix-popover-content-available-height))] overflow-y-auto p-1">
               {matches.map((channel, index) => {
                 const selected = chosen.has(channel.path);
@@ -191,9 +194,9 @@ function ChannelPicker({ channels, picked, onChange }: {
         </Popover.Portal>
       </Popover.Root>
       {open && query && matches.length === 0 && (
-        <p role="status" className="px-1 text-ui text-muted-foreground">No channel matches “{query}”.</p>
+        <p role="status" className="px-1 text-ui text-muted-foreground">{tr("No channel matches “")}{query}”.</p>
       )}
-      {full && <p role="status" className="px-1 text-ui text-muted-foreground">An Atom follows {MAX_FOLLOWS} channels at most.</p>}
+      {full && <p role="status" className="px-1 text-ui text-muted-foreground">{tr("An Atom follows")} {MAX_FOLLOWS} {tr("channels at most.")}</p>}
     </div>
   );
 }
@@ -201,12 +204,13 @@ function ChannelPicker({ channels, picked, onChange }: {
 /// The Board page's mark for who reads a channel: a lock when only the user
 /// does, people when someone else does too.
 function AccessMark({ shared }: { shared: boolean }) {
+  const tr = useTranslate();
   const Mark = shared ? UsersRound : Lock;
   // Text rather than an icon label, since an option's name skips an SVG's.
   return (
     <>
       <Mark aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-      <span className="sr-only">{shared ? "Shared channel, " : "Private channel, "}</span>
+      <span className="sr-only">{shared ? tr("Shared channel, ") : tr("Private channel, ")}</span>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { Folder, FolderPlus, X } from "lucide-react";
@@ -39,6 +40,7 @@ export default function EditProjectDialog({
   onSave: (path: string, edit: ProjectEdit) => Promise<void>;
   onRemove: (path: string) => void;
 }) {
+  const tr = useTranslate();
   const [name, setName] = useState("");
   const [appearance, setAppearance] = useState<ProjectAppearance>(projectAppearance({ icon: null, color: null }));
   const [folders, setFolders] = useState<string[]>([]);
@@ -67,7 +69,7 @@ export default function EditProjectDialog({
   const add = (path: string) => {
     let folder = qualify(path.trim(), server);
     if (shared) {
-      if (/^(~|[/\\]|[a-z]+:)/i.test(path.trim())) return setError("Enter a relative path, such as ../docs.");
+      if (/^(~|[/\\]|[a-z]+:)/i.test(path.trim())) return setError(tr("Enter a relative path, such as ../docs."));
       try {
         folder = resolveFolder(project.path, path.trim());
       } catch (error) {
@@ -112,12 +114,12 @@ export default function EditProjectDialog({
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-120 gap-5" onClick={(e) => e.stopPropagation()}>
-        <DialogTitle className="text-base">Edit project</DialogTitle>
+        <DialogTitle className="text-base">{tr("Edit project")}</DialogTitle>
 
         <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border pl-1 focus-within:ring-2 focus-within:ring-ring/50">
           <ProjectAppearancePicker
             value={appearance}
-            label="Change project icon"
+            label={tr("Change project icon")}
             onChange={setAppearance}
           />
           <div className="h-6 w-px bg-border" />
@@ -129,15 +131,15 @@ export default function EditProjectDialog({
               if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
             }}
             placeholder={basename(splitPath(folders[0] ?? project.path).path)}
-            aria-label="Project name"
+            aria-label={tr("Project name")}
             className="border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
           />
         </div>
 
         <div className="flex min-w-0 flex-col gap-2">
-          <span className="text-ui text-muted-foreground">Source folders</span>
+          <span className="text-ui text-muted-foreground">{tr("Source folders")}</span>
           {shared && <p className="text-xs text-muted-foreground">
-            Paths are relative to each machine’s project folder. Saving updates all {count} machines.
+            {tr("Paths are relative to each machine’s project folder. Saving updates all")} {count} {tr("machines.")}
           </p>}
           <div className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
             {folders.map((folder, i) => (
@@ -153,11 +155,11 @@ export default function EditProjectDialog({
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <span className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
-                        Primary
+                        {tr("Primary")}
                       </span>
                     </TooltipTrigger>
                     <TooltipContent side="top" className="max-w-64 text-center">
-                      New chats run here, and the agent reads this folder's CLAUDE.md or AGENTS.md
+                      {tr("New chats run here, and the agent reads this folder's CLAUDE.md or AGENTS.md")}
                     </TooltipContent>
                   </Tooltip>
                 ) : (
@@ -167,13 +169,13 @@ export default function EditProjectDialog({
                     className="text-muted-foreground opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100"
                     onClick={() => setFolders((list) => [folder, ...list.filter((f) => f !== folder)])}
                   >
-                    Make primary
+                    {tr("Make primary")}
                   </Button>
                 )}
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`Remove ${basename(readablePath(folder))}`}
+                  aria-label={tr("Remove {{0}}", basename(readablePath(folder)))}
                   disabled={folders.length === 1}
                   className="text-muted-foreground"
                   onClick={() => setFolders((list) => list.filter((f) => f !== folder))}
@@ -201,7 +203,7 @@ export default function EditProjectDialog({
                     }
                   }}
                   onBlur={() => setTyping(null)}
-                  placeholder={shared ? "Relative path, then Enter" : "Path on the server, then Enter"}
+                  placeholder={shared ? tr("Relative path, then Enter") : tr("Path on the server, then Enter")}
                   className="h-7 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
                 />
               </div>
@@ -212,7 +214,7 @@ export default function EditProjectDialog({
                 className={cn(row, "w-full cursor-pointer text-left text-ui hover:bg-accent/50")}
               >
                 <FolderPlus className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-                Add folder
+                {tr("Add folder")}
               </button>
             )}
           </div>
@@ -231,14 +233,14 @@ export default function EditProjectDialog({
             }}
             onBlur={() => setRemoving(false)}
           >
-            {shared ? "Unlink machine…" : removing ? "Click again to remove" : "Remove project"}
+            {shared ? tr("Unlink machine…") : removing ? tr("Click again to remove") : tr("Remove project")}
           </Button>
           <div className="flex-1" />
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button onClick={() => void save()} disabled={saving || folders.length === 0}>
-            Save
+            {tr("Save")}
           </Button>
         </div>
       </DialogContent>

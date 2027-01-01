@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Markdown } from "@/components/chat/Markdown";
 import { usePlan } from "@/lib/plan";
 
@@ -8,12 +9,13 @@ import { usePlan } from "@/lib/plan";
 /// work run. An editor here would be a fourth way to say yes that the agent
 /// never reads.
 export default function PlanPanel({ sessionId }: { sessionId: string | null }) {
+  const tr = useTranslate();
   const plan = usePlan(sessionId);
 
   if (!plan) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-        <p className="text-ui text-muted-foreground">No plan yet.</p>
+        <p className="text-ui text-muted-foreground">{tr("No plan yet.")}</p>
       </div>
     );
   }

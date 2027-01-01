@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import FileLink from "@/components/chat/FileLink";
@@ -22,6 +23,7 @@ const LABELS = {
 /// last lines, because the agent was told to wait on it and the reader needs
 /// the reason without opening the log.
 export default function WorktreeSetupRow({ setup }: { setup: Setup }) {
+  const tr = useTranslate();
   const { sessionId } = useChatSession();
   const failed = setup.state === "failed";
   // Follows the state until the reader picks, so a run that fails while on
@@ -53,7 +55,7 @@ export default function WorktreeSetupRow({ setup }: { setup: Setup }) {
             onClick={() => setPicked(!open)}
             aria-expanded={open}
           >
-            {open ? "Hide output" : "Show output"}
+            {open ? tr("Hide output") : tr("Show output")}
           </button>
         )}
       </p>
@@ -61,7 +63,7 @@ export default function WorktreeSetupRow({ setup }: { setup: Setup }) {
         <div className="flex flex-col gap-2">
           {setup.error && <p className="wrap-anywhere text-destructive">{setup.error}</p>}
           {setup.copied.length > 0 && (
-            <p className="wrap-anywhere text-muted-foreground">Copied {setup.copied.join(", ")}</p>
+            <p className="wrap-anywhere text-muted-foreground">{tr("Copied")} {setup.copied.join(", ")}</p>
           )}
           {setup.tail.length > 0 && (
             <pre className="max-h-64 overflow-auto rounded-lg border border-border px-3 py-2.5 font-mono text-xs">
@@ -71,12 +73,12 @@ export default function WorktreeSetupRow({ setup }: { setup: Setup }) {
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             {setup.logPath && (
               <FileLink path={setup.logPath} title={setup.logPath}>
-                Full log
+                {tr("Full log")}
               </FileLink>
             )}
             {setup.step === "setup" && sessionId && (
               <Button size="sm" variant="outline" className="h-7" disabled={rerun.busy} onClick={runAgain}>
-                Run again
+                {tr("Run again")}
               </Button>
             )}
             {rerun.error && <span className="wrap-anywhere text-destructive">{rerun.error}</span>}

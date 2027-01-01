@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookmarkPlus, Check, CodeXml, Copy, Download, Eye, LoaderCircle, Maximize2, RotateCcw, ShieldAlert, TriangleAlert } from "lucide-react";
 import { saveHtmlArtifact } from "@/lib/chatArtifact";
@@ -23,7 +24,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 export default function HtmlArtifact({ html, title, onSave }: {
   html: string; title: string; onSave?: () => Promise<void>;
 }) {
-  const label = title.trim() || "Interactive visual";
+  const tr = useTranslate();
+  const label = title.trim() || tr("Interactive visual");
   const theme = useArtifactTheme();
   // The frame takes later themes by message; rebuilding `srcdoc` would restart the visual.
   const [firstTheme] = useState(theme);
@@ -85,10 +87,10 @@ export default function HtmlArtifact({ html, title, onSave }: {
   const saveLabel = save.state === "busy" ? "Saving to Spaces…" : save.state === "done" ? "Saved to Spaces" : "Save to Spaces";
   let body: ReactNode;
   if (!html.trim()) {
-    body = <p className="p-4 text-ui text-muted-foreground">This visual is empty.</p>;
+    body = <p className="p-4 text-ui text-muted-foreground">{tr("This visual is empty.")}</p>;
   } else if (!runnable) {
     body = <p className="p-4 text-ui text-muted-foreground">
-      This visual is too large to run here. Export it, or view its source.
+      {tr("This visual is too large to run here. Export it, or view its source.")}
     </p>;
   } else {
     body = <ArtifactFrame key={`${run}:${srcdoc}`} srcdoc={srcdoc} theme={theme} label={label} onRerun={() => setRun(n => n + 1)}/>;
@@ -98,29 +100,29 @@ export default function HtmlArtifact({ html, title, onSave }: {
     <figure aria-label={label} className="my-2 overflow-hidden rounded-xl border bg-card shadow-(--shadow-card)">
       <figcaption className="flex h-9 items-center gap-0.5 border-b pr-1.5 pl-3">
         <span className="min-w-0 flex-1 truncate text-ui font-medium">{label}</span>
-        <Action label={source ? "Show visual" : "Show source"} onClick={() => setSource(s => !s)}>
+        <Action label={source ? tr("Show visual") : tr("Show source")} onClick={() => setSource(s => !s)}>
           {source ? <Eye/> : <CodeXml/>}
         </Action>
-        <Action label={copied === "done" ? "Copied" : copied === "failed" ? "Couldn't copy" : "Copy source"} onClick={() => void copy()}>
+        <Action label={copied === "done" ? tr("Copied") : copied === "failed" ? tr("Couldn't copy") : tr("Copy source")} onClick={() => void copy()}>
           {copied === "done" ? <Check/> : <Copy/>}
         </Action>
-        {runnable && <Action label="Expand" onClick={() => setExpanded(true)}><Maximize2/></Action>}
-        <Action label={exporting ? "Exporting…" : "Export HTML"} busy={exporting} onClick={() => void exportHtml()}>
+        {runnable && <Action label={tr("Expand")} onClick={() => setExpanded(true)}><Maximize2/></Action>}
+        <Action label={exporting ? tr("Exporting…") : tr("Export HTML")} busy={exporting} onClick={() => void exportHtml()}>
           {exporting ? <LoaderCircle className="animate-spin"/> : <Download/>}
         </Action>
         {onSave && (
-          <Action label={save.state === "failed" ? `Couldn't save: ${save.error}` : saveLabel} busy={save.state === "busy"}
+          <Action label={save.state === "failed" ? tr("Couldn't save: {{0}}", save.error) : saveLabel} busy={save.state === "busy"}
             inert={save.state === "done"} onClick={() => void saveToSpaces()}>
             {save.state === "busy" ? <LoaderCircle className="animate-spin"/> : save.state === "done" ? <Check/> : <BookmarkPlus/>}
           </Action>
         )}
       </figcaption>
       <div hidden={source}>{body}</div>
-      {source && <pre tabIndex={0} aria-label={`Source of ${label}`}
+      {source && <pre tabIndex={0} aria-label={tr("Source of {{0}}", label)}
         className="max-h-120 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre text-foreground">{html}</pre>}
       <div role="status" aria-live="polite" className="empty:hidden">
-        {save.state === "done" && <StatusLine tone="info">Saved to Spaces</StatusLine>}
-        {save.state === "failed" && <StatusLine tone="error">Couldn't save to Spaces: {save.error}</StatusLine>}
+        {save.state === "done" && <StatusLine tone="info">{tr("Saved to Spaces")}</StatusLine>}
+        {save.state === "failed" && <StatusLine tone="error">{tr("Couldn't save to Spaces:")} {save.error}</StatusLine>}
         {status && <StatusLine tone={status.tone}>{status.text}</StatusLine>}
       </div>
       {runnable && (
@@ -128,7 +130,7 @@ export default function HtmlArtifact({ html, title, onSave }: {
           <DialogContent className="flex h-[85vh] w-[min(1200px,94vw)] max-w-none flex-col gap-3">
             <DialogHeader className="pr-8">
               <DialogTitle className="truncate">{label}</DialogTitle>
-              <DialogDescription className="sr-only">An interactive visual running in a sandbox.</DialogDescription>
+              <DialogDescription className="sr-only">{tr("An interactive visual running in a sandbox.")}</DialogDescription>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-hidden rounded-lg border bg-card">
               <ArtifactFrame key={`${run}:${srcdoc}`} srcdoc={srcdoc} theme={theme} label={label} fill
@@ -145,6 +147,7 @@ export default function HtmlArtifact({ html, title, onSave }: {
 function ArtifactFrame({ srcdoc, theme, label, fill, onEscape, onRerun }: {
   srcdoc: string; theme: ArtifactTheme; label: string; fill?: boolean; onEscape?: () => void; onRerun: () => void;
 }) {
+  const tr = useTranslate();
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(DEFAULT_ARTIFACT_HEIGHT);
   const [left, setLeft] = useState(false);
@@ -199,8 +202,8 @@ function ArtifactFrame({ srcdoc, theme, label, fill, onEscape, onRerun }: {
     return (
       <div role="alert" className={cn("flex flex-col items-center justify-center gap-2 p-6 text-center text-ui text-muted-foreground", fill && "h-full")}>
         <ShieldAlert className="size-5"/>
-        <p>This visual tried to open another page, so Carbon stopped it.</p>
-        <Button type="button" size="sm" variant="outline" onClick={onRerun}><RotateCcw/>Run again</Button>
+        <p>{tr("This visual tried to open another page, so Carbon stopped it.")}</p>
+        <Button type="button" size="sm" variant="outline" onClick={onRerun}><RotateCcw/>{tr("Run again")}</Button>
       </div>
     );
   }
@@ -224,9 +227,9 @@ function ArtifactFrame({ srcdoc, theme, label, fill, onEscape, onRerun }: {
       />
       {(error !== null || blocked || link) && (
         <div role="status" aria-live="polite" className="border-t">
-          {error !== null && <StatusLine tone="error">{error ? `The visual hit an error: ${error}` : "The visual hit a script error."}</StatusLine>}
-          {blocked && <StatusLine tone="info">Carbon blocked an external request.</StatusLine>}
-          {link && <StatusLine tone="info">Links don't open from inside a visual.</StatusLine>}
+          {error !== null && <StatusLine tone="error">{error ? tr("The visual hit an error: {{0}}", error) : tr("The visual hit a script error.")}</StatusLine>}
+          {blocked && <StatusLine tone="info">{tr("Carbon blocked an external request.")}</StatusLine>}
+          {link && <StatusLine tone="info">{tr("Links don't open from inside a visual.")}</StatusLine>}
         </div>
       )}
     </div>

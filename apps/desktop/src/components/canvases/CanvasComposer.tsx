@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Check, ChevronDown, ExternalLink, Plus, X } from "lucide-react";
@@ -106,6 +107,7 @@ export function CanvasComposer({
   /// The model, effort and stance this conversation will send with.
   picker: CanvasPicker;
 }) {
+  const tr = useTranslate();
   const active = dock.tabs.find((t) => t.id === dock.active) ?? dock.tabs[0];
   const title = tabTitle(active, dock, items);
   const key = canvasDraftKey(file, dock);
@@ -175,14 +177,14 @@ export function CanvasComposer({
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label={`Conversation: ${title}`}
+            aria-label={tr("Conversation: {{0}}", title)}
             className="relative shrink-0 text-muted-foreground"
           >
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={6} className="ce-menu max-h-80 w-72 overflow-y-auto">
-          <DropdownMenuLabel>Conversations on this canvas</DropdownMenuLabel>
+          <DropdownMenuLabel>{tr("Conversations on this canvas")}</DropdownMenuLabel>
           {dock.tabs.map((tab) => (
             <DropdownMenuItem key={tab.id} onSelect={() => dock.select(tab.id)}>
               <ChatBubbleOvalLeftIcon />
@@ -192,14 +194,14 @@ export function CanvasComposer({
           ))}
           <DropdownMenuItem onSelect={() => dock.add(crypto.randomUUID(), true)}>
             <Plus />
-            New conversation
+            {tr("New conversation")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>Open existing conversation</DropdownMenuLabel>
+          <DropdownMenuLabel>{tr("Open existing conversation")}</DropdownMenuLabel>
           {pickerError ? (
             <DropdownMenuItem disabled>{pickerError}</DropdownMenuItem>
           ) : !others ? (
-            <DropdownMenuItem disabled>Loading conversations…</DropdownMenuItem>
+            <DropdownMenuItem disabled>{tr("Loading conversations…")}</DropdownMenuItem>
           ) : others.length ? (
             others.map((i) => (
               <DropdownMenuItem key={i.sessionId} onSelect={() => dock.add(i.sessionId, false)}>
@@ -207,14 +209,14 @@ export function CanvasComposer({
               </DropdownMenuItem>
             ))
           ) : (
-            <DropdownMenuItem disabled>No other conversations in this project</DropdownMenuItem>
+            <DropdownMenuItem disabled>{tr("No other conversations in this project")}</DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={!onOpenInTasks} onSelect={() => onOpenInTasks?.()}>
-            <ExternalLink /> Open in Tasks
+            <ExternalLink /> {tr("Open in Tasks")}
           </DropdownMenuItem>
           {active.id !== dock.tabs[0].id && (
-            <DropdownMenuItem onSelect={() => dock.close(active.id)}><X /> Close conversation tab</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => dock.close(active.id)}><X /> {tr("Close conversation tab")}</DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -242,11 +244,11 @@ export function CanvasComposer({
     hidden={!!dock.minimized} setHidden={setMinimized} expanded={dock.open} setExpanded={dock.setOpen}
     stored={size} setStored={setSize}
     composer={<div className="relative">
-      {dragging && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-b-[24px] bg-background/80">Drop to attach</div>}
+      {dragging && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-b-[24px] bg-background/80">{tr("Drop to attach")}</div>}
       <ChatInput floating actionsBelow sessionId={active.id} draftKey={key} canvasInputRef={registerCanvasComposer}
         cwd={cwd} sessions={items} commands={commands} commandsLoading={loading} mcpServers={mcpServers}
         issueTrackers={issueTrackers} issuesConnected={issueTrackers.linear || issueTrackers.github}
-        placeholder={busy ? "Steer this turn…" : "Ask about this canvas…"}
+        placeholder={busy ? tr("Steer this turn…") : tr("Ask about this canvas…")}
         held={sending[key] ? "Sending message…" : null}
         busy={busy} modelTakesImages={modelTakesImages}
         onSend={(text, _pins, annotations, delivery) => void sendMessage(text, annotations, delivery)} onStop={() => void onStop().catch(e => setError(String(e)))}

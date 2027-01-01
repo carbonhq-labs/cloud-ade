@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, Loader2, PanelRight, Play, Presentation } from "lucide-react";
 import { gallery } from "@openpresentation/gallery";
@@ -43,6 +44,7 @@ function LiveDeck(props: Props) {
 }
 
 function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlushReady }: Props & { draft?: PageDraft }) {
+  useLanguage();
   const source = draft?.markdown ?? page.markdown;
   const title = draft?.title ?? page.title;
   const readOnly = snapshot || Boolean(draft?.base.trashed);
@@ -122,7 +124,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
         toolbar: ["title", "history", "views", "more"], slots: { toolbar: toolbar.current },
         imageResolver,
         onAddAsset: async ({ file }) => {
-          if (!(file instanceof File)) throw new Error("Choose an image file.");
+          if (!(file instanceof File)) throw new Error(tr("Choose an image file."));
           const asset = await uploadSpaceAsset(page, file, () => {});
           previews.current.set(asset.url, await imagePreview(file, asset));
           images.current = [...images.current, asset];
@@ -133,7 +135,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
           const markdown = JSON.stringify(document);
           currentSource.current = markdown;
           const name = (document as { name?: unknown }).name;
-          const title = typeof name === "string" && name.trim() ? name.trim() : "Untitled deck";
+          const title = typeof name === "string" && name.trim() ? name.trim() : tr("Untitled deck");
           editPageDraft(page, { markdown, title });
         },
         on: {
@@ -236,7 +238,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
   };
   const status = snapshot ? `Revision ${page.revision}` : draft?.conflict ? "Draft kept" : draft?.saving ? "Saving…" : draft?.dirty ? "Unsaved changes" : "Saved";
   // The shared draft queue words its conflict for Pages.
-  const message = error || assetError || (!snapshot && (draft?.conflict ? "This deck changed elsewhere. Your draft is kept." : draft?.error));
+  const message = error || assetError || (!snapshot && (draft?.conflict ? tr("This deck changed elsewhere. Your draft is kept.") : draft?.error));
   return <section className="spaces-document spaces-deck" data-inspector-open={inspectorOpen}>
     {/* The editor's own bar mounts in `toolbar`, so title, history and views
         share Carbon's one row; renaming the deck takes the whole row. */}
@@ -247,37 +249,37 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
       }} />
       <div className="spaces-document-meta">
         <span role="status" className="spaces-document-status">{status}</span>
-        {snapshot && <Button size="sm" variant="ghost" onClick={onOpenCurrent}>Open current deck</Button>}
+        {snapshot && <Button size="sm" variant="ghost" onClick={onOpenCurrent}>{tr("Open current deck")}</Button>}
         <Tooltip><TooltipTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label="Inspector" aria-expanded={inspectorOpen}
+          <Button size="icon-sm" variant="ghost" aria-label={tr("Inspector")} aria-expanded={inspectorOpen}
             disabled={!ready} onClick={() => setInspectorOpen((open) => !open)}><PanelRight /></Button>
-        </TooltipTrigger><TooltipContent>{inspectorOpen ? "Hide inspector" : "Show inspector"}</TooltipContent></Tooltip>
+        </TooltipTrigger><TooltipContent>{inspectorOpen ? tr("Hide inspector") : tr("Show inspector")}</TooltipContent></Tooltip>
         <Tooltip><TooltipTrigger asChild>
-          <Button size="sm" variant="ghost" disabled={!ready || exporting} onClick={() => void download()}>{exporting ? <Loader2 className="animate-spin" /> : <Download />}{exporting ? "Exporting…" : "Export"}</Button>
-        </TooltipTrigger><TooltipContent>Download as an editable PowerPoint file</TooltipContent></Tooltip>
-        <Button size="sm" className="ml-1" disabled={!ready} onClick={() => handle.current?.present()}><Play />Present</Button>
+          <Button size="sm" variant="ghost" disabled={!ready || exporting} onClick={() => void download()}>{exporting ? <Loader2 className="animate-spin" /> : <Download />}{exporting ? tr("Exporting…") : tr("Export")}</Button>
+        </TooltipTrigger><TooltipContent>{tr("Download as an editable PowerPoint file")}</TooltipContent></Tooltip>
+        <Button size="sm" className="ml-1" disabled={!ready} onClick={() => handle.current?.present()}><Play />{tr("Present")}</Button>
       </div>
     </div>
     {message && <div role="alert" className="spaces-error mt-3">{message}
-      {draft?.conflict ? <button onClick={() => { if (commitEditor(handle.current)) setComparing(true); }}>Review changes</button>
-        : <button onClick={() => { if (draft?.dirty) void savePageDraft(page); setGeneration((n) => n + 1); }}>Retry</button>}
+      {draft?.conflict ? <button onClick={() => { if (commitEditor(handle.current)) setComparing(true); }}>{tr("Review changes")}</button>
+        : <button onClick={() => { if (draft?.dirty) void savePageDraft(page); setGeneration((n) => n + 1); }}>{tr("Retry")}</button>}
     </div>}
     <div ref={mount} className="spaces-deck-studio" />
     <Dialog open={comparing} onOpenChange={(open) => { if (!resolving) setComparing(open); }}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>This deck changed elsewhere</DialogTitle>
-          <DialogDescription>Using the saved deck discards your unsaved changes. Saving your draft creates a new revision.</DialogDescription>
+          <DialogTitle>{tr("This deck changed elsewhere")}</DialogTitle>
+          <DialogDescription>{tr("Using the saved deck discards your unsaved changes. Saving your draft creates a new revision.")}</DialogDescription>
         </DialogHeader>
-        {reviewError && <div role="alert" className="spaces-error">{reviewError}<button onClick={() => setReviewAttempt((n) => n + 1)}>Reload saved deck</button></div>}
+        {reviewError && <div role="alert" className="spaces-error">{reviewError}<button onClick={() => setReviewAttempt((n) => n + 1)}>{tr("Reload saved deck")}</button></div>}
         <div className="deck-compare">
-          <DeckSide label={reviewed ? `Saved · revision ${reviewed.revision}` : "Saved"} saved={reviewed ?? undefined} source={reviewed?.markdown} other={draft?.markdown} images={previews.current} />
-          <DeckSide label="Your draft" source={draft?.markdown} other={reviewed?.markdown} images={previews.current} />
+          <DeckSide label={reviewed ? tr("Saved · revision {{0}}", reviewed.revision) : tr("Saved")} saved={reviewed ?? undefined} source={reviewed?.markdown} other={draft?.markdown} images={previews.current} />
+          <DeckSide label={tr("Your draft")} source={draft?.markdown} other={reviewed?.markdown} images={previews.current} />
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={resolving} onClick={() => setComparing(false)}>Keep editing</Button>
-          <Button variant="outline" disabled={!reviewed || resolving} onClick={() => void resolve("saved")}>Use saved deck</Button>
-          <Button disabled={!reviewed || resolving} onClick={() => void resolve("draft")}>Save my draft</Button>
+          <Button variant="ghost" disabled={resolving} onClick={() => setComparing(false)}>{tr("Keep editing")}</Button>
+          <Button variant="outline" disabled={!reviewed || resolving} onClick={() => void resolve("saved")}>{tr("Use saved deck")}</Button>
+          <Button disabled={!reviewed || resolving} onClick={() => void resolve("draft")}>{tr("Save my draft")}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -287,6 +289,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
 /// One half of the conflict dialog: the cover slide, then every slide title,
 /// with the titles the other side lacks drawn in full ink.
 function DeckSide({ label, source, other, images, saved }: { saved?: LocatedPage<Page>; label: string; source?: string; other?: string; images: Map<string, string> }) {
+  useLanguage();
   const [cover, setCover] = useState<string | null>(null);
   useEffect(() => {
     let stopped = false;
@@ -300,6 +303,6 @@ function DeckSide({ label, source, other, images, saved }: { saved?: LocatedPage
     <h3 className="mb-2 text-sm font-medium">{label}</h3>
     {saved ? <DeckCover page={saved} /> : <div className="deck-cover" aria-hidden="true">{cover ? <img className="deck-cover-svg" src={cover} alt="" /> : <Presentation />}</div>}
     {source ? <ol>{titles.map((title, index) => <li key={index} data-changed={theirs[index] !== title}>{title}</li>)}</ol>
-      : <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
+      : <p className="mt-2 text-xs text-muted-foreground">{tr("Loading…")}</p>}
   </div>;
 }

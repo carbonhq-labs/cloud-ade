@@ -39,18 +39,18 @@ struct PairScanner: View {
                 case true?:
                     Scanner(onScan: onScan) { allowed = false }.ignoresSafeArea()
                 default:
-                    EmptyState(title: "Can't use the camera",
-                               message: "Allow Carbon to use the camera in Settings, or type the address and token instead.") {
+                    EmptyState(title: localized("Can't use the camera"),
+                               message: localized("Allow Carbon to use the camera in Settings, or type the address and token instead.")) {
                         Image(systemName: "camera").font(.largeTitle).foregroundStyle(Theme.tertiary)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .page()
-            .navigationTitle("Scan QR code")
+            .navigationTitle(localized("Scan QR code"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(localized("Cancel")) { dismiss() } }
             }
         }
         .task {

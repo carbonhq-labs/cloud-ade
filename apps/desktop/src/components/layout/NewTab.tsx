@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 
 import FileIcon from "@/components/FileIcon";
@@ -78,14 +79,15 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
   openUrl: (url: string) => void;
   close: () => void;
 }) {
+  const tr = useTranslate();
   const { layout, set, reset } = useNewTabLayout(context);
   const available = tools.map((t) => t.tool);
-  const toolLabel = (tool: NewTabTool) => context === "board" && tool === "design" ? "Canvas" : NEW_TAB_LABELS[tool];
+  const toolLabel = (tool: NewTabTool) => context === "board" && tool === "design" ? tr("Canvas") : tr(NEW_TAB_LABELS[tool]);
   const [failure, setFailure] = useState<string | null>(null);
   const openTool = (tool: NewTabTool) => {
     setFailure(null);
     void tools.find((t) => t.tool === tool)?.open()
-      ?.catch((reason) => setFailure(`Couldn't open ${toolLabel(tool)}: ${String(reason)}`));
+      ?.catch((reason) => setFailure(tr("Couldn't open {{0}}: {{1}}", toolLabel(tool), String(reason))));
   };
   const pinned = pinnedTools(layout, available);
   const menu = menuTools(layout, available);
@@ -113,7 +115,7 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
     const url: Row = { id: "url", kind: "url", url: query.url };
     return query.first ? [url, ...fileRows] : [...fileRows, url];
   }, [urlOnly, onlyUrl, query.kind, query.kind === "url" ? query.url : "", query.kind === "url" && query.first, files]);
-  const prompt = urlOnly ? "Enter a URL" : "Search files or enter a URL";
+  const prompt = urlOnly ? tr("Enter a URL") : tr("Search files or enter a URL");
   const FieldIcon = urlOnly ? GlobeOutline18 : MagnifierOutline18;
   const [lit, setLit] = useState(0);
   useEffect(() => setLit(0), [rows]);
@@ -167,7 +169,7 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
             <ul
               id={listId}
               role="listbox"
-              aria-label="Results"
+              aria-label={tr("Results")}
               className="absolute inset-x-0 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-xl"
             >
               {rows.map((row, i) => (
@@ -189,7 +191,7 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                     <>
                       <GlobeOutline18 aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 truncate">{row.url.replace(/^https?:\/\//, "")}</span>
-                      <span className="ml-auto shrink-0 text-muted-foreground">Open in Browser</span>
+                      <span className="ml-auto shrink-0 text-muted-foreground">{tr("Open in Browser")}</span>
                     </>
                   ) : (
                     <>
@@ -206,10 +208,10 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
 
         <section aria-labelledby={`${listId}-open`} className="mt-10">
           <div className="mb-3 flex h-7 items-center">
-            <h2 id={`${listId}-open`} className="text-ui text-muted-foreground">Open</h2>
+            <h2 id={`${listId}-open`} className="text-ui text-muted-foreground">{tr("Open")}</h2>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="All tools" className="ml-auto text-muted-foreground">
+                <Button variant="ghost" size="icon-sm" aria-label={tr("All tools")} className="ml-auto text-muted-foreground">
                   <DotsOutline18 className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -232,13 +234,13 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                     >
                       <NewTabToolIcon tool={tool} />
                       <span>{toolLabel(tool)}</span>
-                      {on && <span className="sr-only">, pinned</span>}
+                      {on && <span className="sr-only">{tr(", pinned")}</span>}
                       <span className="ml-auto flex items-center gap-1.5">
                         {shortcut && <ShortcutKeys ids={[shortcut]} className="shrink-0" />}
                         <button
                           type="button"
                           tabIndex={-1}
-                          aria-label={on ? `Unpin ${toolLabel(tool)}` : `Pin ${toolLabel(tool)}`}
+                          aria-label={on ? tr("Unpin {{0}}", toolLabel(tool)) : tr("Pin {{0}}", toolLabel(tool))}
                           aria-pressed={on}
                           // Pointerdown reaches the row, or Radix turns the pointerup
                           // into a click on it and opens the tool too.
@@ -262,10 +264,10 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setCustomizing(true)}>
                   <SlidersOutline18 aria-hidden className="size-4 shrink-0" />
-                  Customize
+                  {tr("Customize")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={reset} className="text-muted-foreground">
-                  Reset to default
+                  {tr("Reset to default")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -286,7 +288,7 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
               ))}
             </ul>
           ) : (
-            <p className="text-ui text-muted-foreground">Nothing pinned. Pin a tool from the ⋯ menu.</p>
+            <p className="text-ui text-muted-foreground">{tr("Nothing pinned. Pin a tool from the ⋯ menu.")}</p>
           )}
           {failure && <p role="alert" className="mt-3 text-ui text-destructive">{failure}</p>}
         </section>
@@ -295,9 +297,9 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
       <Dialog open={customizing} onOpenChange={setCustomizing}>
         <DialogContent className="max-w-96">
           <DialogHeader>
-            <DialogTitle>Customize New tab</DialogTitle>
+            <DialogTitle>{tr("Customize New tab")}</DialogTitle>
             <DialogDescription>
-              Pinned tools show as cards, in this order. {context === "atom" ? "Saved for every Atom." : "Saved for every session."}
+              {tr("Pinned tools show as cards, in this order.")} {context === "atom" ? tr("Saved for every Atom.") : tr("Saved for every session.")}
             </DialogDescription>
           </DialogHeader>
           <ul className="-mx-1 flex flex-col">
@@ -316,11 +318,11 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
                     <NewTabToolIcon tool={tool} className="size-4 shrink-0 text-muted-foreground" />
                     <span className="truncate">{label}</span>
                   </label>
-                  <Button variant="ghost" size="icon-xs" aria-label={`Move ${label} up`} disabled={i === 0}
+                  <Button variant="ghost" size="icon-xs" aria-label={tr("Move {{0}} up", label)} disabled={i === 0}
                     onClick={() => set(moveTool(layout, tool, -1, available))}>
                     <ChevronUpGlyph18 className="size-3.5" />
                   </Button>
-                  <Button variant="ghost" size="icon-xs" aria-label={`Move ${label} down`} disabled={i === menu.length - 1}
+                  <Button variant="ghost" size="icon-xs" aria-label={tr("Move {{0}} down", label)} disabled={i === menu.length - 1}
                     onClick={() => set(moveTool(layout, tool, 1, available))}>
                     <ChevronDownOutline18 className="size-3.5" />
                   </Button>
@@ -329,8 +331,8 @@ export default function NewTab({ context, active, cwd, tools, openFile, openUrl,
             })}
           </ul>
           <div className="flex justify-between">
-            <Button variant="ghost" size="sm" onClick={reset}>Reset to default</Button>
-            <Button size="sm" onClick={() => setCustomizing(false)}>Done</Button>
+            <Button variant="ghost" size="sm" onClick={reset}>{tr("Reset to default")}</Button>
+            <Button size="sm" onClick={() => setCustomizing(false)}>{tr("Done")}</Button>
           </div>
         </DialogContent>
       </Dialog>

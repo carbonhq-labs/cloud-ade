@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useState } from "react";
 import { Popover } from "radix-ui";
 import { RefreshCw, X } from "lucide-react";
@@ -31,10 +32,11 @@ function UsageRing({ percent, partial, className }: { percent: number | null; pa
 function ProviderUsage({ row, failed, now }: {
   row: SubscriptionUsage & { label: string }; failed: boolean; now: number;
 }) {
+  const tr = useTranslate();
   const { harness, label } = row;
   const stale = failed || subscriptionRemaining(row, now) === null;
   return (
-    <section className="flex flex-col gap-3 px-4 py-4" aria-label={`${label} usage`}>
+    <section className="flex flex-col gap-3 px-4 py-4" aria-label={tr("{{0}} usage", label)}>
       <div className="flex items-center gap-2.5">
         <span aria-hidden="true"><AgentIcon harness={harness} className="size-4 text-muted-foreground" /></span>
         <span className="flex-1 text-ui font-medium">{label}</span>
@@ -46,16 +48,16 @@ function ProviderUsage({ row, failed, now }: {
             <div className="flex items-baseline justify-between gap-3 text-xs">
               <span className="text-muted-foreground">{window.label}</span>
               <span className={cn("tabular-nums", usageColor(window.remainingPercent))}>
-                {Math.floor(window.remainingPercent)}% remaining
+                {Math.floor(window.remainingPercent)}{tr("% remaining")}
               </span>
             </div>
-            <div role="meter" aria-label={`${label} ${window.label} remaining`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={window.remainingPercent} className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
+            <div role="meter" aria-label={tr("{{0}} {{1}} remaining", label, window.label)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={window.remainingPercent} className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
               <div className={cn("h-full origin-left rounded-full bg-current", usageColor(window.remainingPercent))} style={{ width: `${window.remainingPercent}%` }} />
             </div>
             <p className="text-xs text-muted-foreground">{resetLabel(window.resetsAt, now)}</p>
           </div>
         ))}
-        {stale && <p className="text-xs text-accent-command">Last known usage · refresh for current limits</p>}
+        {stale && <p className="text-xs text-accent-command">{tr("Last known usage · refresh for current limits")}</p>}
       </div>
     </section>
   );
@@ -63,6 +65,7 @@ function ProviderUsage({ row, failed, now }: {
 
 /// Account usage lives beside Settings because it spans projects and conversations.
 export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: () => void }) {
+  const tr = useTranslate();
   const { rows, loading, error, now, refresh } = useSubscriptionUsage();
   const [open, setOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -81,7 +84,7 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
   const shown = percent === null ? null : Math.floor(percent);
   const excluded = rows.length - count;
   const partial = count > 0 && excluded > 0;
-  const summary = shown === null ? "Subscription usage unavailable" : `${shown}% remaining across ${count} ${count === 1 ? "subscription" : "subscriptions"}`;
+  const summary = shown === null ? tr("Subscription usage unavailable") : tr("{{0}}% remaining across {{1}} {{2}}", shown, count, count === 1 ? "subscription" : "subscriptions");
 
   return (
     <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) void refresh(); }}>
@@ -89,14 +92,14 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
         <TooltipTrigger asChild>
           <Popover.Trigger asChild>
             <Button
-              variant="ghost" size="icon" aria-label={`Subscription usage: ${summary}`}
+              variant="ghost" size="icon" aria-label={tr("Subscription usage: {{0}}", summary)}
               className={cn("size-9 transition-[color,background-color] duration-150 ease-out hover:bg-sidebar-accent/50 active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-sidebar-accent/50", shown === null ? "text-muted-foreground" : usageColor(percent))}
             >
               <UsageRing percent={percent} partial={partial} />
             </Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent side="right">{loading && !rows.length ? "Checking subscription usage…" : `Combined • ${shown === null ? "—" : `${shown}%`}`}</TooltipContent>
+        <TooltipContent side="right">{loading && !rows.length ? tr("Checking subscription usage…") : tr("Combined • {{0}}", shown === null ? "—" : `${shown}%`)}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
         <Popover.Content
@@ -106,26 +109,26 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
           className="z-50 flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-24px)] origin-(--radix-popover-content-transform-origin) flex-col overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-md outline-none backdrop-blur-xl"
         >
           <div className="flex items-center justify-between gap-3 px-4 pt-4">
-            <h2 id={heading} className="text-ui font-medium">Subscription usage</h2>
+            <h2 id={heading} className="text-ui font-medium">{tr("Subscription usage")}</h2>
             <div className="-mr-1 -mt-1 flex items-center gap-0.5">
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon-xs" aria-label="Refresh usage" disabled={loading} onClick={() => void refresh(true)} className="text-muted-foreground">
+                  <Button variant="ghost" size="icon-xs" aria-label={tr("Refresh usage")} disabled={loading} onClick={() => void refresh(true)} className="text-muted-foreground">
                     <RefreshCw className={cn("size-3.5", loading && "animate-spin motion-reduce:animate-none")} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Refresh usage</TooltipContent>
+                <TooltipContent>{tr("Refresh usage")}</TooltipContent>
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon-xs" aria-label="Model settings" onClick={() => { setOpen(false); onAccounts(); }} className="text-muted-foreground">
+                  <Button variant="ghost" size="icon-xs" aria-label={tr("Model settings")} onClick={() => { setOpen(false); onAccounts(); }} className="text-muted-foreground">
                     <Cog6ToothIcon className="size-3.5" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Account settings</TooltipContent>
+                <TooltipContent>{tr("Account settings")}</TooltipContent>
               </Tooltip>
               <Popover.Close asChild>
-                <Button variant="ghost" size="icon-xs" aria-label="Close usage" className="text-muted-foreground"><X className="size-3.5" /></Button>
+                <Button variant="ghost" size="icon-xs" aria-label={tr("Close usage")} className="text-muted-foreground"><X className="size-3.5" /></Button>
               </Popover.Close>
             </div>
           </div>
@@ -134,11 +137,11 @@ export default function SubscriptionUsageButton({ onAccounts }: { onAccounts: ()
               <span className={usageColor(percent)}><UsageRing percent={percent} partial={partial} className="size-7" /></span>
               <div className="flex items-baseline gap-2">
                 <span className={cn("text-2xl font-medium tabular-nums tracking-tight", usageColor(percent))}>{shown === null ? "—" : `${shown}%`}</span>
-                <span className="text-xs text-muted-foreground">{loading && !rows.length ? "Checking subscriptions…" : shown === null ? "No current usage" : "combined remaining"}</span>
+                <span className="text-xs text-muted-foreground">{loading && !rows.length ? tr("Checking subscriptions…") : shown === null ? tr("No current usage") : tr("combined remaining")}</span>
               </div>
             </div>
-            {partial && <p className="mt-1.5 text-xs text-accent-command">{excluded} {excluded === 1 ? "subscription excluded" : "subscriptions excluded"} · usage unavailable</p>}
-            {error && <p role="alert" className="mt-2 text-xs text-destructive">Couldn't refresh usage. Check your connection and try again.</p>}
+            {partial && <p className="mt-1.5 text-xs text-accent-command">{excluded} {excluded === 1 ? tr("subscription excluded") : tr("subscriptions excluded")} {tr("· usage unavailable")}</p>}
+            {error && <p role="alert" className="mt-2 text-xs text-destructive">{tr("Couldn't refresh usage. Check your connection and try again.")}</p>}
           </div>
           <div className="mt-1 divide-y divide-border/60">
             {rows.map((row) => <ProviderUsage key={row.harness} row={row} failed={error} now={now} />)}

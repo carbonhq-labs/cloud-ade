@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check, Copy } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -39,6 +40,7 @@ import type { AgentAvailability } from "@/types/events";
 /// reader to fix something that is not broken. So a missing `installCommand`
 /// draws the sentence alone rather than a disabled pair.
 export default function AgentMissingNotice({ agent }: { agent: AgentAvailability }) {
+  const tr = useTranslate();
   const [copied, copy] = useCopied();
 
   return (
@@ -49,10 +51,10 @@ export default function AgentMissingNotice({ agent }: { agent: AgentAvailability
         <div className="flex shrink-0 items-center gap-1.5">
           <Button variant="secondary" size="sm" onClick={() => void copy(agent.installCommand!)}>
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            {copied ? "Copied" : "Copy command"}
+            {copied ? tr("Copied") : tr("Copy command")}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => void openUrl(agent.docsUrl!)}>
-            Install guide
+            {tr("Install guide")}
           </Button>
         </div>
       )}

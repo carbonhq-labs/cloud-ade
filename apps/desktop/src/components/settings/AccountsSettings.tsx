@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { supportsAgent } from "@/lib/agentPlatform";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, LOCAL, serverOfPath, type ServerId } from "@/lib/transport";
@@ -105,12 +106,13 @@ function CommandRow({
   onRun: () => void;
   busy: boolean;
 }) {
+  const tr = useTranslate();
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <CommandChip command={command} className="flex-1" />
       <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onRun}>
         <SquareTerminalOutline18 className="size-3.5" />
-        Run in Terminal
+        {tr("Run in Terminal")}
       </Button>
     </div>
   );
@@ -143,6 +145,7 @@ function AccountRow({
   onCancelSignOut: () => void;
   onSignOut: () => void;
 }) {
+  const tr = useTranslate();
   const signedIn = account.state === "logged_in";
   // Signed in: how and who, in that order, and nothing where neither is known.
   // Otherwise the reason, which is the one thing the dot cannot carry.
@@ -184,7 +187,7 @@ function AccountRow({
           busy={busy}
           className="gap-1"
         >
-          <span className="text-ui text-muted-foreground">Sign out?</span>
+          <span className="text-ui text-muted-foreground">{tr("Sign out?")}</span>
         </CancelOrConfirm>
       ) : /* A row with nothing signed in has exactly one thing to offer, and
              `can_sign_out` follows being signed in on every harness — so its
@@ -193,7 +196,7 @@ function AccountRow({
              is kept for the signed-in half, where there are genuinely two. */
       !signedIn ? (
         <Button variant="ghost" size="sm" disabled={busy} onClick={onChange}>
-          Sign in
+          {tr("Sign in")}
         </Button>
       ) : (
         <DropdownMenu>
@@ -202,7 +205,7 @@ function AccountRow({
               variant="ghost"
               size="sm"
               disabled={busy}
-              aria-label={`${account.label} options`}
+              aria-label={tr("{{0}} options", account.label)}
             >
               <DotsOutline18 className="size-3.5" />
             </Button>
@@ -217,14 +220,14 @@ function AccountRow({
                 not carry out. Reauthorize is what one method allows, and it is
                 also the answer for a credential that has quietly gone stale. */}
             <DropdownMenuItem onSelect={onChange}>
-              {account.canChangeMethod ? "Change sign-in method" : "Reauthorize"}
+              {account.canChangeMethod ? tr("Change sign-in method") : tr("Reauthorize")}
             </DropdownMenuItem>
             {/* Absent rather than disabled where the CLI has no non-interactive
                 sign-out: a greyed item invites a hover for a reason there is
                 nowhere to put. */}
             {account.canSignOut && (
               <DropdownMenuItem variant="destructive" onSelect={onAskSignOut}>
-                Sign out
+                {tr("Sign out")}
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>
@@ -312,6 +315,7 @@ function SignInForm({
     key: string | null,
   ) => Promise<boolean>;
 }) {
+  const tr = useTranslate();
   const [provider, setProvider] = useState<string | null>(initialProvider);
   const [typed, setTyped] = useState("");
   const [auth, setAuth] = useState<string | null>(currentAuth);
@@ -371,34 +375,34 @@ function SignInForm({
           from the one that closes the dialog. */}
       <span className="flex items-center gap-2 text-ui font-medium">
         <AgentIcon harness={agent.harness} brand className="size-4" />
-        {again ? "Reauthorize" : "Sign in to"} {agent.label}
+        {again ? tr("Reauthorize") : tr("Sign in to")} {agent.label}
       </span>
 
       {needsProvider && (
         <>
           <Picker
-            label="Provider"
+            label={tr("Provider")}
             value={provider}
-            placeholder="Pick a provider"
+            placeholder={tr("Pick a provider")}
             // pi's list is a seed rather than the whole truth — it publishes
             // none — so Custom is what lets the reader name one nobody here
             // listed, with pi itself deciding whether it exists. Without it a
             // provider pi gained after this build would be unreachable.
             items={
               agent.providerFreeform
-                ? [...agent.providers, { id: CUSTOM_PROVIDER, label: "Custom…" }]
+                ? [...agent.providers, { id: CUSTOM_PROVIDER, label: tr("Custom…") }]
                 : agent.providers
             }
             onPick={setProvider}
           />
           {custom && (
             <label className={cn(FIELD, "@md:items-center")}>
-              <span className={FIELD_LABEL}>Name</span>
+              <span className={FIELD_LABEL}>{tr("Name")}</span>
               <input
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
-                placeholder="as pi spells it — openrouter, moonshotai"
-                aria-label="Provider name"
+                placeholder={tr("as pi spells it — openrouter, moonshotai")}
+                aria-label={tr("Provider name")}
                 className={cn(inputClassName, "min-w-0 flex-1")}
                 autoComplete="off"
                 spellCheck={false}
@@ -418,8 +422,8 @@ function SignInForm({
           control that asks nothing. */}
       {options.length > 1 && (
         <div className={FIELD}>
-          <span className={cn(FIELD_LABEL, "@md:pt-1.5")}>Method</span>
-          <div role="radiogroup" aria-label="Sign-in method" className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className={cn(FIELD_LABEL, "@md:pt-1.5")}>{tr("Method")}</span>
+          <div role="radiogroup" aria-label={tr("Sign-in method")} className="flex min-w-0 flex-1 flex-col gap-1">
             {options.map((option) => (
               <button
                 key={option.id}
@@ -446,7 +450,7 @@ function SignInForm({
                         left to the radio alone — a preselected dot says "this
                         is picked", not "this is what you have". */}
                     {option.id === currentAuth && (
-                      <span className="text-muted-foreground"> · in use</span>
+                      <span className="text-muted-foreground"> {tr("· in use")}</span>
                     )}
                   </span>
                   {option.hint && (
@@ -463,13 +467,13 @@ function SignInForm({
           be typed into a form that is really a command to copy. */}
       {picked?.needsKey && (
         <label className={cn(FIELD, "@md:items-center")}>
-          <span className={FIELD_LABEL}>Key</span>
+          <span className={FIELD_LABEL}>{tr("Key")}</span>
           <input
             type="password"
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder={`Stored by ${agent.label}, not by Carbon`}
-            aria-label="API key"
+            placeholder={tr("Stored by {{0}}, not by Carbon", agent.label)}
+            aria-label={tr("API key")}
             className={cn(inputClassName, "min-w-0 flex-1")}
             // A credential field, and a password manager filling or keeping it
             // is the one thing this form promises not to do.
@@ -484,7 +488,7 @@ function SignInForm({
           Save. The reader comes back to Refresh once it has landed. */}
       {picked && !picked.needsKey && (
         <div className={FIELD}>
-          <span className={cn(FIELD_LABEL, "@md:pt-1.5")}>Run</span>
+          <span className={cn(FIELD_LABEL, "@md:pt-1.5")}>{tr("Run")}</span>
           <div className="min-w-0 flex-1">
             <CommandRow
               command={picked.command ?? ""}
@@ -511,7 +515,7 @@ function SignInForm({
       {picked?.needsKey && (
         <div className="flex items-center justify-end gap-2">
           <Button type="submit" variant="secondary" size="sm" disabled={!ready || busy}>
-            {again ? "Reauthorize" : "Save"}
+            {again ? tr("Reauthorize") : tr("Save")}
           </Button>
         </div>
       )}
@@ -522,6 +526,7 @@ function SignInForm({
 /// An agent with no CLI behind it: the one row that is about the machine rather
 /// than about an account.
 function MissingAgent({ agent, server }: { agent: AgentAccounts; server: ServerId }) {
+  const tr = useTranslate();
   const [copied, copy] = useCopied();
   const availability = useAgentAvailability(server)?.find((a) => a.harness === agent.harness);
   const installCommand = availability?.installCommand;
@@ -531,7 +536,7 @@ function MissingAgent({ agent, server }: { agent: AgentAccounts; server: ServerI
     <div className="flex items-center gap-3 py-1.5">
       <StateDot state="logged_out" />
       <p className="min-w-0 flex-1 truncate text-ui text-muted-foreground">
-        {availability?.reason ?? `${agent.label} isn't installed.`}
+        {availability?.reason ?? tr("{{0}} isn't installed.", agent.label)}
       </p>
       {installCommand && (
         <Button
@@ -540,13 +545,13 @@ function MissingAgent({ agent, server }: { agent: AgentAccounts; server: ServerI
           onClick={() => void copy(installCommand)}
         >
           {copied ? <CheckOutline18 className="size-3.5" /> : <CopyOutline18 className="size-3.5" />}
-          {copied ? "Copied" : "Copy install"}
+          {copied ? tr("Copied") : tr("Copy install")}
         </Button>
       )}
       {docsUrl && (
         <Button variant="ghost" size="sm" onClick={() => void openUrl(docsUrl)}>
           <ExternalLinkOutline18 className="size-3.5" />
-          Guide
+          {tr("Guide")}
         </Button>
       )}
     </div>
@@ -611,6 +616,7 @@ type ListProps = {
 };
 
 export function AccountList({ read, only, focusAgent, provider, onFormOpen }: ListProps) {
+  const tr = useTranslate();
   const server = only ?? LOCAL;
   const { agents, github, busy, error, refresh, addAccount, signOut, askIn } = read;
   const [signingIn, setSigningIn] = useState<{
@@ -668,7 +674,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Back"
+            aria-label={tr("Back")}
             className="-order-1"
             onClick={() => {
               setSigningIn(null);
@@ -685,7 +691,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Refresh"
+                aria-label={tr("Refresh")}
                 className="ml-auto"
                 disabled={busy}
                 onClick={() => void refresh()}
@@ -693,7 +699,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
                 {busy ? <Spinner className="size-3.5" /> : <RefreshClockwiseOutline18 className="size-3.5" />}
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Refresh</TooltipContent>
+            <TooltipContent>{tr("Refresh")}</TooltipContent>
           </Tooltip>
         )}
       </SettingsHeaderAction>
@@ -710,7 +716,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
         // one list.
         <div className="flex items-center gap-2 py-4 text-ui text-muted-foreground">
           <Spinner className="size-3.5" />
-          Loading agents&hellip;
+          {tr("Loading agents…")}
         </div>
       ) : agent && signingIn ? (
         <SignInForm
@@ -753,7 +759,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
                         whose reason needs saying. */}
                     <span className="ml-auto flex">
                       <Switch
-                        aria-label={`Show ${agent.label} in the agent picker`}
+                        aria-label={tr("Show {{0}} in the agent picker", agent.label)}
                         checked={on}
                         disabled={on && enabledAgents.length === 1}
                         onCheckedChange={(next) => setAgentEnabled(agent.harness, next, server)}
@@ -762,10 +768,10 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
                   </TooltipTrigger>
                   <TooltipContent>
                     {on && enabledAgents.length === 1
-                      ? "At least one harness has to stay on"
+                      ? tr("At least one harness has to stay on")
                       : on
-                        ? "Turn off to hide from the agent picker"
-                        : "Turn on to show in the agent picker"}
+                        ? tr("Turn off to hide from the agent picker")
+                        : tr("Turn on to show in the agent picker")}
                   </TooltipContent>
                 </Tooltip>}
               </div>
@@ -773,7 +779,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
               {!on ? null : !agent.installed ? (
                 <>
                   <MissingAgent agent={agent} server={server} />
-                  {focusAgent && <p className="text-xs text-muted-foreground">After installing, restart the local Carbon server to detect the new agent.</p>}
+                  {focusAgent && <p className="text-xs text-muted-foreground">{tr("After installing, restart the local Carbon server to detect the new agent.")}</p>}
                 </>
               ) : (
                 <>
@@ -814,7 +820,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
                     <div className="flex items-center gap-3 py-1.5">
                       <StateDot state="logged_out" />
                       <p className="min-w-0 flex-1 truncate text-ui text-muted-foreground">
-                        {agent.error ?? "No account signed in."}
+                        {agent.error ?? tr("No account signed in.")}
                       </p>
                     </div>
                   )}
@@ -838,7 +844,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
                         }
                       >
                         <PlusOutline18 className="size-3.5" />
-                        Add an account
+                        {tr("Add an account")}
                       </Button>
                     </div>
                   )}
@@ -856,6 +862,7 @@ export function AccountList({ read, only, focusAgent, provider, onFormOpen }: Li
 }
 
 export function GithubAccount({ github, server = LOCAL }: { github: ReturnType<typeof useGithub>; server?: ServerId }) {
+  const tr = useTranslate();
   const local = server === LOCAL;
   return (
     <div data-setting="GitHub" className="flex flex-col gap-1.5">
@@ -877,7 +884,7 @@ export function GithubAccount({ github, server = LOCAL }: { github: ReturnType<t
         <div className="flex items-center gap-3 py-1.5">
           <StateDot state="logged_out" />
           <p className="min-w-0 flex-1 truncate text-ui text-muted-foreground">
-            {local ? "The GitHub CLI is not installed." : "The GitHub CLI is not installed on this server."}
+            {local ? tr("The GitHub CLI is not installed.") : tr("The GitHub CLI is not installed on this server.")}
           </p>
           {local && <CommandChip command="brew install gh" />}
         </div>

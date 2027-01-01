@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { compactTokens } from "@/lib/format";
@@ -40,6 +41,7 @@ export function LiveContextMeter({ sessionId, server, busy }: {
 /// a glance — the question is "how much room is left", which is a proportion.
 /// The count lives in the tooltip for when it is wanted.
 export default function ContextMeter({ reading }: { reading: Reading | null }) {
+  const tr = useTranslate();
   // A window can be exceeded on paper — the count includes the reply, which is
   // written after the prompt was admitted — and an arc past 100% wraps back to
   // looking empty.
@@ -60,7 +62,7 @@ export default function ContextMeter({ reading }: { reading: Reading | null }) {
         <span
           tabIndex={0}
           role="img"
-          aria-label={reading ? `Context ${percent}% full` : "Context usage unavailable"}
+          aria-label={reading ? tr("Context {{0}}% full", percent) : tr("Context usage unavailable")}
           className="flex shrink-0 items-center px-1.5 focus:outline-none"
         >
           <svg
@@ -98,7 +100,7 @@ export default function ContextMeter({ reading }: { reading: Reading | null }) {
       </TooltipTrigger>
 
       <TooltipContent>
-        {reading ? `${compactTokens(reading.used)} / ${compactTokens(reading.max)} · ${percent}% used` : "Context usage unavailable"}
+        {reading ? tr("{{0}} / {{1}} · {{2}}% used", compactTokens(reading.used), compactTokens(reading.max), percent) : tr("Context usage unavailable")}
       </TooltipContent>
     </Tooltip>
   );

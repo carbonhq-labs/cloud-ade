@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import { isHostedThread } from "@/lib/cloudThreads";
 import { Cog6ToothIcon } from "@heroicons/react/16/solid";
@@ -215,6 +216,7 @@ export { filterSessions } from "@/lib/sessionGroups";
 /// nothing at all — the button has to survive its own pane disappearing, so the
 /// app header owns it and its y position never moves.
 export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; expanded?: boolean }) {
+  const tr = useTranslate();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -224,7 +226,7 @@ export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; ex
           variant="ghost"
           size="icon-sm"
           onClick={onToggle}
-          aria-label="Toggle sidebar"
+          aria-label={tr("Toggle sidebar")}
           aria-expanded={expanded}
           // The chat tab's mark colour, open or shut: the pane itself says
           // which, and a strength flip read backwards on a sidebar kept open.
@@ -234,7 +236,7 @@ export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; ex
         </Button>
       </TooltipTrigger>
       <TooltipContent side="right">
-        Toggle Sidebar
+        {tr("Toggle Sidebar")}
         <ShortcutKeys ids={["sidebar.toggle"]} />
       </TooltipContent>
     </Tooltip>
@@ -246,6 +248,7 @@ export function SidebarToggle({ onToggle, expanded }: { onToggle: () => void; ex
 /// At the rail's foot beside usage: settings are app-wide, and every control in
 /// the sidebar scopes the list under it.
 export function SettingsButton({ onOpen, current = false, onHover }: { onOpen: () => void; current?: boolean; onHover?: (over: boolean) => void }) {
+  const tr = useTranslate();
   return (
     <Tooltip open={onHover ? false : undefined}>
       <TooltipTrigger asChild>
@@ -255,7 +258,7 @@ export function SettingsButton({ onOpen, current = false, onHover }: { onOpen: (
           onPointerEnter={(e) => e.pointerType !== "touch" && onHover?.(true)}
           onPointerLeave={() => onHover?.(false)}
           onClick={onOpen}
-          aria-label="Settings"
+          aria-label={tr("Settings")}
           aria-current={current ? "page" : undefined}
           className={cn(
             "size-9 text-muted-foreground transition-none hover:bg-sidebar-accent/50 hover:text-foreground active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-sidebar-accent/50",
@@ -266,7 +269,7 @@ export function SettingsButton({ onOpen, current = false, onHover }: { onOpen: (
         </Button>
       </TooltipTrigger>
       <TooltipContent side="right">
-        Settings
+        {tr("Settings")}
         <ShortcutKeys ids={["settings"]} />
       </TooltipContent>
     </Tooltip>
@@ -363,6 +366,7 @@ export default function Sidebar({
   draftsShown,
   onToggleDrafts,
 }: SidebarProps) {
+  const tr = useTranslate();
   const { style, handle } = useSidebarResize({ reserveChatSpace: !collapsed && !floating });
 
   // Rows are memoized, and App hands these down freshly made on every render —
@@ -498,10 +502,10 @@ export default function Sidebar({
   // A filtered list that comes up empty is a different fact from an empty app,
   // and saying "No tasks yet" over a search reads as data loss.
   const emptyText = draftsShown
-    ? searching ? `No drafts matching "${search.trim()}".` : "No drafts yet."
+    ? searching ? tr("No drafts matching \"{{0}}\".", search.trim()) : tr("No drafts yet.")
     : searching
-      ? search.trim() ? `No threads matching "${search.trim()}".` : "No matching threads."
-      : archivedShown ? "Nothing settled yet." : "No threads yet.";
+      ? search.trim() ? tr("No threads matching \"{{0}}\".", search.trim()) : tr("No matching threads.")
+      : archivedShown ? tr("Nothing settled yet.") : tr("No threads yet.");
 
   const workspacePreview = useWorkspacePreview();
   // Filled by `sessionRow` as this render draws rows, read after it commits.
@@ -571,7 +575,7 @@ export default function Sidebar({
           index > 0 && <div key={`gap ${key}`} aria-hidden className="h-4 shrink-0" />,
           <HeadingRow
             key={`heading ${key}`}
-            label={run.project ? run.project.name : "Other"}
+            label={run.project ? run.project.name : tr("Other")}
             onClick={run.project ? () => onNewSessionInProject(run.project!.path) : undefined}
             server={run.project && machinesOf(run.project).length === 1 ? serverLabel(run.project.path) : null}
             offline={run.project && machinesOf(run.project).length === 1 ? offline(run.project.path) : null}
@@ -612,13 +616,13 @@ export default function Sidebar({
         const key = group.kind === "folder" ? `folder ${group.name}` : "threads";
         const shown = searching ? group.rows : shownRows(group.rows, limits[key] ?? MORE_STEP * 2, selectedSessionId);
         return [
-          group.kind === "folder" && <HeadingRow key={key} label={group.name || "No folder"} />,
+          group.kind === "folder" && <HeadingRow key={key} label={group.name || tr("No folder")} />,
           ...shown.map((row, at) => sessionRow(row, at >= group.asideFrom)),
           shown.length < group.rows.length && (
             <button key={`more ${key}`} type="button"
               onClick={() => setLimits(l => ({ ...l, [key]: shown.length + MORE_STEP }))}
               className="min-h-7 shrink-0 px-2 text-left text-ui text-muted-foreground hover:text-foreground">
-              Show more
+              {tr("Show more")}
             </button>
           ),
         ];
@@ -668,7 +672,7 @@ export default function Sidebar({
             project={project}
             machines={project ? machinesOf(project).map((p) => describeMachine(p.path, servers))
               .sort((a, b) => byMachineName(serverOfPath(a.path), serverOfPath(b.path), serverName)) : []}
-            label={project ? project.name : "Other"}
+            label={project ? project.name : tr("Other")}
             server={project ? serverLabel(project.path) : null}
             offline={project && machinesOf(project).length === 1 ? offline(project.path) : null}
             open={open}
@@ -699,7 +703,7 @@ export default function Sidebar({
                   </div>
                 ))}
                 {group.rows.length === 0 && (
-                  <p className="flex min-h-7 items-center pl-8 text-ui text-muted-foreground/60">No chats yet</p>
+                  <p className="flex min-h-7 items-center pl-8 text-ui text-muted-foreground/60">{tr("No chats yet")}</p>
                 )}
                 {hidden > 0 && (
                   <button
@@ -707,7 +711,7 @@ export default function Sidebar({
                     onClick={() => setLimits((l) => ({ ...l, [key]: shown.length + MORE_STEP }))}
                     className="flex min-h-7 w-full cursor-pointer items-center rounded-md pl-8 text-left text-ui text-muted-foreground/60 hover:text-muted-foreground"
                   >
-                    Show more
+                    {tr("Show more")}
                   </button>
                 )}
                 <div aria-hidden className="h-2 shrink-0" />
@@ -741,12 +745,12 @@ export default function Sidebar({
           className={sidebarRow}
         >
           <Plus />
-          New Thread
+          {tr("New Thread")}
           <ShortcutKeys ids={["session.new"]} className="ml-auto" />
         </Button>}
 
         <SidebarSearch focusOnMount={!floating} open={searchOpen} onOpenChange={onSearchOpenChange} value={search}
-          onChange={onSearchChange} id={SEARCH_INPUT_ID} label="Search tasks" />
+          onChange={onSearchChange} id={SEARCH_INPUT_ID} label={tr("Search tasks")} />
       </div>
 
       <ThreadHeader view={threads} drafts={draftsShown} settled={archivedRequested}
@@ -785,7 +789,7 @@ export default function Sidebar({
 
           {!draftsShown && !archivedShown && splits.length > 0 && rowCount > 1 && (
             <div className="flex min-h-7 items-center justify-between pr-0.5 pl-2 text-ui text-muted-foreground/60">
-              Switch groups
+              {tr("Switch groups")}
               <ShortcutKeys ids={["group.prev", "group.next"]} className={HINT_KEYS} />
             </div>
           )}
@@ -804,15 +808,15 @@ export default function Sidebar({
 
       <Dialog open={!!unlinking} onOpenChange={(open) => !open && setUnlinking(null)}>
         {unlinking && <DialogContent>
-          <DialogTitle>Unlink a machine from {unlinking.name}</DialogTitle>
-          <DialogDescription>Choose one attachment to remove. Files and chats stay on that machine.</DialogDescription>
+          <DialogTitle>{tr("Unlink a machine from")} {unlinking.name}</DialogTitle>
+          <DialogDescription>{tr("Choose one attachment to remove. Files and chats stay on that machine.")}</DialogDescription>
           <div className="space-y-0.5">
             {machinesOf(unlinking).map(({ path }) => (
               <div key={path} className="flex items-center gap-2 text-ui">
                 <span className="font-medium">{serverName(serverOfPath(path))}</span>
                 <span className="flex-1 truncate text-muted-foreground" title={readablePath(path)}>{readablePath(path)}</span>
                 <Button size="sm" variant="outline" disabled={!serverConnected(serverOfPath(path))}
-                  onClick={() => { onRemoveProject(path); setUnlinking(null); }}>Unlink</Button>
+                  onClick={() => { onRemoveProject(path); setUnlinking(null); }}>{tr("Unlink")}</Button>
               </div>
             ))}
           </div>
@@ -852,6 +856,7 @@ function HeadingRow({
   /// Why the server cannot answer, drawn after the label. Null while it can.
   offline?: Offline | null;
 }) {
+  const tr = useTranslate();
   // `pr-0.5` is the session rows' own right inset, so the plus lands under their
   // timestamps rather than short of them.
   const shared = cn(
@@ -882,7 +887,7 @@ function HeadingRow({
     <button
       type="button"
       onClick={onClick}
-      aria-label={`New Thread in ${label}`}
+      aria-label={tr("New Thread in {{0}}", label)}
       aria-describedby={reason ? reasonId : undefined}
       // Hover stops short of `--foreground`: at full strength the heading became
       // the brightest text in the pane, louder than the sessions it labels.
@@ -941,8 +946,8 @@ function RowAction({
 /// so reordering moves the digits with it and there is no second table to fall
 /// out of step with the labels.
 const FORKS = [
-  { label: "Fork in new worktree", worktree: true },
-  { label: "Fork here", worktree: false },
+  { get label() { return translate("Fork in new worktree"); }, worktree: true },
+  { get label() { return translate("Fork here"); }, worktree: false },
 ] as const;
 
 /// The row's right-click menu. Delete confirms in place — a second surface for
@@ -1000,6 +1005,7 @@ function RowMenu({
   onSetAside: (aside: boolean) => void;
   children: React.ReactNode;
 }) {
+  const tr = useTranslate();
   const [confirming, setConfirming] = useState(false);
   const menuClass = useContext(DropdownMenuClass);
   // Radix moves DOM focus onto the sub's own content only once the pointer (or
@@ -1060,7 +1066,7 @@ function RowMenu({
             {/* No title in the copy: the menu opens on the row, which stays on
                 screen beside it and already names the session. */}
             <p className="px-1.5 py-1 text-ui text-muted-foreground">
-              Are you sure?
+              {tr("Are you sure?")}
             </p>
 
             {/* Items rather than buttons, so selecting either closes the menu on
@@ -1068,14 +1074,14 @@ function RowMenu({
                 is the one state with no way out but Escape. */}
             <div className="mt-1 flex gap-1">
               <ContextMenuItem className="flex-1 justify-center text-ui">
-                Cancel
+                {tr("Cancel")}
               </ContextMenuItem>
               <ContextMenuItem
                 variant="destructive"
                 onSelect={onDelete}
                 className="flex-1 justify-center bg-destructive/10 text-ui"
               >
-                Delete
+                {tr("Delete")}
               </ContextMenuItem>
             </div>
           </>
@@ -1084,7 +1090,7 @@ function RowMenu({
             <ThreadMenuItems item={item} pin={pin && (
               <ContextMenuItem className="text-ui" onSelect={pin.toggle}>
                 <Pin />
-                {pin.pinned ? "Unpin" : "Pin"}
+                {pin.pinned ? tr("Unpin") : tr("Pin")}
               </ContextMenuItem>
             )} />
             {/* A submenu because the two forks differ in where the copy
@@ -1097,7 +1103,7 @@ function RowMenu({
                 className="text-ui"
               >
                 <GitBranchPlus />
-                Fork
+                {tr("Fork")}
               </ContextMenuSubTrigger>
 
               {/* Sized by its own rows. Nothing swaps in here, so there is
@@ -1122,13 +1128,13 @@ function RowMenu({
             <UnavailableThreadActions />
             <ContextMenuItem disabled={!onAutomate} onSelect={onAutomate}>
               <Clock3 />
-              Automate this thread
+              {tr("Automate this thread")}
             </ContextMenuItem>
 
             {aside !== undefined && (
               <ContextMenuItem className="text-ui" onSelect={() => onSetAside(!aside)}>
                 {aside ? <ArchiveRestore /> : <Archive />}
-                {aside ? "Bring back" : "Set aside"}
+                {aside ? tr("Bring back") : tr("Set aside")}
               </ContextMenuItem>
             )}
 
@@ -1136,20 +1142,20 @@ function RowMenu({
             {onMarkUnread && (
               <ContextMenuItem aria-keyshortcuts="U" onSelect={onMarkUnread}>
                 <Circle />
-                Mark as unread <span className="ml-auto text-muted-foreground">U</span>
+                {tr("Mark as unread")} <span className="ml-auto text-muted-foreground">U</span>
               </ContextMenuItem>
             )}
 
             {onDetach && (
               <ContextMenuItem className="text-ui" onSelect={onDetach}>
                 <Unlink />
-                Detach from parent
+                {tr("Detach from parent")}
               </ContextMenuItem>
             )}
 
             <ContextMenuItem disabled={!onArchive} aria-keyshortcuts="A" onSelect={onArchive}>
               {item.archived ? <ArchiveRestore /> : <Archive />}
-              {item.archived ? "Unsettle" : "Archive"} <span className="ml-auto text-muted-foreground">A</span>
+              {item.archived ? tr("Unsettle") : tr("Archive")} <span className="ml-auto text-muted-foreground">A</span>
             </ContextMenuItem>
             {/* `preventDefault` holds the menu open — an item select closes it by
                 default, which would take the confirm step down with it. */}
@@ -1162,7 +1168,7 @@ function RowMenu({
               }}
             >
               <Trash2 />
-              Delete <span className="ml-auto text-muted-foreground">D</span>
+              {tr("Delete")} <span className="ml-auto text-muted-foreground">D</span>
             </ContextMenuItem>
           </>
         )}
@@ -1197,6 +1203,7 @@ function DraftRow({
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const tr = useTranslate();
   const [confirming, setConfirming] = useState(false);
   const menuClass = useContext(DropdownMenuClass);
   const ref = useRef<HTMLDivElement>(null);
@@ -1236,15 +1243,15 @@ function DraftRow({
       <ContextMenuContent className={cn(menuClass, "w-40")}>
         {confirming ? (
           <>
-            <p className="px-1.5 py-1 text-ui text-muted-foreground">Are you sure?</p>
+            <p className="px-1.5 py-1 text-ui text-muted-foreground">{tr("Are you sure?")}</p>
             <div className="mt-1 flex gap-1">
-              <ContextMenuItem className="flex-1 justify-center text-ui">Cancel</ContextMenuItem>
+              <ContextMenuItem className="flex-1 justify-center text-ui">{tr("Cancel")}</ContextMenuItem>
               <ContextMenuItem
                 variant="destructive"
                 onSelect={() => onDelete(draft.id)}
                 className="flex-1 justify-center bg-destructive/10 text-ui"
               >
-                Delete
+                {tr("Delete")}
               </ContextMenuItem>
             </div>
           </>
@@ -1258,7 +1265,7 @@ function DraftRow({
             }}
           >
             <Trash2 />
-            Delete
+            {tr("Delete")}
           </ContextMenuItem>
         )}
       </ContextMenuContent>
@@ -1366,6 +1373,7 @@ function SessionRowImpl({
   onDetach: (sessionId: string) => Promise<void>;
   onMarkUnread: (sessionId: string) => void;
 }) {
+  const tr = useTranslate();
   // The keyboard shortcut can walk the selection past the fold, and `nearest`
   // means a row selected by click — already in view — doesn't scroll at all.
   const ref = useRef<HTMLDivElement>(null);
@@ -1392,7 +1400,7 @@ function SessionRowImpl({
   const avatar = !previewUI && item.parentSessionId && <CrewAvatar sessionId={item.sessionId} size={20}
     state={crewAvatarState({ busy: status === "in_progress", asking, unread: status === "completed" })} />;
   const activity = digit ? <Kbd>{digit}</Kbd> : status !== "in_progress" ? null :
-    previewUI ? <previewUI.Activity sessionId={item.sessionId} state={asking ? "waiting" : "working"} label={asking ? "Waiting" : "Working"} /> : <Orb state="working" label="Working" size={16} />;
+    previewUI ? <previewUI.Activity sessionId={item.sessionId} state={asking ? "waiting" : "working"} label={asking ? tr("Waiting") : tr("Working")} /> : <Orb state="working" label={tr("Working")} size={16} />;
   const title = (
     <ScrollingTitle title={item.title} hovered={hovered} reserve={status === "in_progress" ? 22 : 44}
       className={cn("text-sm leading-5 text-clip! [mask-image:linear-gradient(to_left,transparent,black_16px)]",
@@ -1530,7 +1538,7 @@ function SessionRowImpl({
           {(asking || status === "completed") && (
             <span
               role="img"
-              aria-label={asking ? "Waiting for you" : "Unread"}
+              aria-label={asking ? tr("Waiting for you") : tr("Unread")}
               className={cn(
                 "h-1.5 w-0.5 rounded-[1px]",
                 asking ? "bg-accent-command" : "bg-accent-add",
@@ -1633,7 +1641,7 @@ function SessionRowImpl({
             <span className={cn("flex shrink-0 items-center pl-2 text-ui whitespace-nowrap text-muted-foreground",
               !live && !digit && "row-reached:opacity-0")}>
               {!digit && checksRunning
-                ? <CircleDashed className="size-3.5 animate-spin text-accent-command [animation-duration:3s]" aria-label="Checks running" />
+                ? <CircleDashed className="size-3.5 animate-spin text-accent-command [animation-duration:3s]" aria-label={tr("Checks running")} />
                 : activity ?? <RowAge iso={item.modified} />}
             </span>
           </>
@@ -1653,7 +1661,7 @@ function SessionRowImpl({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="More"
+            aria-label={tr("More")}
             className="order-last text-muted-foreground"
             onClick={(e) => {
               e.stopPropagation();
@@ -1675,7 +1683,7 @@ function SessionRowImpl({
               stays, since a settled row has no turn. */}
           {(item.archived || status !== "in_progress") && (
             <RowAction
-              label={item.archived ? "Unsettle" : "Settle"}
+              label={item.archived ? tr("Unsettle") : tr("Settle")}
               active={item.archived}
               onClick={(e) => {
                 // Fired on the click, not after the write lands: the burst is

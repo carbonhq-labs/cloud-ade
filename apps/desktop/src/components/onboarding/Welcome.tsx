@@ -1,3 +1,4 @@
+import { useLanguage, useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useRef } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,8 @@ const wordmark = new Image();
 wordmark.src = "/assets/carbon-logo.svg";
 
 export default function Welcome({ intro, settle, start }: { intro: boolean; settle: () => void; start: () => void }) {
+  const tr = useTranslate();
+  const language = useLanguage();
   const canvas = useRef<HTMLCanvasElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const controls = useRef<HTMLDivElement>(null);
@@ -49,15 +52,15 @@ export default function Welcome({ intro, settle, start }: { intro: boolean; sett
       cancelAnimationFrame(frame);
       animations.forEach(animation => animation.cancel());
     };
-  }, [intro, settle]);
+  }, [intro, settle, language]);
 
   return (
     <section className="welcome flex flex-col items-center text-center" data-intro={intro}>
       {intro && <canvas ref={canvas} className="pointer-events-none fixed inset-0 size-full" aria-hidden />}
-      <h1 ref={title} className="relative text-[clamp(28px,8.2vw,64px)] leading-[1.14] font-medium tracking-[-.055em] whitespace-nowrap">Welcome to Carbon</h1>
+      <h1 ref={title} className={`relative leading-[1.14] font-medium tracking-[-.055em] whitespace-nowrap ${language === "en" ? "text-[clamp(28px,8.2vw,64px)]" : "text-[min(6.6vw,64px)]"}`}>{tr("Welcome to Carbon")}</h1>
       <div ref={controls} className="relative">
-        <p className="mt-4 text-[clamp(15px,2vw,19px)] tracking-tight text-muted-foreground">One workspace for you and your agents.</p>
-        <Button className="mt-8 h-8 gap-2 rounded-full px-4 text-[13px]" disabled={intro} onClick={start}>Get started <ArrowRight /></Button>
+        <p className="mt-4 text-[clamp(15px,2vw,19px)] tracking-tight text-muted-foreground">{tr("One workspace for you and your agents.")}</p>
+        <Button className="mt-8 h-8 gap-2 rounded-full px-4 text-[13px]" disabled={intro} onClick={start}>{tr("Get started")} <ArrowRight /></Button>
       </div>
     </section>
   );

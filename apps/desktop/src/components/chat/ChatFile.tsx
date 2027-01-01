@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { Download, FileText, FolderArchive, LoaderCircle } from "lucide-react";
 import { pushNotice } from "@/hooks/useNotices";
@@ -14,6 +15,7 @@ import { Button } from "../ui/button";
 export default function ChatFile({ path, sessionId, alone, children }: {
   path: string; sessionId: string; alone: boolean; children: ReactNode;
 }) {
+  const tr = useTranslate();
   const [saving, setSaving] = useState(false);
   const name = basename(path);
   const Icon = /\.zip$/i.test(name) ? FolderArchive : FileText;
@@ -42,7 +44,7 @@ export default function ChatFile({ path, sessionId, alone, children }: {
     }
     pushNotice(notice);
   }
-  const button = <Button type="button" size="icon-xs" variant="ghost" disabled={saving} aria-label={`Download ${name}`}
+  const button = <Button type="button" size="icon-xs" variant="ghost" disabled={saving} aria-label={tr("Download {{0}}", name)}
     onClick={download} className={alone ? undefined : "size-5 rounded-sm"}>
     {saving ? <LoaderCircle className="animate-spin"/> : <Download/>}
   </Button>;

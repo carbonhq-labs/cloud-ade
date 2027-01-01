@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { Pencil, Settings, Star, X } from "lucide-react";
 import { HeaderIconButton } from "@/components/layout/IssueTabs";
@@ -48,6 +49,7 @@ export type AtomProfileProps = {
 };
 
 export default function AtomProfile({ atom, presence, favorite, favoriteRefusal, onToggleFavorite, agents, onSwitchAgent, act, onClose }: AtomProfileProps) {
+  const tr = useTranslate();
   const [confirm, setConfirm] = useState<"reset" | "delete" | null>(null);
   const [choosingLook, setChoosingLook] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -73,18 +75,18 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
       <div className="flex items-center justify-between px-3 pt-2 @max-[18rem]:px-1 @max-[6rem]:px-0">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`Settings for ${atom.name}`}><Settings /></Button>
+            <Button variant="ghost" size="icon-sm" aria-label={tr("Settings for {{0}}", atom.name)}><Settings /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center" className="w-max min-w-0 max-w-(--radix-dropdown-menu-content-available-width)">
             {favorite || !favoriteRefusal
-              ? <DropdownMenuItem onSelect={() => void toggleFavorite()}><Star className={favorite ? "fill-current" : undefined} />{favorite ? "Remove from favorites" : "Add to favorites"}</DropdownMenuItem>
-              : <DropdownMenuItem disabled className="flex-col items-start gap-0"><span className="flex items-center gap-1.5"><Star />Add to favorites</span><span className="text-xs">{favoriteRefusal}</span></DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setChoosingLook(true)}>Choose look…</DropdownMenuItem>
+              ? <DropdownMenuItem onSelect={() => void toggleFavorite()}><Star className={favorite ? "fill-current" : undefined} />{favorite ? tr("Remove from favorites") : tr("Add to favorites")}</DropdownMenuItem>
+              : <DropdownMenuItem disabled className="flex-col items-start gap-0"><span className="flex items-center gap-1.5"><Star />{tr("Add to favorites")}</span><span className="text-xs">{favoriteRefusal}</span></DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => setRenaming(true)}>{tr("Rename…")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setChoosingLook(true)}>{tr("Choose look…")}</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setConfirm("reset")}>Reset chat…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setConfirm("reset")}>{tr("Reset chat…")}</DropdownMenuItem>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger disabled={!onSwitchAgent}>Switch agent</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger disabled={!onSwitchAgent}>{tr("Switch agent")}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-max min-w-0">
                 {agents.filter((h) => h !== atom.harness).map((h) => (
                   <DropdownMenuItem key={h} onSelect={() => onSwitchAgent?.(h)}>
@@ -95,23 +97,23 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
             </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => setConfirm("delete")}>
-              Delete…
+              {tr("Delete…")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {onClose && <HeaderIconButton label="Close Atom details" onClick={onClose}><X /></HeaderIconButton>}
+        {onClose && <HeaderIconButton label={tr("Close Atom details")} onClick={onClose}><X /></HeaderIconButton>}
       </div>
       <div className="flex flex-col items-center gap-2 px-4 pb-3 pt-2 @max-[18rem]:px-2">
         <Tooltip>
           <TooltipTrigger asChild>
-            <button type="button" aria-label="Edit avatar" onClick={() => setChoosingLook(true)}
+            <button type="button" aria-label={tr("Edit avatar")} onClick={() => setChoosingLook(true)}
               className="group relative grid size-16 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring @max-[6rem]:size-10 @max-[6rem]:overflow-hidden">
               {/* Below 6rem the box itself shrinks: a scaled 64px box still widened the panel's scroll area. */}
               <span className="pointer-events-none @max-[6rem]:origin-top-left @max-[6rem]:scale-[0.625]"><AtomAvatar look={atom.look} presence={presence} size={64} /></span>
               <span className="absolute inset-0 grid place-items-center rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"><Pencil className="size-4" /></span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>Edit avatar</TooltipContent>
+          <TooltipContent>{tr("Edit avatar")}</TooltipContent>
         </Tooltip>
         <h2 className="max-w-full truncate text-base font-medium" title={atom.name}>{atom.name}</h2>
       </div>
@@ -136,17 +138,17 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
           <AlertDialogHeader>
             <AlertDialogTitle>
               {confirm === "delete"
-                ? `Delete ${atom.name}?`
-                : `Reset ${atom.name}'s chat?`}
+                ? tr("Delete {{0}}?", atom.name)
+                : tr("Reset {{0}}'s chat?", atom.name)}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm === "delete"
-                ? "Its chat, role, memory and routines are deleted. Sessions it started stay."
-                : "The chat starts over and the old transcript is deleted. Its role, memory, routines and the sessions it started stay."}
+                ? tr("Its chat, role, memory and routines are deleted. Sessions it started stay.")
+                : tr("The chat starts over and the old transcript is deleted. Its role, memory, routines and the sessions it started stay.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               destructive={confirm === "delete"}
               onClick={() => {
@@ -157,7 +159,7 @@ export default function AtomProfile({ atom, presence, favorite, favoriteRefusal,
                 );
               }}
             >
-              {confirm === "delete" ? "Delete" : "Reset"}
+              {confirm === "delete" ? tr("Delete") : tr("Reset")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -171,12 +173,13 @@ function RenameDialog({ name, onClose, onSave }: {
   onClose: () => void;
   onSave: (name: string) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [value, setValue] = useState(name);
   const [error, setError] = useState("");
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent aria-describedby={undefined} className="max-w-sm">
-        <DialogTitle>Rename</DialogTitle>
+        <DialogTitle>{tr("Rename")}</DialogTitle>
         <form
           className="grid gap-3"
           onSubmit={(e) => {
@@ -187,8 +190,8 @@ function RenameDialog({ name, onClose, onSave }: {
           <Input autoFocus required value={value} onChange={(e) => setValue(e.target.value)} />
           {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button disabled={!value.trim()}>Save</Button>
+            <Button type="button" variant="ghost" onClick={onClose}>{tr("Cancel")}</Button>
+            <Button disabled={!value.trim()}>{tr("Save")}</Button>
           </div>
         </form>
       </DialogContent>

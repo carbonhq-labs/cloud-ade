@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { request, type Project, type Workspace } from "@/lib/workspaceCloud";
@@ -11,6 +12,7 @@ export function uniqueProject(projects: Project[], repo?: string) {
 type Recipe = Pick<Setup, "repositories" | "version">;
 
 export function useSetupReview(w?: Workspace, project?: Project, user?: string, scope = "") {
+  const tr = useTranslate();
   const [attempt, setAttempt] = useState(0);
   const workspace = w?.id;
   const key = JSON.stringify([workspace, project?.id, project?.creator, project?.setupVersion, project?.branch, user, scope, attempt]);
@@ -33,11 +35,11 @@ export function useSetupReview(w?: Workspace, project?: Project, user?: string, 
   const owner = project && w?.members.find(m => m.id === project.creator);
   const consent = recipe && (project?.creator !== user || recipe.repositories.some((r, i) => i > 0 && !r.lazy));
   const expectedSetup = !consent || accepted === recipe ? recipe?.version : undefined;
-  const review = !project ? null : !current ? <p role="status">Loading project setup…</p> :
+  const review = !project ? null : !current ? <p role="status">{tr("Loading project setup…")}</p> :
     !recipe ? <div role="alert" className="flex items-center justify-between gap-2">
-      Couldn’t load project setup.<Button type="button" size="xs" variant="outline" onClick={() => setAttempt(n => n + 1)}>Retry</Button>
+      {tr("Couldn’t load project setup.")}<Button type="button" size="xs" variant="outline" onClick={() => setAttempt(n => n + 1)}>{tr("Retry")}</Button>
     </div> : <div className="grid min-w-0 gap-1.5 wrap-anywhere">
-      <p className="font-medium">Setup v{recipe.version} · Owner: {owner ? `${owner.name} (${owner.email})` : project.creator}</p>
+      <p className="font-medium">{tr("Setup v")}{recipe.version} {tr("· Owner:")} {owner ? `${owner.name} (${owner.email})` : project.creator}</p>
       <div className="grid max-h-[24dvh] min-w-0 gap-1 overflow-auto text-xs">
         {recipe.repositories.map(r => {
           const scripts = [
@@ -46,9 +48,9 @@ export function useSetupReview(w?: Workspace, project?: Project, user?: string, 
             ...r.commands.map(s => ({ name: `Manual: ${s.name}`, command: s.command })),
           ].filter(s => s.command);
           return <div key={r.repo} className="min-w-0">
-            <span>{r.repo || "Project folder"}{r.branch && ` · ${r.branch}`} · {r.lazy ? "Optional" : "Included"}</span>
+            <span>{r.repo || tr("Project folder")}{r.branch && ` · ${r.branch}`} · {r.lazy ? tr("Optional") : tr("Included")}</span>
             {scripts.length > 0 && <details>
-              <summary className="cursor-pointer font-medium">View scripts for {r.repo || "project folder"}</summary>
+              <summary className="cursor-pointer font-medium">{tr("View scripts for")} {r.repo || tr("project folder")}</summary>
               {scripts.map(({ name, command }, i) => <div key={i} className="my-1">
                 <p className="text-muted-foreground">{name}</p>
                 <pre className="select-text whitespace-pre-wrap rounded-md bg-muted p-2">{command}</pre>
@@ -60,7 +62,7 @@ export function useSetupReview(w?: Workspace, project?: Project, user?: string, 
       {consent && <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5" checked={accepted === recipe}
           onChange={e => setAccepted(e.target.checked ? recipe : undefined)} />
-        I trust these repositories and allow setup v{recipe.version} to run scripts with access to the runner’s environment and secrets.
+        {tr("I trust these repositories and allow setup v")}{recipe.version} {tr("to run scripts with access to the runner’s environment and secrets.")}
       </label>}
     </div>;
   return { review, expectedSetup, repositories: recipe?.repositories };

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { memo } from "react";
 
 import FileIcon from "@/components/FileIcon";
@@ -57,6 +58,7 @@ const Row = memo(function Row({
   onSelect: (path: string) => void;
   indent: boolean;
 }) {
+  const tr = useTranslate();
   const { dir, name } = splitPath(file.path);
 
   return (
@@ -91,7 +93,7 @@ const Row = memo(function Row({
       </span>
 
       {file.binary ? (
-        <span className="shrink-0 text-muted-foreground">binary</span>
+        <span className="shrink-0 text-muted-foreground">{tr("binary")}</span>
       ) : (
         <Counts added={file.added} removed={file.removed} className="shrink-0" />
       )}

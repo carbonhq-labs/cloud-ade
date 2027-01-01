@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { messageProperties } from "@/lib/messageEvent";
 import { moveConversation, continuationProject, otherCheckouts } from "@/lib/continueSession";
@@ -264,6 +265,7 @@ type UnsentPick = Partial<Pick<SessionIndexItem, "model" | "effort" | "permissio
 };
 
 export function useSessions() {
+  useLanguage();
     const { overview: cloudOverview, hasSession: cloudSignedIn } = useCloudAccount();
     const preferenceOwner = cloudOverview?.user.id;
 
@@ -935,7 +937,7 @@ const handleSendMsg = async (
   const cwd = isNewSession ? projectPath ?? "" : existing?.cwd ?? projectPath;
 
   if (cwd === null || (!cwd && (target || !isNewSession))) {
-    setError("Attach a project first.");
+    setError(tr("Attach a project first."));
     return false;
   }
   const typed = message;
@@ -1681,7 +1683,7 @@ const handleSelectSessionIndexItem = async (sessionId: string): Promise<boolean>
     setSelectedSessionId(restorable);
     // Not "deleted": all this knows is that the id resolved to nothing, and
     // deletion is the likely cause rather than the observed one.
-    setError("Session not found.");
+    setError(tr("Session not found."));
   } catch (e) {
     // An offline server has its own notice over the composer, and its
     // reconnect loads the transcript; the read's failure would say it twice.
@@ -2994,7 +2996,7 @@ useEffect(() => {
           if (found || selectionRequestRef.current !== id) return;
           selectionRequestRef.current = null;
           setSelectedSessionId(null);
-          setError("Session not found.");
+          setError(tr("Session not found."));
         })
         .catch((e) => console.error("failed to load a transcript", e));
     }
@@ -3161,7 +3163,7 @@ const loadTail = (sessionId: string, touch = true): Promise<boolean> => {
         if (selectionRequestRef.current !== sessionId) return;
         selectionRequestRef.current = null;
         setSelectedSessionId(null);
-        setError("Session not found.");
+        setError(tr("Session not found."));
       })
       .catch((e) => console.error("could not catch up", sessionId, e));
     evictSessionsRef.current();
@@ -3434,7 +3436,7 @@ const announce = (sessionId: string, kind: NoticeKind, label: string): boolean =
     // one thing not on screen anywhere else. The session title follows as the
     // body — a banner lands in a stack beside every other app's, so it has to
     // say which session, where the card can lean on the sidebar rail for that.
-    notifyOS(sessionId, kind, label, title);
+    notifyOS(sessionId, kind, tr(label), title);
     return false;
   }
   if (onScreen(sessionId)) return true;
@@ -3744,7 +3746,7 @@ const continueSession = async (path: string, prepared?: { server: string; branch
     restoreSessionControls(snapshot);
   } catch (error) {
     if (current()) setError(String(error).includes("unknown command")
-      ? "Update Carbon on both machines to move this conversation." : String(error));
+      ? tr("Update Carbon on both machines to move this conversation.") : String(error));
   } finally {
     if (prepared) discardCloud(prepared.server);
     transferring.current = false;

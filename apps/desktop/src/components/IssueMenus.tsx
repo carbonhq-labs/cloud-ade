@@ -11,6 +11,7 @@
 /// nothing the module does not already have.
 ///
 /// [updateIssue]: ../hooks/useIssues.ts
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 
 import IssueStateIcon, { IssuePriorityIcon, PRIORITY_LABEL } from "@/components/IssueStateIcon";
@@ -174,13 +175,14 @@ export function StatusMenu({
   /// Every status its team offers. Empty is ordinary.
   states: IssueState[];
 }) {
+  const tr = useTranslate();
   if (!states.length) {
     return <IssueStateIcon kind={state.kind} color={state.color} label={state.name} />;
   }
 
   return (
     <GlyphMenu
-      label={`Status: ${state.name}`}
+      label={tr("Status: {{0}}", state.name)}
       choices={states.map((option) => ({
         key: option.id,
         glyph: <IssueStateIcon kind={option.kind} color={option.color} />,

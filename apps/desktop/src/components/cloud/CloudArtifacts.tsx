@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Download, Files, History, LockKeyhole, RefreshCw, RotateCcw, Search, Trash2, Upload, Users } from "lucide-react";
 import { AlertDialog as Alert, Dialog as Primitive } from "radix-ui";
@@ -19,16 +20,17 @@ type Version = Pick<Artifact, "version" | "updated" | "size" | "sha256">;
 const time = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 export function CloudArtifacts({ w, overview, m }: Props) {
+  const tr = useTranslate();
   if (!w.plan || !("artifacts" in overview && overview.artifacts === true) || !overview.workspaces.some(item => item.id === w.id && item.plan)) return null;
   if (m && !w.machines.some(item => item.id === m.id)) return null;
   if (m?.project && !w.projects.some(p => p.id === m.project)) return null;
   return <Dialog key={JSON.stringify([overview.user.id, w.id, m?.id, m?.creator, m?.project])}>
     <Primitive.Trigger asChild>
-      <Button type="button" variant="outline" size="sm"><Files />Artifacts</Button>
+      <Button type="button" variant="outline" size="sm"><Files />{tr("Artifacts")}</Button>
     </Primitive.Trigger>
     <DialogContent className="flex max-h-[90dvh] w-[94vw] max-w-2xl flex-col gap-3 overflow-y-auto text-ui motion-reduce:animate-none">
       <div className="flex items-center gap-2 pr-7">
-        <DialogTitle>Artifacts</DialogTitle>
+        <DialogTitle>{tr("Artifacts")}</DialogTitle>
         <DialogDescription className="wrap-anywhere">{m?.name ?? w.name}</DialogDescription>
       </div>
       <LibraryView w={w} overview={overview} m={m} />
@@ -37,6 +39,7 @@ export function CloudArtifacts({ w, overview, m }: Props) {
 }
 
 function LibraryView({ w, overview, m }: Props) {
+  const tr = useTranslate();
   const workspace = w.id;
   const machine = m?.id;
   const user = overview.user.id;
@@ -100,8 +103,8 @@ function LibraryView({ w, overview, m }: Props) {
   }
   if (!data) return error ? <div className="flex items-center justify-between gap-2">
     <p className="text-destructive" role="alert">{error}</p>
-    <Button size="sm" variant="outline" onClick={() => refresh()}><RefreshCw />Retry</Button>
-  </div> : <p role="status" className="py-8 text-center text-muted-foreground">Loading artifacts…</p>;
+    <Button size="sm" variant="outline" onClick={() => refresh()}><RefreshCw />{tr("Retry")}</Button>
+  </div> : <p role="status" className="py-8 text-center text-muted-foreground">{tr("Loading artifacts…")}</p>;
 
   const projects = new Map(w.projects.map(p => [p.id, p.name || p.repo]));
   const machines = new Map(w.machines.map(item => [item.id, item.name]));
@@ -128,15 +131,15 @@ function LibraryView({ w, overview, m }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-44 flex-1">
             <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground" strokeWidth={1.5} />
-            <Input type="search" aria-label="Search artifacts" placeholder="Search artifacts" value={search} className="pl-8"
+            <Input type="search" aria-label={tr("Search artifacts")} placeholder={tr("Search artifacts")} value={search} className="pl-8"
               onChange={e => setSearch(e.target.value)} />
           </div>
-          <SelectField label="Filter artifacts" value={filter} onChange={setFilter} className="max-w-48" options={[
-            { value: "", label: "All files" }, { value: "mine", label: "My files" }, { value: "shared", label: "Shared" },
-            ...m ? [] : [{ value: "workspace", label: "Workspace only" },
+          <SelectField label={tr("Filter artifacts")} value={filter} onChange={setFilter} className="max-w-48" options={[
+            { value: "", label: tr("All files") }, { value: "mine", label: tr("My files") }, { value: "shared", label: tr("Shared") },
+            ...m ? [] : [{ value: "workspace", label: tr("Workspace only") },
               ...w.projects.map(p => ({ value: `project:${p.id}`, label: p.name || p.repo }))],
           ]} />
-          {canUpload && <Button onClick={() => { setNotice(""); setPage({}); }}><Upload />Upload</Button>}
+          {canUpload && <Button onClick={() => { setNotice(""); setPage({}); }}><Upload />{tr("Upload")}</Button>}
         </div>
         {notice && <p role="alert" className="text-destructive">{notice}</p>}
         <div className="max-h-[54dvh] min-h-24 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-1">
@@ -155,18 +158,18 @@ function LibraryView({ w, overview, m }: Props) {
           </button>)}
           {!rows.length && <div className="grid justify-items-center gap-1 py-8 text-center text-muted-foreground">
             <Files className="mb-1 size-6" strokeWidth={1.5} />
-            <p className="font-medium text-foreground">{visible.length ? "No matching files" : "No artifacts yet"}</p>
-            <p>{visible.length ? "Try a different search or filter." : canUpload
-              ? "Upload a file to keep its versions here. New files are private." : "Files shared with this machine will appear here."}</p>
+            <p className="font-medium text-foreground">{visible.length ? tr("No matching files") : tr("No artifacts yet")}</p>
+            <p>{visible.length ? tr("Try a different search or filter.") : canUpload
+              ? tr("Upload a file to keep its versions here. New files are private.") : tr("Files shared with this machine will appear here.")}</p>
           </div>}
         </div>
       </>}
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
-      {used === null ? `8 MiB per file · ${data.limit / 1048576} MiB per workspace` : <>
+      {used === null ? tr("8 MiB per file · {{0}} MiB per workspace", data.limit / 1048576) : <>
         <div aria-hidden className="h-1.5 w-20 overflow-hidden rounded-md bg-muted">
           <div className="h-full rounded-md bg-muted-foreground" style={{ width: `${100 * used / data.limit}%` }} />
         </div>
-        Workspace storage · {used < 1048576 ? formatBytes(used) : `${(used / 1048576).toFixed(1)} MiB`} of {data.limit / 1048576} MiB, including history
+        {tr("Workspace storage ·")} {used < 1048576 ? formatBytes(used) : tr("{{0}} MiB", (used / 1048576).toFixed(1))} {tr("of")} {data.limit / 1048576} {tr("MiB, including history")}
       </>}
       {!checking && !page && !m && w.owner && data.orphaned && <FreeSpace key={data.orphaned.token}
         workspace={workspace} orphaned={data.orphaned} done={message => { setNotice(message); changed(); }} />}
@@ -175,6 +178,7 @@ function LibraryView({ w, overview, m }: Props) {
 }
 
 function FreeSpace({ workspace, orphaned, done }: { workspace: string; orphaned: Orphaned; done: (message: string) => void }) {
+  const tr = useTranslate();
   const [pending, setPending] = useState(false);
   const { count, size, token } = orphaned;
   async function purge() {
@@ -187,25 +191,26 @@ function FreeSpace({ workspace, orphaned, done }: { workspace: string; orphaned:
   }
   return <AlertDialog>
     <Alert.Trigger asChild>
-      <Button size="xs" variant="outline" className="ml-auto" disabled={pending}>{pending ? "Deleting…" : "Free space"}</Button>
+      <Button size="xs" variant="outline" className="ml-auto" disabled={pending}>{pending ? tr("Deleting…") : tr("Free space")}</Button>
     </Alert.Trigger>
     <AlertDialogContent className="w-[94vw] motion-reduce:animate-none">
-      <AlertDialogTitle>Free workspace storage?</AlertDialogTitle>
+      <AlertDialogTitle>{tr("Free workspace storage?")}</AlertDialogTitle>
       <AlertDialogDescription>
-        Permanently delete {count === 1 ? "1 artifact whose author no longer has" : `all ${count} artifacts whose authors no longer have`} access to this workspace or project? This removes all versions ({formatBytes(size)}) and can’t be undone.
+        {tr("Permanently delete")} {count === 1 ? tr("1 artifact whose author no longer has") : tr("all {{0}} artifacts whose authors no longer have", count)} {tr("access to this workspace or project? This removes all versions (")}{formatBytes(size)}{tr(") and can’t be undone.")}
       </AlertDialogDescription>
       <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <AlertDialogAction destructive onClick={purge}>Delete permanently</AlertDialogAction>
+        <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
+        <AlertDialogAction destructive onClick={purge}>{tr("Delete permanently")}</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>;
 }
 
 function Access({ shared }: { shared: boolean }) {
+  const tr = useTranslate();
   const Icon = shared ? Users : LockKeyhole;
   return <span className="flex w-16 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-    <Icon className="size-3.5" strokeWidth={1.5} />{shared ? "Shared" : "Private"}
+    <Icon className="size-3.5" strokeWidth={1.5} />{shared ? tr("Shared") : tr("Private")}
   </span>;
 }
 
@@ -217,6 +222,7 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
   file: Artifact; workspace: string; location: string; author: string; checking: boolean; owner: boolean; capture: boolean; remaining: number;
   changed: (item?: Artifact) => void; back: (error?: string) => void;
 }) {
+  const tr = useTranslate();
   const { id, revision, shared } = file;
   const [versions, setVersions] = useState<Version[]>();
   const [selected, setSelected] = useState<Version>(file);
@@ -256,7 +262,7 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
       const source = await request<Source>("artifactRead", { workspace, id, version: selected.version });
       if (!active.current || document.hidden) return;
       try { await saveCloudArtifact(source.name, source.content); }
-      catch (e) { setError(e instanceof Error ? e.message : "Couldn’t save this file."); }
+      catch (e) { setError(e instanceof Error ? e.message : tr("Couldn’t save this file.")); }
     } catch (e) {
       if (active.current) {
         if (integrityError(e)) setError(e.message);
@@ -271,7 +277,7 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
   const previous = selected.version !== file.version;
   return <fieldset disabled={!!pending} className="grid min-w-0 grid-cols-1 gap-3">
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="icon-sm" variant="ghost" aria-label="Back to artifacts" onClick={() => back()}><ArrowLeft className="rtl:-scale-x-100" /></Button>
+      <Button size="icon-sm" variant="ghost" aria-label={tr("Back to artifacts")} onClick={() => back()}><ArrowLeft className="rtl:-scale-x-100" /></Button>
       <FileIcon path={file.name} className="size-5" />
       <div className="mr-auto grid min-w-28 flex-1">
         <h3 className="font-medium wrap-anywhere">{file.name}</h3>
@@ -279,23 +285,23 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
       </div>
       <Access shared={shared} />
       {owner && !replace && <div className="flex gap-1">
-        {(!file.nameUnavailable || shared) && <Button size="sm" variant="outline" onClick={() => setConfirm(shared ? "Make private" : "Share")}>{shared ? "Make private" : "Share"}</Button>}
-        {!file.nameUnavailable && <Button size="sm" variant="outline" disabled={full} onClick={() => setReplace(true)}>Replace</Button>}
-        <Button size="icon-sm" variant="ghost" className="text-destructive" aria-label="Delete" onClick={() => setConfirm("Delete")}><Trash2 /></Button>
+        {(!file.nameUnavailable || shared) && <Button size="sm" variant="outline" onClick={() => setConfirm(shared ? "Make private" : "Share")}>{shared ? tr("Make private") : tr("Share")}</Button>}
+        {!file.nameUnavailable && <Button size="sm" variant="outline" disabled={full} onClick={() => setReplace(true)}>{tr("Replace")}</Button>}
+        <Button size="icon-sm" variant="ghost" className="text-destructive" aria-label={tr("Delete")} onClick={() => setConfirm("Delete")}><Trash2 /></Button>
       </div>}
     </div>
-    {file.nameUnavailable && <p role="alert">Couldn’t verify the original file name. Download a verified version to recover it under a new name.</p>}
+    {file.nameUnavailable && <p role="alert">{tr("Couldn’t verify the original file name. Download a verified version to recover it under a new name.")}</p>}
     {replace ? <ArtifactUpload file={file} sharing={sharing} capture={capture} remaining={remaining} workspace={workspace}
       cancel={() => setReplace(false)} done={changed} failed={fail} /> : <>
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
         <section className="grid content-start gap-1.5">
-          <h4 className="flex items-center gap-1.5 px-1 text-xs font-medium"><History className="size-3.5" />Version history</h4>
+          <h4 className="flex items-center gap-1.5 px-1 text-xs font-medium"><History className="size-3.5" />{tr("Version history")}</h4>
           <div className="flex max-h-72 gap-1 overflow-auto overscroll-contain sm:flex-col">
-            {!versions && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
+            {!versions && <p role="status" className="text-xs text-muted-foreground">{tr("Loading…")}</p>}
             {versions?.map(v => <button type="button" key={v.version} aria-pressed={v.version === selected.version}
               className="grid shrink-0 cursor-pointer rounded-lg px-2 py-1.5 text-left text-xs hover:bg-sidebar-accent/50 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-sidebar-accent"
               onClick={() => { setSelected(v); setError(""); }}>
-              <span className="font-medium">v{v.version}{v.version === file.version && " · Current"}</span>
+              <span className="font-medium">v{v.version}{v.version === file.version && tr(" · Current")}</span>
               <span className="text-muted-foreground">{stampTime(time(v.updated))}</span>
             </button>)}
           </div>
@@ -304,28 +310,28 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
           {!checking && <ReadPreview key={selected.version} workspace={workspace} id={id} version={selected.version} failed={fail} />}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-auto text-xs text-muted-foreground">v{selected.version} · {formatBytes(selected.size)}</span>
-            {previous && owner && !file.nameUnavailable && <Button size="sm" variant="outline" disabled={full || selected.size > remaining} onClick={() => setConfirm("Restore")}><RotateCcw />Restore</Button>}
-            <Button size="sm" onClick={download}><Download />Download</Button>
+            {previous && owner && !file.nameUnavailable && <Button size="sm" variant="outline" disabled={full || selected.size > remaining} onClick={() => setConfirm("Restore")}><RotateCcw />{tr("Restore")}</Button>}
+            <Button size="sm" onClick={download}><Download />{tr("Download")}</Button>
           </div>
           {pending && <p role="status">{pending}</p>}
           {error && <p role="alert" className="text-destructive">{error}</p>}
           {owner && (full || previous && selected.size > remaining) && <p className="text-xs text-muted-foreground">
-            {full ? "This file has reached its limit of 20 versions." : "Not enough workspace storage to restore this version."}
+            {full ? tr("This file has reached its limit of 20 versions.") : tr("Not enough workspace storage to restore this version.")}
           </p>}
         </div>
       </div>
       {confirm && !checking && <AlertDialog open onOpenChange={open => { if (!open) setConfirm(undefined); }}>
         <AlertDialogContent className="max-h-[90dvh] w-[94vw] overflow-auto wrap-anywhere motion-reduce:animate-none">
-          <AlertDialogTitle className="wrap-anywhere">{confirm === "Restore" ? `Restore v${selected.version} of ${file.name}`
-            : confirm === "Make private" ? `Make ${file.name} private` : `${confirm} ${file.name}`}?</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">{confirm === "Restore" ? tr("Restore v{{0}} of {{1}}", selected.version, file.name)
+            : confirm === "Make private" ? tr("Make {{0}} private", file.name) : `${confirm} ${file.name}`}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {confirm === "Delete" ? "This permanently deletes every version. You can’t undo this."
-              : confirm === "Make private" ? "Only you will have access to any version. This won’t remove copies people already downloaded."
-              : confirm === "Restore" ? `This adds a new version and keeps the current one. ${shared ? sharing : ""}` : sharing}
+            {confirm === "Delete" ? tr("This permanently deletes every version. You can’t undo this.")
+              : confirm === "Make private" ? tr("Only you will have access to any version. This won’t remove copies people already downloaded.")
+              : confirm === "Restore" ? tr("This adds a new version and keeps the current one. {{0}}", shared ? sharing : "") : sharing}
           </AlertDialogDescription>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction destructive={confirm === "Delete"} onClick={save}>{confirm === "Delete" ? "Delete permanently" : confirm}</AlertDialogAction>
+            <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction destructive={confirm === "Delete"} onClick={save}>{confirm === "Delete" ? tr("Delete permanently") : confirm}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>}
@@ -336,6 +342,7 @@ function Details({ file, workspace, location, author, checking, owner, capture, 
 function ReadPreview({ workspace, id, version, failed }: {
   workspace: string; id: string; version: number; failed: (e: unknown) => void;
 }) {
+  const tr = useTranslate();
   const [source, setSource] = useState<Source>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -350,5 +357,5 @@ function ReadPreview({ workspace, id, version, failed }: {
     return () => { live = false; };
   }, [workspace, id, version]);
   if (error) return <p role="alert" className="text-destructive">{error}</p>;
-  return source ? <ArtifactPreview source={source} /> : <p role="status" className="p-3 text-muted-foreground">Loading preview…</p>;
+  return source ? <ArtifactPreview source={source} /> : <p role="status" className="p-3 text-muted-foreground">{tr("Loading preview…")}</p>;
 }

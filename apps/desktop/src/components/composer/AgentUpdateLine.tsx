@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export default function AgentUpdateLine({
   harness: Harness;
   waiting: boolean;
 }) {
+  const tr = useTranslate();
   const { updates, running, done, failed } = useAgentUpdates();
   const update = updates.find((u) => u.harness === harness);
   const held = waiting || running !== null;
@@ -44,7 +46,7 @@ export default function AgentUpdateLine({
     return (
       <Line>
         <Check className="size-3" strokeWidth={2} />
-        Updated
+        {tr("Updated")}
       </Line>
     );
   }
@@ -55,7 +57,7 @@ export default function AgentUpdateLine({
     return (
       <Line>
         <span className="min-w-0 truncate" title={failed.message}>
-          {update.label} update failed: {failed.message}
+          {update.label} {tr("update failed:")} {failed.message}
         </span>
         <Button
           type="button"
@@ -63,7 +65,7 @@ export default function AgentUpdateLine({
           size="xs"
           onClick={() => updateAgentInTerminal(harness)}
         >
-          Run in Terminal
+          {tr("Run in Terminal")}
         </Button>
       </Line>
     );
@@ -82,21 +84,21 @@ export default function AgentUpdateLine({
       className="aria-disabled:cursor-default aria-disabled:opacity-50"
     >
       {busy && <Spinner className="size-3" />}
-      {busy ? "Updating…" : "Update"}
+      {busy ? tr("Updating…") : tr("Update")}
     </Button>
   );
 
   return (
     <Line>
       <span className="min-w-0 truncate text-accent-add">
-        {update.label} update available
+        {update.label} {tr("update available")}
       </span>
       {!busy && <ShortcutKeys ids={["agent.update"]} className={held ? "opacity-50" : undefined} />}
       {waiting && !busy ? (
         <Tooltip>
           <TooltipTrigger asChild>{button}</TooltipTrigger>
           <TooltipContent side="bottom">
-            Waiting for the running {update.label} turn to finish.
+            {tr("Waiting for the running")} {update.label} {tr("turn to finish.")}
           </TooltipContent>
         </Tooltip>
       ) : (

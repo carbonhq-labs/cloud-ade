@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { memo, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Check, Users } from "lucide-react";
 
@@ -29,6 +30,7 @@ export default memo(function SubagentCard({
   onOpen: (id: string) => void;
   onStopTask?: (taskId: string) => void;
 }) {
+  const tr = useTranslate();
   // Memoized so the clock's tick redraws without re-walking every run's log for
   // its todo list; a new event hands down new maps and rebuilds them.
   const lanes = useMemo(() => group.calls.map((call) => {
@@ -65,7 +67,7 @@ export default memo(function SubagentCard({
             className="shrink-0"
             onClick={() => stoppable.forEach((lane) => onStopTask(lane.taskId!))}
           >
-            {stoppable.length > 1 ? "Stop all" : "Stop"}
+            {stoppable.length > 1 ? tr("Stop all") : tr("Stop")}
           </Button>
         )}
       </div>
@@ -154,27 +156,28 @@ function Track({ lane }: { lane: Lane }) {
 }
 
 function LaneTag({ state }: { state: Lane["state"] }) {
+  const tr = useTranslate();
   const base = "inline-flex h-5 items-center gap-1 rounded-full px-2 text-xs whitespace-nowrap";
   switch (state) {
     case "starting":
-      return <span className={cn(base, "bg-muted text-muted-foreground")}>Starting</span>;
+      return <span className={cn(base, "bg-muted text-muted-foreground")}>{tr("Starting")}</span>;
     case "working":
       return (
         <span className={cn(base, "subagent-tag-working text-foreground")}>
           <Spinner className="size-2.5" />
-          Working
+          {tr("Working")}
         </span>
       );
     case "done":
       return (
         <span className={cn(base, "bg-accent-add/12 text-accent-add")}>
           <Check className="size-3" />
-          Done
+          {tr("Done")}
         </span>
       );
     case "stopped":
-      return <span className={cn(base, "bg-muted text-muted-foreground")}>Stopped</span>;
+      return <span className={cn(base, "bg-muted text-muted-foreground")}>{tr("Stopped")}</span>;
     case "failed":
-      return <span className={cn(base, "bg-destructive/12 text-destructive")}>Failed</span>;
+      return <span className={cn(base, "bg-destructive/12 text-destructive")}>{tr("Failed")}</span>;
   }
 }

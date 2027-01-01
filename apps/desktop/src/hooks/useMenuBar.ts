@@ -1,3 +1,4 @@
+import { translate, useLanguage } from "@/lib/i18n";
 import { useEffect, useSyncExternalStore } from "react";
 import { channel } from "@/lib/channel";
 import { IS_MAC } from "@/lib/platform";
@@ -14,6 +15,7 @@ let error = "";
 export const useMenuError = () => useSyncExternalStore(changed.subscribe, () => error);
 
 export function useMenuBar(overview: Overview | undefined, current: Workspace | undefined, local: { running: number; waiting: number }) {
+  const language = useLanguage();
   const { menuBar, menuItem, menuWorkspace } = useTaskPreferences();
   const workspace = overview?.workspaces.find(w => w.id === menuWorkspace) ?? current;
   const count = menuItem === "icon" ? null : workspace && hasTaskAccess(workspace, overview)
@@ -29,7 +31,7 @@ export function useMenuBar(overview: Overview | undefined, current: Workspace | 
         changed.emit();
       }
     };
-    void invoke("set_menu_bar", { visible: menuBar, count }).then(() => finish(""), e => finish(String(e)));
+    void invoke("set_menu_bar", { visible: menuBar, count, tooltip: translate("Open Carbon") }).then(() => finish(""), e => finish(String(e)));
     return () => { active = false; };
-  }, [menuBar, count]);
+  }, [menuBar, count, language]);
 }

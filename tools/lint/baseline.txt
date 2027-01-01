@@ -69,7 +69,6 @@ apps/desktop/src/components/Sidebar.tsx typescript(no-misused-promises) cb139730
 apps/desktop/src/components/automations/AutomationsPage.tsx react-hooks(exhaustive-deps) 004aad21256ca703
 apps/desktop/src/components/automations/AutomationsPage.tsx typescript(no-misused-promises) 91ca63638471e3b8
 apps/desktop/src/components/board/BoardChannel.tsx react-hooks(exhaustive-deps) 4daa37b03f016383
-apps/desktop/src/components/board/BoardChannel.tsx react-hooks(exhaustive-deps) bb3e6a6bea0eeb7a
 apps/desktop/src/components/board/BoardChannelView.tsx react-hooks(exhaustive-deps) 2222b1cdf76e2c06
 apps/desktop/src/components/board/BoardChannelView.tsx react-hooks(exhaustive-deps) a8546dc9a133ee1d
 apps/desktop/src/components/board/views/BoardCrossChannelView.tsx typescript(no-misused-promises) 06b99c164499a732
@@ -120,7 +119,6 @@ apps/desktop/src/components/cloud/useCloud.ts typescript(no-misused-promises) d4
 apps/desktop/src/components/composer/ComposerProjectSetup.tsx typescript(no-misused-promises) c4bac61dbc1c4f4e
 apps/desktop/src/components/composer/ContextMeter.tsx typescript(no-misused-promises) 8b49c24471292698
 apps/desktop/src/components/composer/MachineUsage.tsx typescript(no-misused-promises) be2afbe86de8bbea
-apps/desktop/src/components/composer/useConversationMove.tsx typescript(no-misused-promises) 14296af134b6fab5
 apps/desktop/src/components/composer/useProjectRepos.ts react-hooks(exhaustive-deps) a6152b0eba7bd610
 apps/desktop/src/components/home/HomeCards.tsx react-hooks(exhaustive-deps) 5254acfb9dc24660
 apps/desktop/src/components/home/HomeCards.tsx react-hooks(exhaustive-deps) 662883e903e15b63
@@ -138,7 +136,6 @@ apps/desktop/src/components/settings/ReviewRules.tsx react(jsx-key) e7ad4c72d224
 apps/desktop/src/components/settings/Reviews.tsx typescript(no-misused-promises) a446eac6a60785af
 apps/desktop/src/components/settings/ServersSettings.tsx react-hooks(exhaustive-deps) b45aaa71970f02a6
 apps/desktop/src/components/settings/SettingsNavigation.tsx react-hooks(exhaustive-deps) 58758affbc964e7a
-apps/desktop/src/components/settings/SettingsNavigation.tsx react-hooks(exhaustive-deps) a3f4911d87c7e27d
 apps/desktop/src/components/settings/activity/Activity.tsx react-hooks(exhaustive-deps) 904e10ba6078190c
 apps/desktop/src/components/settings/activity/useActivity.ts react-hooks(exhaustive-deps) 7aa43c01c6d24d29
 apps/desktop/src/components/settings/activity/useActivity.ts react-hooks(exhaustive-deps) a7b086a1bf46320a
@@ -158,10 +155,8 @@ apps/desktop/src/components/spaces/LinearSyncPanel.tsx react-hooks(exhaustive-de
 apps/desktop/src/components/spaces/LinearSyncPanel.tsx react-hooks(exhaustive-deps) f4542d26442e76bc
 apps/desktop/src/components/spaces/PageHistory.tsx react-hooks(exhaustive-deps) 697488d1f299ca74
 apps/desktop/src/components/spaces/PageMentionPicker.tsx react-hooks(exhaustive-deps) 379fe832b616f26f
-apps/desktop/src/components/spaces/RichPageEditor.tsx react-hooks(exhaustive-deps) a44080e4d99bb326
 apps/desktop/src/components/spaces/VideoTabBody.tsx react-hooks(exhaustive-deps) 29cf9922f897a477
 apps/desktop/src/components/spaces/VideosGallery.tsx react-hooks(exhaustive-deps) 004aad21256ca703
-apps/desktop/src/components/terminal/TerminalPane.tsx react-hooks(exhaustive-deps) 914c082a6fb1e459
 apps/desktop/src/demo/ComposerMachine.tsx typescript(no-floating-promises) 7a5f13ed078e8a1e
 apps/desktop/src/demo/ThreadActions.tsx react-hooks(exhaustive-deps) 1fd4b35a35df49a6
 apps/desktop/src/demo/ThreadFile.tsx typescript(no-misused-promises) 90df6f03ec946101

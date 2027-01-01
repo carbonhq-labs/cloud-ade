@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import { XmarkOutline18 } from "@/components/icons/nucleo";
 
@@ -29,11 +30,12 @@ export function CancelOrConfirm({
   /// Drawn ahead of the pair, for a row that names its question.
   children?: ReactNode;
 }) {
+  const tr = useTranslate();
   return (
     <div className={cn("flex items-center gap-1.5", className)}>
       {children}
       <Button autoFocus={autoFocus} variant="ghost" size="sm" onClick={onCancel}>
-        Cancel
+        {tr("Cancel")}
       </Button>
       <Button
         variant={destructive ? "destructive" : "outline"}
@@ -64,10 +66,11 @@ export function ConfirmOrKeep({
   onKeep: () => void;
   size?: "xs" | "sm";
 }) {
+  const tr = useTranslate();
   return (
     <div className="flex shrink-0 items-center gap-1">
       <Button size={size} variant="destructive" aria-label={confirmLabel} onClick={onConfirm}>
-        Confirm
+        {tr("Confirm")}
       </Button>
       <Button
         variant="ghost"

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useWorkspacePreview } from "@/components/WorkspacePreview";
 import type { CloudPicker } from "@/hooks/useCloud";
 import type { ReactNode } from "react";
@@ -155,6 +156,7 @@ export default function ComposerToolbar({
   modelLast = false,
   extra,
 }: ComposerToolbarProps) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const model = (
     <ModelSelector
@@ -205,8 +207,8 @@ export default function ComposerToolbar({
       ))}
 
       {managed?.privateTask ? <Tooltip><TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" aria-disabled="true" className="text-muted-foreground">Auto</Button>
-      </TooltipTrigger><TooltipContent>Private Cloud tasks use Auto permissions.</TooltipContent></Tooltip> : offersPermissionModes(harness) && (
+        <Button type="button" variant="ghost" size="sm" aria-disabled="true" className="text-muted-foreground">{tr("Auto")}</Button>
+      </TooltipTrigger><TooltipContent>{tr("Private Cloud tasks use Auto permissions.")}</TooltipContent></Tooltip> : offersPermissionModes(harness) && (
         <PermissionSelector
           harness={harness}
           value={permissionMode}
@@ -263,7 +265,8 @@ export default function ComposerToolbar({
 }
 
 export function AddContext({ onAttach, onMentionPage }: { onAttach: () => void; onMentionPage?: () => void }) {
-  const label = onMentionPage ? "Add context" : "Attach files";
+  const tr = useTranslate();
+  const label = onMentionPage ? tr("Add context") : tr("Attach files");
   const button = (
     <Button type="button" variant="ghost" size="icon-sm" aria-label={label}
       className="text-muted-foreground" onClick={onMentionPage ? undefined : onAttach}>
@@ -283,8 +286,8 @@ export function AddContext({ onAttach, onMentionPage }: { onAttach: () => void; 
     <DropdownMenu>
       {trigger}
       <DropdownMenuContent align="start" className="w-max">
-        <DropdownMenuItem onSelect={onAttach}><Plus />Attach files<ShortcutKeys ids={["attach"]} className="ml-auto" /></DropdownMenuItem>
-        <DropdownMenuItem onSelect={onMentionPage}><FileText />Reference a Page</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onAttach}><Plus />{tr("Attach files")}<ShortcutKeys ids={["attach"]} className="ml-auto" /></DropdownMenuItem>
+        <DropdownMenuItem onSelect={onMentionPage}><FileText />{tr("Reference a Page")}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -1,3 +1,4 @@
+import { displayLocale, translate } from "@/lib/i18n";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { channel } from "@/lib/channel";
@@ -129,13 +130,13 @@ export function siteName(origin: string) {
   return origin.replace(/^https?:\/\//, "");
 }
 
-const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+const count = (n: number, one: string) => `${n.toLocaleString(displayLocale("en-US"))} ${translate(n === 1 ? one : one + "s")}`;
 
 /// What an import did, in one or two sentences.
 export function describeImport({ passwords, known, cookies, skipped }: Imported): string {
-  if (!passwords && !known && !cookies && !skipped) return "There was nothing to import.";
-  const parts = [`Imported ${count(passwords, "password")} and ${count(cookies, "sign-in cookie")}.`];
-  if (known) parts.push(`${count(known, "password")} already saved here ${known === 1 ? "was" : "were"} left as is.`);
-  if (skipped) parts.push(`${skipped.toLocaleString("en-US")} couldn’t be read.`);
+  if (!passwords && !known && !cookies && !skipped) return translate("There was nothing to import.");
+  const parts = [translate("Imported {{0}} and {{1}}.", count(passwords, "password"), count(cookies, "sign-in cookie"))];
+  if (known) parts.push(translate(known === 1 ? "{{0}} already saved here was left as is." : "{{0}} already saved here were left as is.", count(known, "password")));
+  if (skipped) parts.push(translate("{{0}} couldn’t be read.", skipped.toLocaleString(displayLocale("en-US"))));
   return parts.join(" ");
 }

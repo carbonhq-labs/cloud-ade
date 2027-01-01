@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -25,6 +26,7 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
   onAgentRecordsSettings?: () => void;
   onProfileSettings?: () => void;
 }) {
+  const tr = useTranslate();
   const stats = useProfileUsage();
   const [editing, setEditing] = useState(false);
   // Counts openings, so a save landing after its dialog was cancelled and
@@ -46,20 +48,20 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
     <AppShell rail={rail} sidebar={null} sidebarMode="hidden" footer={null} header={
       <WindowToolbar fullscreen={fullscreen}>{navigation}</WindowToolbar>
     }>
-      <main aria-label="Profile" className="relative min-h-0 flex-1 overflow-y-auto">
+      <main aria-label={tr("Profile")} className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="flex justify-end gap-1 px-3 pt-3 sm:px-5">
-          {onProfileSettings && <Button variant="ghost" size="sm" onClick={onProfileSettings}>Profile settings</Button>}
+          {onProfileSettings && <Button variant="ghost" size="sm" onClick={onProfileSettings}>{tr("Profile settings")}</Button>}
           <Button ref={editButton} type="button" variant="ghost" size="sm" onClick={() => {
             opened.current++;
             setEditing(true);
           }}>
-            <Pencil strokeWidth={1.6} />Edit profile
+            <Pencil strokeWidth={1.6} />{tr("Edit profile")}
           </Button>
         </div>
         <div className="mx-auto w-full max-w-5xl px-4">
           <div className="flex flex-col items-center gap-3 pt-5 pb-9 text-center sm:pt-8 sm:pb-12">
             <UserAvatar profile={profile} className="size-24 text-4xl sm:size-28" />
-            <h1 className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">{profile.name || "Your profile"}</h1>
+            <h1 className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">{profile.name || tr("Your profile")}</h1>
           </div>
           <ProfileStats {...stats} onAgentRecordsSettings={onAgentRecordsSettings} />
         </div>
@@ -72,8 +74,8 @@ export default function ProfilePage({ profile, onSave, onClose, rail, navigation
             editButton.current?.focus();
           }}>
           <DialogHeader>
-            <DialogTitle>Edit profile</DialogTitle>
-            <DialogDescription>Shown in every Carbon app using this server.</DialogDescription>
+            <DialogTitle>{tr("Edit profile")}</DialogTitle>
+            <DialogDescription>{tr("Shown in every Carbon app using this server.")}</DialogDescription>
           </DialogHeader>
           {editing && <ProfileEditor profile={profile} onCancel={() => setEditing(false)} onSave={async next => {
             const opening = opened.current;
@@ -93,6 +95,7 @@ export function ProfileEditor({ profile, onSave, onCancel }: {
   onSave: (profile: UserProfile) => Promise<void>;
   onCancel: () => void;
 }) {
+  const tr = useTranslate();
   const [draft, setDraft] = useState(profile);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -107,7 +110,7 @@ export function ProfileEditor({ profile, onSave, onCancel }: {
       const avatar = await readSquareImage(file, 256);
       setDraft(current => ({ ...current, avatar }));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The photo could not be opened.");
+      setError(reason instanceof Error ? reason.message : tr("The photo could not be opened."));
     } finally {
       setReading(false);
     }
@@ -125,8 +128,8 @@ export function ProfileEditor({ profile, onSave, onCancel }: {
       });
     }}>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Display name
-        <Input value={draft.name} maxLength={MAX_PROFILE_NAME_LENGTH} autoComplete="name" placeholder="Your name"
+        {tr("Display name")}
+        <Input value={draft.name} maxLength={MAX_PROFILE_NAME_LENGTH} autoComplete="name" placeholder={tr("Your name")}
           disabled={saving}
           onChange={event => {
             const name = event.target.value;
@@ -141,16 +144,16 @@ export function ProfileEditor({ profile, onSave, onCancel }: {
           if (file) void setPhoto(file);
         }} />
         <Button type="button" variant="outline" size="sm" disabled={reading || saving} onClick={() => picker.current?.click()}>
-          {reading ? "Opening photo…" : draft.avatar ? "Change photo" : "Choose photo"}
+          {reading ? tr("Opening photo…") : draft.avatar ? tr("Change photo") : tr("Choose photo")}
         </Button>
         {draft.avatar && <Button type="button" variant="ghost" size="sm" disabled={reading || saving}
-          onClick={() => { setError(null); setDraft({ ...draft, avatar: null }); }}>Remove</Button>}
+          onClick={() => { setError(null); setDraft({ ...draft, avatar: null }); }}>{tr("Remove")}</Button>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" type="button" onClick={onCancel}>Cancel</Button>
+        <Button variant="ghost" size="sm" type="button" onClick={onCancel}>{tr("Cancel")}</Button>
         <Button size="sm" type="submit" disabled={reading || saving || (name === profile.name && draft.avatar === profile.avatar)}>
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? tr("Saving…") : tr("Save changes")}
         </Button>
       </div>
     </form>

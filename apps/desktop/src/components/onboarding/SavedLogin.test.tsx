@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadOverview, request, signedIn, signOut, useCloudSync } from "@/lib/workspaceCloud";
+import { language, savedLanguage, setLanguage } from "@/lib/i18n";
 import FirstLaunch from "./FirstLaunch";
 
 const app = vi.hoisted(() => {
@@ -144,4 +145,40 @@ it("has no way in without a login", async () => {
   await mount();
   expect(host.textContent).not.toContain("Desktop");
   expect(host.textContent).not.toContain("Continue with Free");
+});
+
+it("offers the device language once after onboarding and respects Keep English", async () => {
+  const language = vi.spyOn(navigator, "language", "get").mockReturnValue("fr-CA");
+  try {
+    await mount();
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain("Utiliser Carbon en français ?");
+    expect(dialog.textContent).toContain("Switch Carbon to Français?");
+    await act(async () => [...dialog.querySelectorAll("button")].find(b => b.textContent === "Keep English")!.click());
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await relaunch();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  } finally {
+    language.mockRestore();
+  }
+});
+
+it("remembers a returning user’s switch to the suggested language", async () => {
+  const device = vi.spyOn(navigator, "language", "get").mockReturnValue("fr-CA");
+  try {
+    await mount();
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    await act(async () => {
+      [...dialog.querySelectorAll("button")].find(b => b.textContent === "Passer au français")!.click();
+      await vi.waitFor(() => expect(language()).toBe("fr"));
+    });
+    expect(savedLanguage()).toBe("fr");
+    expect(document.documentElement.lang).toBe("fr");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await relaunch();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  } finally {
+    device.mockRestore();
+    await act(async () => { await setLanguage("en", false); });
+  }
 });

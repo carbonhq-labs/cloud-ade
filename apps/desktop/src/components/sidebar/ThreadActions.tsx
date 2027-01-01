@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { createContext, useContext, useState } from "react";
 import { ArrowUpRight, Atom, BellOff, Check, FolderInput, FolderPlus, Link2, Monitor, RotateCw, Share2, Hash, SquarePen, Tag } from "lucide-react";
 import {
@@ -43,6 +44,7 @@ export function ThreadActions({ children, ...actions }: Omit<Actions, "edit"> & 
 }
 
 export function ThreadMenuItems({ item, pin }: { item: SessionIndexItem; pin: React.ReactNode }) {
+  const tr = useTranslate();
   const actions = useContext(Context);
   const menuClass = useContext(DropdownMenuClass);
   if (!actions) return null;
@@ -53,15 +55,15 @@ export function ThreadMenuItems({ item, pin }: { item: SessionIndexItem; pin: Re
   const tags = new Set(Object.values(grouping.labels).flatMap(l => l.tags));
   const submenu = cn(menuClass, "max-h-72 w-48 overflow-y-auto [&_[role=menuitem]]:text-ui");
   return <>
-    <Item disabled><Share2 />Share</Item>
-    <Item disabled><BellOff />Unsubscribe</Item>
-    <Item disabled={!onOpenTab || item.archived} onSelect={() => onOpenTab?.(id)}><ArrowUpRight />Open in new tab</Item>
+    <Item disabled><Share2 />{tr("Share")}</Item>
+    <Item disabled><BellOff />{tr("Unsubscribe")}</Item>
+    <Item disabled={!onOpenTab || item.archived} onSelect={() => onOpenTab?.(id)}><ArrowUpRight />{tr("Open in new tab")}</Item>
     {pin}
     <ContextMenuSub>
-      <ContextMenuSubTrigger><FolderInput />Move to</ContextMenuSubTrigger>
+      <ContextMenuSubTrigger><FolderInput />{tr("Move to")}</ContextMenuSubTrigger>
       <ContextMenuSubContent className={submenu}>
-        <Item onSelect={() => edit(item, "folder")}><FolderPlus />New folder</Item>
-        {labels?.folders.length > 0 && <Item onSelect={() => organize(id, { ...labels, folders: [] })}>No folder</Item>}
+        <Item onSelect={() => edit(item, "folder")}><FolderPlus />{tr("New folder")}</Item>
+        {labels?.folders.length > 0 && <Item onSelect={() => organize(id, { ...labels, folders: [] })}>{tr("No folder")}</Item>}
         {grouping.folders.map(name => (
           <Item key={name} onSelect={() => organize(id, { ...labels, folders: [name] })}>
             <span className="truncate">{name}</span>{labels?.folders.includes(name) && <Check className="ml-auto" />}
@@ -70,9 +72,9 @@ export function ThreadMenuItems({ item, pin }: { item: SessionIndexItem; pin: Re
       </ContextMenuSubContent>
     </ContextMenuSub>
     <ContextMenuSub>
-      <ContextMenuSubTrigger><Tag />Tags</ContextMenuSubTrigger>
+      <ContextMenuSubTrigger><Tag />{tr("Tags")}</ContextMenuSubTrigger>
       <ContextMenuSubContent className={submenu}>
-        <Item onSelect={() => edit(item, "tag")}><Tag />New tag</Item>
+        <Item onSelect={() => edit(item, "tag")}><Tag />{tr("New tag")}</Item>
         {[...tags].map(name => {
           const selected = labels?.tags.includes(name);
           return <Item key={name} onSelect={() => organize(id, {
@@ -81,18 +83,19 @@ export function ThreadMenuItems({ item, pin }: { item: SessionIndexItem; pin: Re
         })}
       </ContextMenuSubContent>
     </ContextMenuSub>
-    <Item disabled={!onTransform || !local} onSelect={() => onTransform?.(item)}><Atom />Transform into Atom</Item>
-    <Item onSelect={() => edit(item, "rename")}><SquarePen />Rename</Item>
-    <Item disabled><RotateCw />Regenerate title</Item>
+    <Item disabled={!onTransform || !local} onSelect={() => onTransform?.(item)}><Atom />{tr("Transform into Atom")}</Item>
+    <Item onSelect={() => edit(item, "rename")}><SquarePen />{tr("Rename")}</Item>
+    <Item disabled><RotateCw />{tr("Regenerate title")}</Item>
     <Item onSelect={() => void navigator.clipboard.writeText(referenceHref({ kind: "session", id })).catch(e => onError?.(String(e)))}>
-      <Link2 />Copy link
+      <Link2 />{tr("Copy link")}
     </Item>
   </>;
 }
 
 export function UnavailableThreadActions() {
+  const tr = useTranslate();
   return <>
-    <Item disabled><Monitor />Device access</Item>
-    <Item disabled><Hash />Slack<span className="ml-auto">Not linked</span></Item>
+    <Item disabled><Monitor />{tr("Device access")}</Item>
+    <Item disabled><Hash />Slack<span className="ml-auto">{tr("Not linked")}</span></Item>
   </>;
 }

@@ -9,6 +9,7 @@ import { AccountSettings } from "@/components/settings/CloudPreferences";
 import WorkspaceSettings from "@/components/settings/WorkspaceSettings";
 import ProfileMenu from "@/components/profile/ProfileMenu";
 import * as transport from "@/lib/transport";
+import { language, savedLanguage, setLanguage } from "@/lib/i18n";
 import FirstLaunch from "./FirstLaunch";
 
 vi.hoisted(() => vi.stubEnv("VITE_CARBON_CLOUD_URL", "http://127.0.0.1:4719"));
@@ -539,4 +540,25 @@ it("clears local access even when the sign-out request cannot reach Cloud", asyn
     headers: expect.objectContaining({ Authorization: "Bearer fixture" }),
   }));
   expect(host.textContent).not.toContain("Cloud machines");
+});
+
+it("lets a new user switch before sign-in without opening a returning-user dialog", async () => {
+  const locale = vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+  try {
+    await render(2);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Language"]')).toBeTruthy();
+    await act(async () => {
+      await click("Passer au français");
+      await vi.waitFor(() => expect(language()).toBe("fr"));
+    });
+    expect(savedLanguage()).toBe("fr");
+    expect(document.documentElement.lang).toBe("fr");
+    expect(host.textContent).toContain("Bienvenue sur Carbon");
+    await click("Commencer");
+    expect(host.textContent).toContain("Se connecter à Carbon");
+  } finally {
+    locale.mockRestore();
+    await act(async () => { await setLanguage("en", false); });
+  }
 });

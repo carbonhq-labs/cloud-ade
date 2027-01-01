@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useMemo, useState } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import AgentIcon from "@/components/AgentIcon";
@@ -39,21 +40,22 @@ function startOf(period: Period, now: number, w?: Workspace) {
 }
 
 function Allowances({ w, plan }: { w: Workspace; plan: Plan }) {
+  const tr = useTranslate();
   const end = w.expires && w.expires * 1000;
   const left = end && Math.max(0, Math.ceil((end - Date.now()) / 86400000));
   const reserved = Math.ceil(w.reserved / 60);
   const cards = [
-    { label: "Machine minutes", used: reserved, limit: plan.minutes,
+    { label: tr("Machine minutes"), used: reserved, limit: plan.minutes,
       note: number(reserved - Math.ceil(w.used / 60)) + " reserved · " + number(Math.max(0, plan.minutes - reserved)) + " available" },
-    { label: "Concurrent machines", used: w.capacity?.running, limit: plan.concurrentSandboxes, note: "Freed when machines stop" },
-    { label: "Machine starts", used: w.capacity?.starts, limit: plan.startsPerMinute, note: "Rolling 60-second limit" },
+    { label: tr("Concurrent machines"), used: w.capacity?.running, limit: plan.concurrentSandboxes, note: "Freed when machines stop" },
+    { label: tr("Machine starts"), used: w.capacity?.starts, limit: plan.startsPerMinute, note: "Rolling 60-second limit" },
   ];
   return <section className="settings-section" data-setting="Machine minutes">
     <header className={line}>
-      <div className="flex flex-wrap items-baseline gap-2"><h2>What’s left</h2>
-        {!!end && <span className={muted}>{w.period && date(w.period * 1000) + " – "}{date(end)}, {left} {left === 1 ? "day" : "days"} left</span>}
+      <div className="flex flex-wrap items-baseline gap-2"><h2>{tr("What’s left")}</h2>
+        {!!end && <span className={muted}>{w.period && date(w.period * 1000) + " – "}{date(end)}, {left} {left === 1 ? tr("day") : tr("days")} {tr("left")}</span>}
       </div>
-      <Button variant="ghost" size="sm" onClick={() => openCloudSettings.emit("workspaceBilling")}>Manage billing</Button>
+      <Button variant="ghost" size="sm" onClick={() => openCloudSettings.emit("workspaceBilling")}>{tr("Manage billing")}</Button>
     </header>
     <div className="usage-balances">
       {cards.map(({ label, used, limit, note }) => {
@@ -61,7 +63,7 @@ function Allowances({ w, plan }: { w: Workspace; plan: Plan }) {
         const remaining = Math.max(0, limit - used);
         return <div key={label} className="settings-card">
           <h3>{label}</h3>
-          <div><strong>{number(remaining)} left</strong> of {number(limit)}</div>
+          <div><strong>{number(remaining)} {tr("left")}</strong> {tr("of")} {number(limit)}</div>
           <Meter label={label} percent={remaining / limit * 100} />
           <span>{note}</span>
         </div>;
@@ -71,11 +73,12 @@ function Allowances({ w, plan }: { w: Workspace; plan: Plan }) {
 }
 
 function Subscriptions() {
+  const tr = useTranslate();
   const { rows, now, loading, error, refresh } = useSubscriptionUsage();
   return <section className="settings-section" data-setting="Your subscriptions">
-    <header><h2>Your subscriptions</h2>
-      <div className={line}><p>Limits reported by accounts connected on this device.</p>
-        <Button size="sm" variant="ghost" onClick={() => openCloudSettings.emit("models")}>Manage</Button>
+    <header><h2>{tr("Your subscriptions")}</h2>
+      <div className={line}><p>{tr("Limits reported by accounts connected on this device.")}</p>
+        <Button size="sm" variant="ghost" onClick={() => openCloudSettings.emit("models")}>{tr("Manage")}</Button>
       </div>
     </header>
     <div className="settings-card settings-rows">
@@ -86,24 +89,25 @@ function Subscriptions() {
         return <details key={row.harness}>
           <summary className="usage-account">
             <span className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-md bg-foreground/8"><AgentIcon harness={row.harness} /></span>
-              <span>{row.label}<small>{row.plan?.replaceAll("_", " ") || "Account"} <ChevronDown className="inline size-3" /></small></span>
+              <span>{row.label}<small>{row.plan?.replaceAll("_", " ") || tr("Account")} <ChevronDown className="inline size-3" /></small></span>
             </span>
             <span>{remaining !== null && <Meter label={row.label} percent={remaining} />}
-              <small>{remaining === null ? "Current limit unavailable" : resetLabel(primary.resetsAt, now, "Next reset")}</small></span>
-            <span className="text-right">{remaining === null ? "—" : Math.floor(remaining) + "% left"}<small>{primary.label} limit</small></span>
+              <small>{remaining === null ? tr("Current limit unavailable") : resetLabel(primary.resetsAt, now, "Next reset")}</small></span>
+            <span className="text-right">{remaining === null ? "—" : Math.floor(remaining) + tr("% left")}<small>{primary.label} {tr("limit")}</small></span>
           </summary>
           {row.windows.map(window => <div key={window.label} className={line + " pt-3"}>
-            <span>{window.label}</span><span>{percent(window) === null ? "Unavailable" : Math.floor(percent(window)!) + "% left · " + resetLabel(window.resetsAt, now)}</span>
+            <span>{window.label}</span><span>{percent(window) === null ? tr("Unavailable") : Math.floor(percent(window)!) + (tr("% left ·") + " ") + resetLabel(window.resetsAt, now)}</span>
           </div>)}
         </details>;
       })}
-      {(error || !rows.length) && <div className={line}>{error ? "Subscription usage unavailable." : loading ? "Checking subscriptions…" : "No subscription limits reported."}
-        {error && <Button variant="ghost" size="sm" onClick={() => refresh(true)}>Retry</Button>}</div>}
+      {(error || !rows.length) && <div className={line}>{error ? tr("Subscription usage unavailable.") : loading ? tr("Checking subscriptions…") : tr("No subscription limits reported.")}
+        {error && <Button variant="ghost" size="sm" onClick={() => refresh(true)}>{tr("Retry")}</Button>}</div>}
     </div>
   </section>;
 }
 
 function AllowanceTable({ rows, size, w, plan }: { rows: Interval[]; size: (id: string) => string; w: Workspace; plan: Plan }) {
+  const tr = useTranslate();
   const totals = new Map<string, { minutes: number; counted: number }>();
   for (const row of rows) {
     const item = totals.get(row.size) ?? { minutes: 0, counted: 0 };
@@ -112,13 +116,13 @@ function AllowanceTable({ rows, size, w, plan }: { rows: Interval[]; size: (id: 
     totals.set(row.size, item);
   }
   return <>
-    <p className="px-4 text-xs text-muted-foreground">{w.expires && "Resets " + date(w.expires * 1000) + ". "}Larger machines count for more minutes. Stopping a machine releases its reservation.</p>
-    <div className="usage-table"><table aria-label="Plan allowance">
-      <thead><tr><th>Item</th><th>Used</th><th>Counted</th></tr></thead>
+    <p className="px-4 text-xs text-muted-foreground">{w.expires && (tr("Resets") + " ") + date(w.expires * 1000) + ". "}{tr("Larger machines count for more minutes. Stopping a machine releases its reservation.")}</p>
+    <div className="usage-table"><table aria-label={tr("Plan allowance")}>
+      <thead><tr><th>{tr("Item")}</th><th>{tr("Used")}</th><th>{tr("Counted")}</th></tr></thead>
       <tbody>
-        <tr className="usage-summary"><th>Machine minutes</th><td colSpan={2}>{number(w.used / 60)} of {number(plan.minutes)}</td></tr>
+        <tr className="usage-summary"><th>{tr("Machine minutes")}</th><td colSpan={2}>{number(w.used / 60)} {tr("of")} {number(plan.minutes)}</td></tr>
         {[...totals].map(([key, row]) => <tr key={key}><th>{size(key)}</th>
-          <td>{row.minutes >= 60 ? number(row.minutes / 60) + " h" : number(row.minutes) + " min"}</td><td>{number(row.counted)}</td></tr>)}
+          <td>{row.minutes >= 60 ? number(row.minutes / 60) + " h" : number(row.minutes) + (" " + tr("min"))}</td><td>{number(row.counted)}</td></tr>)}
       </tbody>
     </table></div>
   </>;
@@ -132,6 +136,7 @@ function Breakdown({ data, range, titles, member, plan, w, size, intervals }: {
   data: Report; range: string; titles: Map<string, string>; member: (key: string) => string;
   plan?: Plan; w?: Workspace; size: (key: string) => string; intervals: Interval[];
 }) {
+  const tr = useTranslate();
   const [tab, setTab] = useState("Threads");
   const [sort, setSort] = useState("By cost");
   const [query, setQuery] = useState("");
@@ -141,21 +146,21 @@ function Breakdown({ data, range, titles, member, plan, w, size, intervals }: {
     .sort(([, a], [, b]) => sort === "Recent" ? b.last - a.last : b[field] - a[field]);
   const members = [...data.members].sort(([, a], [, b]) => b[field] - a[field]);
   return <section className="settings-section" data-setting="Threads">
-    <header className="flex items-center gap-2"><h2>{machines ? "Threads and members" : "Threads"}</h2>
+    <header className="flex items-center gap-2"><h2>{machines ? tr("Threads and members") : tr("Threads")}</h2>
       {tab !== "Plan allowance" && <span className={muted}>{range}</span>}</header>
     <div className={line} data-setting="Plan allowance">
-      {machines && <Segments label="Breakdown" values={["Threads", "Members", "Plan allowance"]} value={tab}
+      {machines && <Segments label={tr("Breakdown")} values={["Threads", "Members", "Plan allowance"]} value={tab}
         change={value => { setTab(value); if (sort === "Recent") setSort("By cost"); }} />}
-      {tab === "Threads" && <Input type="search" aria-label="Filter threads" value={query} onChange={event => setQuery(event.target.value)}
-        placeholder="Search threads" className="max-w-48" />}
-      {tab !== "Plan allowance" && <Filter label="Sort by" value={sort} change={setSort}
+      {tab === "Threads" && <Input type="search" aria-label={tr("Filter threads")} value={query} onChange={event => setQuery(event.target.value)}
+        placeholder={tr("Search threads")} className="max-w-48" />}
+      {tab !== "Plan allowance" && <Filter label={tr("Sort by")} value={sort} change={setSort}
         values={["By cost", "By tokens", ...machines ? ["By minutes"] : [], ...tab === "Threads" ? ["Recent"] : []]} />}
     </div>
     {tab === "Plan allowance" && plan && w ? <AllowanceTable rows={intervals} size={size} plan={plan} w={w} /> :
       <div className="usage-table"><table aria-label={tab}>
-        <thead><tr><th>{tab === "Threads" ? "Thread" : "Member"}</th>
-          {tab === "Threads" ? <>{machines && <th>Member</th>}<th>Last activity</th></> : <th>Threads</th>}
-          {machines && <th>Minutes</th>}<th>Tokens</th><th>Est. API value</th></tr></thead>
+        <thead><tr><th>{tab === "Threads" ? tr("Thread") : tr("Member")}</th>
+          {tab === "Threads" ? <>{machines && <th>{tr("Member")}</th>}<th>{tr("Last activity")}</th></> : <th>{tr("Threads")}</th>}
+          {machines && <th>{tr("Minutes")}</th>}<th>{tr("Tokens")}</th><th>{tr("Est. API value")}</th></tr></thead>
         <tbody>
           <tr className="usage-summary"><th colSpan={6}>{tab} {tab === "Threads" ? threads.length : members.length}</th></tr>
           {tab === "Threads" ? threads.map(([key, row]) => <tr key={key}>
@@ -180,6 +185,7 @@ export default function UsageSettings({ w, overview }: Props) {
 }
 
 function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
+  const tr = useTranslate();
   const [revision, reload] = useState(0);
   const [error, setError] = useState(false);
   const [period, setPeriod] = useState<Period>(w?.period ? "Current period" : "Last 7 days");
@@ -247,33 +253,33 @@ function Dashboard({ w, overview, plan }: Props & { plan?: Plan }) {
   }
   return <div className="usage-settings settings-stack">
     <SettingsHeaderAction>
-      {overview && overview.workspaces.length > 1 && <SelectField label="Workspace" variant="ghost" size="sm" value={w?.id ?? null}
+      {overview && overview.workspaces.length > 1 && <SelectField label={tr("Workspace")} variant="ghost" size="sm" value={w?.id ?? null}
         onChange={selectWorkspace} options={overview.workspaces.map(item => ({ value: item.id, label: item.name }))} />}
-      <Button variant="ghost" size="icon-xs" aria-label="Refresh usage" onClick={refresh} disabled={loading}><RefreshCw /></Button>
+      <Button variant="ghost" size="icon-xs" aria-label={tr("Refresh usage")} onClick={refresh} disabled={loading}><RefreshCw /></Button>
     </SettingsHeaderAction>
     {w && plan && <Allowances w={w} plan={plan} />}
     <section className="settings-section" data-setting="Spend and tokens">
       <header className={line}>
-        <div className="flex flex-wrap items-center gap-2"><h2>Spend and tokens</h2><span className={muted}>{range}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><h2>{tr("Spend and tokens")}</h2><span className={muted}>{range}</span></div>
         <div className="flex flex-wrap">
-          <Filter label="Date range" value={period} change={pick}
+          <Filter label={tr("Date range")} value={period} change={pick}
             values={[...w?.period ? ["Current period" as const] : [], "Today", "Last 7 days", "Last 30 days", "Last 90 days", "Last 12 months", "All time"]} />
-          {(w || hasOutside) && <Filter label="Source" value={source}
+          {(w || hasOutside) && <Filter label={tr("Source")} value={source}
             values={sources}
             change={v => { setSource(v); if ((v === "Local" || v === "Outside Carbon") && metric === "minutes") select("usd"); }} />}
         </div>
       </header>
-      {loading && <p role="status" className="px-4 text-muted-foreground">Loading usage…</p>}
-      {error && <p role="alert" className="px-4">Couldn’t refresh workspace.</p>}
+      {loading && <p role="status" className="px-4 text-muted-foreground">{tr("Loading usage…")}</p>}
+      {error && <p role="alert" className="px-4">{tr("Couldn’t refresh workspace.")}</p>}
       {data && <Spend data={result} metric={metric} metrics={plan && source !== "Local" && source !== "Outside Carbon" ? ["minutes", "usd", "tokens"] : ["usd", "tokens"]}
         select={select} group={group} groups={groups(metric)} setGroup={setGroup} name={name} />}
       {w && data && <p className="px-4 text-xs text-muted-foreground">
-        {plan ? (w.owner || w.admin ? "Workspace machine time" : "Your machine time") + " and model usage from accessible threads." : "The owner covers machine time for shared tasks."} Local usage stays on this device.
+        {plan ? (w.owner || w.admin ? tr("Workspace machine time") : tr("Your machine time")) + (" " + tr("and model usage from accessible threads.")) : tr("The owner covers machine time for shared tasks.")} {tr("Local usage stays on this device.")}
       </p>}
       {counting || typeof outside === "string"
-        ? <p role="status" className="px-4 text-xs text-muted-foreground">{counting ? "Counting runs outside Carbon…" : outside as string}</p>
+        ? <p role="status" className="px-4 text-xs text-muted-foreground">{counting ? tr("Counting runs outside Carbon…") : outside as string}</p>
         : outside && !outside.readsAgentRecords && <AgentRecordsNote className="px-4" onSettings={() => openCloudSettings.emit("models")} />}
-      {result.unsplit && <p className="px-4 text-xs text-muted-foreground">Some runs recorded only a token total, so they have no estimated value.</p>}
+      {result.unsplit && <p className="px-4 text-xs text-muted-foreground">{tr("Some runs recorded only a token total, so they have no estimated value.")}</p>}
       {data?.notes.map(note => <p role="status" className="px-4 text-xs text-muted-foreground" key={note}>{note}</p>)}
     </section>
     <Subscriptions />

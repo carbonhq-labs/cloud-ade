@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { memo, useLayoutEffect, useRef } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -28,6 +29,7 @@ export function StillAtomAvatar({ look, size }: { look: string; size: number }) 
 export default memo(function AtomAvatar({ look, presence, size, railIcon = false }: {
   look: string; presence: AtomPresence; size: number; railIcon?: boolean;
 }) {
+  const tr = useTranslate();
   const canvas = useRef<HTMLCanvasElement>(null);
   const target = useRef(presence);
   const repaint = useRef<() => void>(undefined);
@@ -99,14 +101,14 @@ export default memo(function AtomAvatar({ look, presence, size, railIcon = false
 
   const icon = (
     <canvas ref={canvas} role={railIcon ? undefined : "img"} aria-hidden={railIcon || undefined}
-      aria-label={railIcon ? undefined : ATOM_PRESENCE_LABEL[presence]} data-presence={presence} data-model={model}
+      aria-label={railIcon ? undefined : tr(ATOM_PRESENCE_LABEL[presence])} data-presence={presence} data-model={model}
       className={color ? "shrink-0" : "atom-avatar shrink-0"} style={{ width: size, height: size }} />
   );
   if (railIcon) return icon;
   return (
     <Tooltip>
       <TooltipTrigger asChild>{icon}</TooltipTrigger>
-      <TooltipContent>{ATOM_PRESENCE_LABEL[presence]}</TooltipContent>
+      <TooltipContent>{tr(ATOM_PRESENCE_LABEL[presence])}</TooltipContent>
     </Tooltip>
   );
 });

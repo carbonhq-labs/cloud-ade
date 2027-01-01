@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { CheckOutline18, ChevronDownOutline18 } from "@/components/icons/nucleo";
 import { Popover } from "radix-ui";
@@ -12,6 +13,7 @@ const DEFAULT_FONT_LABEL = "Carbon default (Carbon Sans)";
 
 /// Keeps the catalog on this device and leaves code typography independent.
 export default function MainFontRow() {
+  const tr = useTranslate();
   const id = useId();
   const { selected, families, error } = useMainFont();
   const [open, setOpen] = useState(false);
@@ -48,7 +50,7 @@ export default function MainFontRow() {
       label="Main font"
       description={
         error ?? (unavailable
-              ? `${selected} is unavailable. Carbon is using Carbon Sans.`
+              ? tr("{{0}} is unavailable. Carbon is using Carbon Sans.", selected)
               : undefined)
       }
     >
@@ -77,12 +79,12 @@ export default function MainFontRow() {
           >
             <Input
               role="combobox"
-              aria-label="Search installed fonts"
+              aria-label={tr("Search installed fonts")}
               aria-expanded={open}
               aria-controls={`${id}-list`}
               aria-autocomplete="list"
               aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
-              placeholder="Search installed fonts…"
+              placeholder={tr("Search installed fonts…")}
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -101,7 +103,7 @@ export default function MainFontRow() {
               }}
               className="mb-1.5 shrink-0 rounded-full px-3 text-ui"
             />
-            <div ref={list} id={`${id}-list`} role="listbox" aria-label="Main font" className="min-h-0 max-h-64 overflow-y-auto overscroll-contain">
+            <div ref={list} id={`${id}-list`} role="listbox" aria-label={tr("Main font")} className="min-h-0 max-h-64 overflow-y-auto overscroll-contain">
               {choices.map((font, index) => (
                 <div
                   key={font === null ? "default" : `font:${font}`}
@@ -127,7 +129,7 @@ export default function MainFontRow() {
               ))}
             </div>
             <p role="status" className="shrink-0 px-2 py-1.5 text-ui text-muted-foreground">
-              {error ? "Close and reopen to try again." : families === null ? "Loading installed fonts…" : !choices.length ? "No matching fonts." : `${families.length} installed font families`}
+              {error ? tr("Close and reopen to try again.") : families === null ? tr("Loading installed fonts…") : !choices.length ? tr("No matching fonts.") : tr("{{0}} installed font families", families.length)}
             </p>
           </Popover.Content>
         </Popover.Portal>

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, type MutableRefObject } from "react";
 import { Plus } from "lucide-react";
 
@@ -21,6 +22,7 @@ export default function IssueTabView({
   refreshRef: MutableRefObject<(() => void) | null>;
   onWorkOn: (issue: IssueRef) => void;
 }) {
+  const tr = useTranslate();
   const refs = useMemo(() => [issue], [issue]);
   const data = useSessionIssues(refs, active);
 
@@ -37,7 +39,7 @@ export default function IssueTabView({
       <div className="mx-auto flex w-full max-w-3xl flex-col px-6 pt-4 pb-12">
         <div className="flex justify-end px-3 pb-1">
           <Button variant="secondary" size="xs" onClick={() => onWorkOn(issue)}>
-            Work on it
+            {tr("Work on it")}
             <Plus data-icon="inline-end" />
           </Button>
         </div>

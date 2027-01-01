@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Suspense, lazy, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
@@ -134,6 +135,7 @@ export default function ToolCall({
   hideLabel = false,
   defaultOpen = false,
 }: ToolCallProps) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(defaultOpen);
 
   // An MCP call names a server and a method, and both harnesses spell that for
@@ -498,7 +500,7 @@ export default function ToolCall({
               alarming ? "text-destructive" : "text-muted-foreground",
             )}
           >
-            exit {result.exitCode}
+            {tr("exit")} {result.exitCode}
           </span>
         )}
       </button>
@@ -562,7 +564,7 @@ export default function ToolCall({
                 : "rounded-md bg-surface-raised px-2.5 py-2 font-mono text-tool text-muted-foreground",
           )}
         >
-          {failed && "Error: "}
+          {failed && tr("Error: ")}
           {shown}
         </pre>
       )}

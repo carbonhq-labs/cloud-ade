@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useId, useState } from "react";
 import { DeleteNowDialog, daysLeft, purgeDay } from "@/components/board/BoardChannelDelete";
 import { CancelOrConfirm } from "@/components/settings/InRowConfirm";
@@ -30,6 +31,7 @@ export default function BoardRow(props: Props) {
 }
 
 function BoardSettings({ onOpenChannel }: Props) {
+  const tr = useTranslate();
   const id = useId();
   const remotes = useServers();
   const [server, setServer] = useState(LOCAL);
@@ -67,7 +69,7 @@ function BoardSettings({ onOpenChannel }: Props) {
 
   const machine = remotes.length > 0 && (
     <SelectField
-      label="Machine"
+      label={tr("Machine")}
       className="max-w-52"
       value={server}
       onChange={setServer}
@@ -79,8 +81,8 @@ function BoardSettings({ onOpenChannel }: Props) {
   );
 
   const description = organization
-    ? `Everyone in ${organization.name} shares this Board. Atom chats and approvals stay private.`
-    : status ? describe(status, serverName(server)) : error ? "Not running on this server." : "Checking…";
+    ? tr("Everyone in {{0}} shares this Board. Atom chats and approvals stay private.", organization.name)
+    : status ? describe(status, serverName(server)) : error ? tr("Not running on this server.") : tr("Checking…");
 
   return (
     <div className="flex flex-col gap-3">
@@ -89,7 +91,7 @@ function BoardSettings({ onOpenChannel }: Props) {
           <Spinner className="size-4 text-muted-foreground" />
         ) : (
           <Button id={id} variant="outline" size="sm" disabled={!status} onClick={() => setAdding((v) => !v)}>
-            Connect a client
+            {tr("Connect a client")}
           </Button>
         )}
       </SettingRow>
@@ -113,6 +115,7 @@ function BoardSettings({ onOpenChannel }: Props) {
 }
 
 function IssueForm({ server, onIssued, onCancel }: { server: string; onIssued: (i: Issued) => void; onCancel: () => void }) {
+  const tr = useTranslate();
   const [name, setName] = useState("");
   const [guest, setGuest] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -134,24 +137,24 @@ function IssueForm({ server, onIssued, onCancel }: { server: string; onIssued: (
       }}
     >
       <label className="grid gap-1.5 font-medium">
-        Name
-        <Input autoFocus placeholder="vb on my laptop" value={name} onChange={(e) => setName(e.target.value)} />
+        {tr("Name")}
+        <Input autoFocus placeholder={tr("vb on my laptop")} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={guest} onChange={(e) => setGuest(e.target.checked)} />
         <span>
-          <span className="block font-medium">For someone else</span>
+          <span className="block font-medium">{tr("For someone else")}</span>
           <span className="text-muted-foreground">
-            A guest reads and writes nothing until you grant them a channel. Without this, the token acts as you.
+            {tr("A guest reads and writes nothing until you grant them a channel. Without this, the token acts as you.")}
           </span>
         </span>
       </label>
       <div className="flex justify-end gap-1.5">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button size="sm" disabled={busy || !name.trim()}>
-          Create token
+          {tr("Create token")}
         </Button>
       </div>
       {error && <p className="text-destructive">{error}</p>}
@@ -160,11 +163,12 @@ function IssueForm({ server, onIssued, onCancel }: { server: string; onIssued: (
 }
 
 function IssuedToken({ issued, onDone }: { issued: Issued; onDone: () => void }) {
+  const tr = useTranslate();
   const env = `BOARD_URL=${issued.url ?? "<this server's address>/api/board"}\nBOARD_TOKEN=${issued.token}`;
   const [copied, setCopied] = useState(false);
   return (
     <div className="grid gap-2 rounded-lg border p-3 text-ui">
-      <p>Copy this now: Carbon keeps only a hash of the token, so it can't show it again.</p>
+      <p>{tr("Copy this now: Carbon keeps only a hash of the token, so it can't show it again.")}</p>
       <pre className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs select-all">{env}</pre>
       <div className="flex justify-end gap-1.5">
         <Button
@@ -172,10 +176,10 @@ function IssuedToken({ issued, onDone }: { issued: Issued; onDone: () => void })
           size="sm"
           onClick={() => void navigator.clipboard.writeText(env).then(() => setCopied(true))}
         >
-          {copied ? "Copied" : "Copy"}
+          {copied ? tr("Copied") : tr("Copy")}
         </Button>
         <Button size="sm" onClick={onDone}>
-          Done
+          {tr("Done")}
         </Button>
       </div>
     </div>
@@ -183,6 +187,7 @@ function IssuedToken({ issued, onDone }: { issued: Issued; onDone: () => void })
 }
 
 function Tokens({ server, tokens, onChanged }: { server: string; tokens: Token[]; onChanged: () => void }) {
+  const tr = useTranslate();
   const [revoking, setRevoking] = useState<string>();
   const [busy, setBusy] = useState(false);
   return (
@@ -191,7 +196,7 @@ function Tokens({ server, tokens, onChanged }: { server: string; tokens: Token[]
         <li key={t.id} className="flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-muted/50">
           <span className="min-w-0 truncate">
             {t.name}
-            <span className="text-muted-foreground"> · {t.guest ? `guest, @${t.handle}` : "acts as you"}</span>
+            <span className="text-muted-foreground"> · {t.guest ? tr("guest, @{{0}}", t.handle) : tr("acts as you")}</span>
           </span>
           {revoking === t.id ? (
             <CancelOrConfirm
@@ -211,7 +216,7 @@ function Tokens({ server, tokens, onChanged }: { server: string; tokens: Token[]
             />
           ) : (
             <Button variant="ghost" size="sm" onClick={() => setRevoking(t.id)}>
-              Revoke
+              {tr("Revoke")}
             </Button>
           )}
         </li>
@@ -229,6 +234,7 @@ function Archived({ server, channels, onChanged, onOpen }: {
   /// This Mac's alone: the Board page reads only the local server.
   onOpen?: (path: string) => void;
 }) {
+  const tr = useTranslate();
   const [deleting, setDeleting] = useState<{ path: string; impact?: BoardChannelImpact }>();
   const [busy, setBusy] = useState<string>();
   const [restored, setRestored] = useState<{ path: string; stopped: boolean }>();
@@ -259,9 +265,9 @@ function Archived({ server, channels, onChanged, onOpen }: {
   };
 
   return (
-    <section aria-label="Archived channels" className="grid gap-1 text-ui">
-      <h3 className="px-2 pt-2 font-medium">Archived channels</h3>
-      <p className="px-2 pb-1 text-muted-foreground">Deleted channels read only for 30 days, then go for good. Restore brings one back whole.</p>
+    <section aria-label={tr("Archived channels")} className="grid gap-1 text-ui">
+      <h3 className="px-2 pt-2 font-medium">{tr("Archived channels")}</h3>
+      <p className="px-2 pb-1 text-muted-foreground">{tr("Deleted channels read only for 30 days, then go for good. Restore brings one back whole.")}</p>
       {channels.map((channel) => {
         const left = daysLeft(channel.archived!.purgeAt);
         return (
@@ -269,21 +275,21 @@ function Archived({ server, channels, onChanged, onOpen }: {
             <span className="min-w-0 truncate">
               {channel.path}
               <span className="text-muted-foreground">
-                {" "}· deleted for good {purgeDay(channel.archived!.purgeAt)}{left > 0 && ` (${left} ${left === 1 ? "day" : "days"} left)`}
+                {" "}{tr("· deleted for good")} {purgeDay(channel.archived!.purgeAt)}{left > 0 && tr(" ({{0}} {{1}} left)", left, left === 1 ? "day" : "days")}
               </span>
             </span>
             <span className="flex shrink-0 gap-1.5">
               {onOpen && (
                 <Button variant="ghost" size="sm" onClick={() => onOpen(channel.path)}>
-                  Open
+                  {tr("Open")}
                 </Button>
               )}
               <Button variant="ghost" size="sm" className="text-destructive" disabled={busy === channel.path}
                 onClick={() => void deleteNow(channel.path)}>
-                Delete now
+                {tr("Delete now")}
               </Button>
               <Button variant="outline" size="sm" disabled={busy === channel.path} onClick={() => void restore(channel.path)}>
-                {busy === channel.path ? "Restoring…" : "Restore"}
+                {busy === channel.path ? tr("Restoring…") : tr("Restore")}
               </Button>
             </span>
           </div>
@@ -291,8 +297,8 @@ function Archived({ server, channels, onChanged, onOpen }: {
       })}
       {restored && (
         <p role="status" className="px-2 text-muted-foreground">
-          Restored {restored.path}.
-          {restored.stopped && " Its channel page offers Follow again and Resume for what archiving stopped."}
+          {tr("Restored")} {restored.path}.
+          {restored.stopped && tr(" Its channel page offers Follow again and Resume for what archiving stopped.")}
         </p>
       )}
       {error && <p role="alert" className="px-2 text-destructive">{error}</p>}

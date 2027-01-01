@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
 
 import type { BoardOverview } from "@/lib/board/types";
@@ -22,16 +23,17 @@ export function BoardView({ route, onThread, overview, atoms, onLink, taskLooks,
   taskLooks?: TaskLooks;
   channel: (path: string, thread: string | undefined) => ReactNode;
 }) {
+  const tr = useTranslate();
   if (offline) return <BoardState kind="offline" onRetry={refresh} />;
   if (overview?.state === "off") return <BoardState kind="off" onSettings={onSettings} />;
-  if (error || overview?.state === "error") return <BoardState kind="error" detail={error || overview?.detail || "Board couldn’t read its messages."} onRetry={refresh} />;
+  if (error || overview?.state === "error") return <BoardState kind="error" detail={error || overview?.detail || tr("Board couldn’t read its messages.")} onRetry={refresh} />;
   if (!overview && loading) return <BoardState kind="loading" title={route.kind === "channel" ? route.path : BOARD_LABELS[route.kind]} />;
 
   switch (route.kind) {
     case "channel": return channel(route.path, route.thread);
     case "tasks": return <BoardTasksView looks={taskLooks}
-      onOpenRun={onLink && ((target) => onLink({ kind: "run", label: "Open run", target }))}
-      onOpenSession={onLink && ((target) => onLink({ kind: "session", label: "Open session", target }))}
+      onOpenRun={onLink && ((target) => onLink({ kind: "run", label: tr("Open run"), target }))}
+      onOpenSession={onLink && ((target) => onLink({ kind: "session", label: tr("Open session"), target }))}
       onOpenLink={onLink} />;
     case "inbox":
     case "threads":

@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { LOCAL_MACHINE } from "@/lib/platform";
 import { useSyncExternalStore } from "react";
 
@@ -97,7 +98,7 @@ export function useLocalServer(): ServerInfo | null {
 
 /// What the reader calls a server: its name, or "This Mac" — the machine the app runs on.
 export function serverName(id: ServerId): string {
-  if (id === LOCAL) return LOCAL_MACHINE;
+  if (id === LOCAL) return translate(LOCAL_MACHINE);
   return servers.find((s) => s.id === id)?.name ?? id;
 }
 

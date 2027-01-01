@@ -40,7 +40,7 @@ pub const QUIT_REQUESTED: &str = "quit_requested";
 /// Only the Carbon menu may present About. AppKit also accepts direct requests
 /// without a menu selection, even while a local agent is running.
 #[cfg(target_os = "macos")]
-fn about_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<MenuItem<R>> {
+fn install_about_override() {
     use objc2::{
         ffi::class_addMethod,
         runtime::{AnyClass, AnyObject, Imp, Sel},
@@ -65,8 +65,6 @@ fn about_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<MenuItem<R>> {
             eprintln!("[about] could not override {action}");
         }
     }
-
-    MenuItem::with_id(app, ABOUT_ID, "About Carbon", true, None::<&str>)
 }
 
 /// Route native menu selections through the same handlers in Carbon and the menu check.
@@ -100,14 +98,22 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
 /// webview no ⌘C/⌘V at all.
 #[cfg(target_os = "macos")]
 pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let quit = MenuItem::with_id(app, QUIT_ID, "Quit Carbon", true, Some("CmdOrCtrl+Q"))?;
+    install_about_override();
+    localized_menu(app, &Default::default())
+}
+
+#[cfg(target_os = "macos")]
+fn localized_menu<R: Runtime>(app: &AppHandle<R>, labels: &MenuLabels) -> tauri::Result<Menu<R>> {
+    let text = |key: &str| labels.get(key).map(String::as_str);
+    let label = |key: &'static str| text(key).unwrap_or(key);
+    let quit = MenuItem::with_id(app, QUIT_ID, label("Quit Carbon"), true, Some("CmdOrCtrl+Q"))?;
 
     // No accelerator: it is reached rarely and on purpose, and every key this
     // could take is one the webview wants.
     let check_update = MenuItem::with_id(
         app,
         crate::updater::CHECK_UPDATE_ID,
-        "Check for Updates…",
+        label("Check for Updates…"),
         true,
         None::<&str>,
     )?;
@@ -117,17 +123,17 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "Carbon",
         true,
         &[
-            &about_item(app)?,
+            &MenuItem::with_id(app, ABOUT_ID, label("About Carbon"), true, None::<&str>)?,
             // Directly under About, where macOS apps have put this since
             // Sparkle — it answers the same question the About box opens with.
             &PredefinedMenuItem::separator(app)?,
             &check_update,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::services(app, text("Services"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::hide(app, text("Hide Carbon"))?,
+            &PredefinedMenuItem::hide_others(app, text("Hide Others"))?,
+            &PredefinedMenuItem::show_all(app, text("Show All"))?,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -135,24 +141,24 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let edit_menu = Submenu::with_items(
         app,
-        "Edit",
+        label("Edit"),
         true,
         &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::undo(app, text("Undo"))?,
+            &PredefinedMenuItem::redo(app, text("Redo"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
+            &PredefinedMenuItem::cut(app, text("Cut"))?,
+            &PredefinedMenuItem::copy(app, text("Copy"))?,
+            &PredefinedMenuItem::paste(app, text("Paste"))?,
+            &PredefinedMenuItem::select_all(app, text("Select All"))?,
         ],
     )?;
 
     let view_menu = Submenu::with_items(
         app,
-        "View",
+        label("View"),
         true,
-        &[&PredefinedMenuItem::fullscreen(app, None)?],
+        &[&PredefinedMenuItem::fullscreen(app, text("Enter Full Screen"))?],
     )?;
 
     // No Close Window item, and its absence is what frees ⌘W. The predefined
@@ -163,11 +169,11 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // window's own close button still asks the question.
     let window_menu = Submenu::with_items(
         app,
-        "Window",
+        label("Window"),
         true,
         &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::minimize(app, text("Minimize"))?,
+            &PredefinedMenuItem::maximize(app, text("Maximize"))?,
         ],
     )?;
 
@@ -187,6 +193,21 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     )?)?;
     menu.append(&carbon)?;
     Ok(menu)
+}
+
+type MenuLabels = std::collections::HashMap<String, String>;
+
+/// Apply the client's language without changing menu ids or accelerators.
+#[tauri::command]
+pub fn localize_menu(app: AppHandle, labels: MenuLabels) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let menu = localized_menu(&app, &labels).map_err(|error| error.to_string())?;
+        app.set_menu(menu).map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    crate::tray::localize(&app, &labels).map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 pub fn request<R: Runtime>(app: &AppHandle<R>) {

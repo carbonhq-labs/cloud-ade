@@ -19,7 +19,7 @@ enum TranscribeOutcome: Decodable {
         case "failed":
             let v = try c.nestedContainer(keyedBy: Key.self, forKey: "value")
             self = .failed(try v.decode(String.self, forKey: "message"))
-        case let kind: self = .failed("The server answered \(kind)")
+        case let kind: self = .failed(localized("The server answered {{0}}", kind))
         }
     }
 }
@@ -29,7 +29,7 @@ extension Connection {
     /// Answers the path it landed at, on the server's disk.
     func upload(_ file: URL, name: String) async throws -> String {
         guard var parts = socketURL(url).flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else {
-            throw CarbonError("Not an address: \(url)")
+            throw CarbonError(localized("Not an address: {{0}}", url))
         }
         parts.scheme = parts.scheme == "wss" ? "https" : "http"
         parts.path = "/upload"
@@ -39,7 +39,7 @@ extension Connection {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw CarbonError("The upload was refused (\((response as? HTTPURLResponse)?.statusCode ?? 0))")
+            throw CarbonError(localized("The upload was refused ({{0}})", (response as? HTTPURLResponse)?.statusCode ?? 0))
         }
         return String(decoding: data, as: UTF8.self)
     }
@@ -53,7 +53,7 @@ extension Store {
     /// Uploads a recording and has the server's model read it. A long
     /// dictation, on a model loading cold, can outlast the usual minute.
     func transcribe(_ server: UUID, wav: URL) async throws -> TranscribeOutcome {
-        guard let c = connection(server) else { throw CarbonError("Not connected") }
+        guard let c = connection(server) else { throw CarbonError(localized("Not connected")) }
         let path = try await c.upload(wav, name: "dictation.wav")
         return try await call(server, "transcribe_upload", ["path": .string(path)], timeout: .seconds(300))
     }
@@ -95,7 +95,7 @@ final class Dictations {
         notes[draft] = nil
         guard await AVAudioApplication.requestRecordPermission() else {
             phase[draft] = nil
-            notes[draft] = "Carbon can't use the microphone. Allow it in Settings, under Privacy, Microphone."
+            notes[draft] = localized("Carbon can't use the microphone. Allow it in Settings, under Privacy, Microphone.")
             return
         }
         // Cancelled while the prompt was up: no microphone nothing can stop.
@@ -115,7 +115,7 @@ final class Dictations {
                     AVLinearPCMIsBigEndianKey: false,
                 ])
             r.isMeteringEnabled = true
-            guard r.record() else { throw CarbonError("The microphone would not start") }
+            guard r.record() else { throw CarbonError(localized("The microphone would not start")) }
             recorders[draft] = r
             servers[draft] = server
             since[draft] = Date()
@@ -174,14 +174,14 @@ final class Dictations {
             case .text(let words):
                 store.appendToDraft(draft, words)
                 Haptic.success()
-            case .needsModel: notes[draft] = "\(store.name(of: server)) has no transcription model. Download one in Carbon's settings, under Transcription."
-            case .noAudio: notes[draft] = "No sound reached the microphone."
-            case .empty: notes[draft] = "No words heard."
+            case .needsModel: notes[draft] = localized("{{0}} has no transcription model. Download one in Carbon's settings, under Transcription.", store.name(of: server))
+            case .noAudio: notes[draft] = localized("No sound reached the microphone.")
+            case .empty: notes[draft] = localized("No words heard.")
             case .failed(let message): notes[draft] = sentence(message)
             }
         } catch {
             kept[draft] = url
-            notes[draft] = "Couldn't transcribe: \(error.localizedDescription)"
+            notes[draft] = localized("Couldn't transcribe: {{0}}", error.localizedDescription)
         }
     }
 
@@ -206,7 +206,7 @@ struct DictateButton: View {
                 Image(systemName: "mic")
             }
             .buttonStyle(IconButtonStyle())
-            .accessibilityLabel("Dictate")
+            .accessibilityLabel(localized("Dictate"))
             // The keyboard's own mic is also "Dictate".
             .accessibilityIdentifier("dictate")
         }
@@ -230,7 +230,7 @@ struct DictationBar: View {
             .frame(width: 36, height: 36)
             .accessibilityHidden(true)
             if state == .transcribing {
-                Text("Transcribing…").font(Theme.Font.callout).foregroundStyle(Theme.secondary).shimmer()
+                Text(localized("Transcribing…")).font(Theme.Font.callout).foregroundStyle(Theme.secondary).shimmer()
             } else {
                 RecordingTimer(since: shared.since[draft])
             }
@@ -238,11 +238,11 @@ struct DictationBar: View {
             if state != .transcribing {
                 Button { shared.cancel(draft) } label: { Image(systemName: "xmark") }
                     .buttonStyle(IconButtonStyle())
-                    .accessibilityLabel("Cancel dictation")
+                    .accessibilityLabel(localized("Cancel dictation"))
                 Button { Task { await shared.stop(store, draft: draft) } } label: { Image(systemName: "checkmark") }
                     .buttonStyle(IconButtonStyle(filled: true))
                     .disabled(state != .recording)
-                    .accessibilityLabel("Stop dictation")
+                    .accessibilityLabel(localized("Stop dictation"))
             }
         }
         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
@@ -262,13 +262,13 @@ struct DictationNote: View {
                 Text(note).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if Dictations.shared.kept[draft] != nil {
-                    Button("Retry") { Task { await Dictations.shared.retry(store, draft: draft) } }
+                    Button(localized("Retry")) { Task { await Dictations.shared.retry(store, draft: draft) } }
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.text)
                 }
                 Button { Dictations.shared.dismiss(draft) } label: { Image(systemName: "xmark") }
                     .foregroundStyle(Theme.tertiary)
-                    .accessibilityLabel("Dismiss")
+                    .accessibilityLabel(localized("Dismiss"))
             }
             .font(Theme.Font.meta)
             .buttonStyle(.borderless)

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import * as React from "react"
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire"
 
@@ -185,6 +186,7 @@ function QuestionnairePrevious({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Previous> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+    const tr = useTranslate();
   return (
     <QuestionnairePrimitive.Previous
       data-slot="questionnaire-previous"
@@ -197,7 +199,7 @@ function QuestionnairePrevious({
       )}
       {...props}
     >
-      {children ?? "Previous"}
+      {children ?? tr("Previous")}
     </QuestionnairePrimitive.Previous>
   )
 }
@@ -210,6 +212,7 @@ function QuestionnaireSkip({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Skip> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+    const tr = useTranslate();
   return (
     <QuestionnairePrimitive.Skip
       data-slot="questionnaire-skip"
@@ -222,7 +225,7 @@ function QuestionnaireSkip({
       )}
       {...props}
     >
-      {children ?? "Skip"}
+      {children ?? tr("Skip")}
     </QuestionnairePrimitive.Skip>
   )
 }
@@ -235,6 +238,7 @@ function QuestionnaireNext({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Next> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+    const tr = useTranslate();
   return (
     <QuestionnairePrimitive.Next
       data-slot="questionnaire-next"
@@ -247,7 +251,7 @@ function QuestionnaireNext({
       )}
       {...props}
     >
-      {children ?? "Next"}
+      {children ?? tr("Next")}
     </QuestionnairePrimitive.Next>
   )
 }
@@ -260,6 +264,7 @@ function QuestionnaireSubmit({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Submit> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+    const tr = useTranslate();
   return (
     <QuestionnairePrimitive.Submit
       data-slot="questionnaire-submit"
@@ -272,7 +277,7 @@ function QuestionnaireSubmit({
       )}
       {...props}
     >
-      {children ?? "Submit"}
+      {children ?? tr("Submit")}
     </QuestionnairePrimitive.Submit>
   )
 }

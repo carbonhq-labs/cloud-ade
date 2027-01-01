@@ -35,7 +35,7 @@ html[data-mode="dark"] .chat-scroll {
   max-width: 56rem;
 }
 
-[data-workspace][aria-label="Run on"] {
+[data-workspace][data-machine-picker] {
   & > :is(div, button) + :is(div, button):not(.workspace-checkouts),
   & .workspace-checkouts button + button { margin-top: 2px; }
   & > button, & button[aria-pressed], & .workspace-checkouts button { border-radius: var(--radius-lg); }
@@ -206,8 +206,8 @@ button.activity-line:hover, .work-toggle:enabled:hover { color: var(--foreground
   .thread-shine, .activity-tail > :last-child { animation: none }
 }
 
-nav[aria-label="Board"] .board-sidebar { padding-top: 12px }
-nav[aria-label="Board"] [aria-label="Board"] > h2 { color: var(--foreground); font-size: 14px }
+nav[data-board-nav] .board-sidebar { padding-top: 12px }
+nav[data-board-nav] [data-board-heading] > h2 { color: var(--foreground); font-size: 14px }
 .thread-turn .assistant-prose a:not(.thread-reference) { color: var(--accent-mention) }
 .activity-line > span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 

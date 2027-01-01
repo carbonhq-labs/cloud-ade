@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import AgentRecordsNote from "@/components/AgentRecordsNote";
 import { Button } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
@@ -41,6 +42,7 @@ export default function ProfileStats({
   withoutAgentRecords,
   onAgentRecordsSettings,
 }: ReturnType<typeof useProfileUsage> & { onAgentRecordsSettings?: () => void }) {
+  const tr = useTranslate();
   const details = usage ? ["All machines", "UTC"] : [];
   if (usage && usage.undatedTokens > 0) details.push(`${compactTokens(usage.undatedTokens)} lifetime tokens have no activity date`);
   const status = (
@@ -52,20 +54,20 @@ export default function ProfileStats({
           <AgentRecordsNote inline machines={withoutAgentRecords} onSettings={onAgentRecordsSettings} />
         </>}
       </span>
-      {retry && <Button variant="outline" size="sm" onClick={retry}>Retry</Button>}
+      {retry && <Button variant="outline" size="sm" onClick={retry}>{tr("Retry")}</Button>}
     </div>
   );
   if (!usage) return loading
-    ? <p role="status" className="flex items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner />Loading usage…</p>
+    ? <p role="status" className="flex items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner />{tr("Loading usage…")}</p>
     : status;
   const streaks = activityStreaks(usage.dailyTokens);
   const peak = usage.dailyTokens.reduce((max, [, tokens]) => Math.max(max, tokens), 0);
   const metrics = [
-    { label: "Lifetime tokens", value: compactTokens(usage.lifetimeTokens) },
-    { label: "Peak daily tokens", value: compactTokens(peak) },
-    { label: "Longest turn", value: durationLabel(usage.longestTurnMs) },
-    { label: "Longest streak", value: `${streaks.longest}d` },
-    { label: "Current streak", value: `${streaks.current}d` },
+    { label: tr("Lifetime tokens"), value: compactTokens(usage.lifetimeTokens) },
+    { label: tr("Peak daily tokens"), value: compactTokens(peak) },
+    { label: tr("Longest turn"), value: durationLabel(usage.longestTurnMs) },
+    { label: tr("Longest streak"), value: `${streaks.longest}d` },
+    { label: tr("Current streak"), value: `${streaks.current}d` },
   ];
 
   return (

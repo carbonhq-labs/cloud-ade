@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -42,6 +43,7 @@ export default function CheckpointRail({
   dimmed = false,
   className,
 }: CheckpointRailProps) {
+  const tr = useTranslate();
   const railRef = useRef<HTMLDivElement>(null);
 
   // A long session overflows the rail, so following the transcript has to move
@@ -79,7 +81,7 @@ export default function CheckpointRail({
               <button
                 type="button"
                 data-active={active}
-                aria-label={`Jump to message ${i + 1}`}
+                aria-label={tr("Jump to message {{0}}", i + 1)}
                 aria-current={active ? "true" : undefined}
                 onClick={() => onSelect(checkpoint.key)}
                 className="group flex h-3 w-5 shrink-0 items-center cursor-pointer"

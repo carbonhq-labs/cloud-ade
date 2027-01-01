@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Suspense, useContext, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RefreshCw } from "lucide-react";
@@ -244,6 +245,7 @@ export function MountOnce({ when, children }: { when: boolean; children: React.R
 export const PANEL_MIN = 320;
 
 export function usePanelResize(open: boolean, side: PanelSide, widthKey?: string) {
+  const tr = useTranslate();
   // 32rem, the width this pane opened at before it could be dragged.
   return useResizable({
     // ponytail: one key per session, never pruned; ~60 bytes each, sweep on
@@ -252,7 +254,7 @@ export function usePanelResize(open: boolean, side: PanelSide, widthKey?: string
     initial: 512,
     min: PANEL_MIN,
     edge: side === "left" ? "right" : "left",
-    label: "Resize the panel",
+    label: tr("Resize the panel"),
     // Dropped while closed, for the sidebar's reason: this pane hides rather
     // than unmounting, so it would go on holding width the sidebar could not
     // bid for while nothing of it is on screen.
@@ -273,6 +275,7 @@ export default function RightPanel({
   side = "right",
   children,
 }: RightPanelProps) {
+  const tr = useTranslate();
   const { style, handle } = usePanelResize(open, side, widthKey);
   const handleSlot = useContext(PanelHandleSlot);
 
@@ -331,7 +334,7 @@ export default function RightPanel({
                   active={tab === value}
                   onClick={() => onTabChange(value)}
                 >
-                  {PANEL_LABELS[value]}
+                  {tr(PANEL_LABELS[value])}
                 </TabButton>
               ))}
             </div>
@@ -380,6 +383,7 @@ export default function RightPanel({
 }
 
 export function PanelRefreshButton({ onRefresh, loading }: NonNullable<RightPanelProps["refresh"]>) {
+  const tr = useTranslate();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -388,13 +392,13 @@ export function PanelRefreshButton({ onRefresh, loading }: NonNullable<RightPane
           size="icon-sm"
           className="text-muted-foreground/60 hover:text-muted-foreground"
           onClick={onRefresh}
-          aria-label="Refresh"
+          aria-label={tr("Refresh")}
         >
           <RefreshCw className={cn("size-3", loading && "animate-spin")} />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="left">
-        Refresh
+        {tr("Refresh")}
         <ShortcutKeys ids={["panel.refresh"]} />
       </TooltipContent>
     </Tooltip>

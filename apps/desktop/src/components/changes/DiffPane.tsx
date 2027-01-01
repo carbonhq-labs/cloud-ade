@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import type { CSSProperties } from "react";
 import { Columns2, Rows3 } from "lucide-react";
 
@@ -66,6 +67,7 @@ export default function DiffPane({
   /// wants a file picked, the other wants a commit opened first.
   empty: string;
 }) {
+  const tr = useTranslate();
   // Split by default, which is also the library's own default and what anyone
   // arriving from another git client expects. Stored, because it is a way of
   // reading rather than a property of the file being read.
@@ -107,7 +109,7 @@ export default function DiffPane({
         </span>
 
         {file.binary ? (
-          <span className="text-muted-foreground">binary</span>
+          <span className="text-muted-foreground">{tr("binary")}</span>
         ) : (
           <Counts added={file.added} removed={file.removed} />
         )}
@@ -137,8 +139,8 @@ const EMPTY_FILE: ChangedFile = {
 };
 
 const STYLES: { value: DiffStyle; label: string; Icon: typeof Columns2 }[] = [
-  { value: "split", label: "Split view", Icon: Columns2 },
-  { value: "unified", label: "Unified view", Icon: Rows3 },
+  { value: "split", get label() { return translate("Split view"); }, Icon: Columns2 },
+  { value: "unified", get label() { return translate("Unified view"); }, Icon: Rows3 },
 ];
 
 
@@ -153,9 +155,10 @@ function Body({
   error: string | null;
   diffStyle: DiffStyle;
 }) {
+  const tr = useTranslate();
   if (file.binary) return <Note text={unreadableText("binary")} />;
   if (error) return <Note text={error} error />;
-  if (!versions) return <Note text="Loading…" />;
+  if (!versions) return <Note text={tr("Loading…")} />;
   if (versions.unreadable) return <Note text={unreadableText(versions.unreadable)} />;
 
   // A deletion's new side is null, which the viewer reads as an empty file and

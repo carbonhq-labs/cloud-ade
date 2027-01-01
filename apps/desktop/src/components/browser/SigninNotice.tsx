@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type FormEvent } from "react";
 import { KeyRound, X } from "lucide-react";
 
@@ -29,6 +30,7 @@ export default function SigninNotice({ tab }: { tab: number | undefined }) {
 const row = "flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-card px-3 py-1 text-ui";
 
 function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer"]> }) {
+  const tr = useTranslate();
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [known] = useState(!!offer.replaces);
@@ -45,19 +47,19 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
   };
   const site = siteName(offer.origin);
   return (
-    <form onSubmit={save} aria-label={`Password for ${site}`} className={`ph-no-capture ${row}`}>
+    <form onSubmit={save} aria-label={tr("Password for {{0}}", site)} className={`ph-no-capture ${row}`}>
       <KeyRound aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span role="status" className="min-w-0 truncate">
-          {offer.provider ? "Remember " : offer.replaces ? "Update password for " : "Save password for "}
+          {offer.provider ? tr("Remember ") : offer.replaces ? tr("Update password for ") : tr("Save password for ")}
           <span className="font-medium">{site}</span>
-          {offer.provider && ` uses ${offer.provider}`}?
+          {offer.provider && tr(" uses {{0}}", offer.provider)}?
         </span>
         <div className="flex min-w-0 flex-1 basis-64 items-center gap-2">
           <Input
             name="username"
-            aria-label={offer.provider ? "Account" : "Username"}
-            placeholder={offer.provider ? `${offer.provider} account` : "Username"}
+            aria-label={offer.provider ? tr("Account") : tr("Username")}
+            placeholder={offer.provider ? tr("{{0}} account", offer.provider) : tr("Username")}
             defaultValue={offer.username}
             // A new password for a login already saved is that login's. One the
             // reader typed the name of can still be named otherwise.
@@ -66,15 +68,15 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
             spellCheck={false}
             className="h-7 min-w-20 flex-1"
           />
-          <Button type="submit" size="sm" disabled={busy}>{offer.replaces ? "Update" : "Save"}</Button>
+          <Button type="submit" size="sm" disabled={busy}>{offer.replaces ? tr("Update") : tr("Save")}</Button>
           {!offer.replaces && (
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => answer({ kind: "never", offer: offer.id })}>
-              Never
+              {tr("Never")}
             </Button>
           )}
         </div>
       </div>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Not now" disabled={busy} onClick={() => answer({ kind: "dismiss", offer: offer.id })}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Not now")} disabled={busy} onClick={() => answer({ kind: "dismiss", offer: offer.id })}>
         <X />
       </Button>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}
@@ -83,6 +85,7 @@ function SaveRow({ tab, offer }: { tab: number; offer: NonNullable<Signin["offer
 }
 
 function FillRow({ signin }: { signin: Signin }) {
+  const tr = useTranslate();
   const [problem, setProblem] = useState<string | null>(null);
   const fill = (login: SavedLogin) => {
     setProblem(null);
@@ -93,22 +96,22 @@ function FillRow({ signin }: { signin: Signin }) {
   const services = signin.logins.filter((login) => login.provider);
   const logins = signin.logins.filter((login) => !login.provider);
   return (
-    <div role="group" aria-label={`Saved logins for ${siteName(signin.origin)}`} className={`ph-no-capture ${row}`}>
+    <div role="group" aria-label={tr("Saved logins for {{0}}", siteName(signin.origin))} className={`ph-no-capture ${row}`}>
       <KeyRound aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <div className="flex max-h-24 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto">
-        {logins.length > 0 && <span>Fill {signin.fields === "code" ? "code" : "password"} for</span>}
+        {logins.length > 0 && <span>{tr("Fill")} {signin.fields === "code" ? tr("code") : tr("password")} {tr("for")}</span>}
         {logins.map((login) => (
           <Button key={login.id} type="button" variant="outline" size="sm" className="max-w-full" onClick={() => fill(login)}>
-            <span className="truncate">{login.username || "No username"}</span>
+            <span className="truncate">{login.username || tr("No username")}</span>
           </Button>
         ))}
         {services.map((login) => (
           <span key={login.id} className="min-w-0 truncate text-muted-foreground">
-            You sign in with {login.provider}{login.username && ` as ${login.username}`}
+            {tr("You sign in with")} {login.provider}{login.username && tr(" as {{0}}", login.username)}
           </span>
         ))}
       </div>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="Hide saved passwords" onClick={() => hideLogins(signin, "another site")}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={tr("Hide saved passwords")} onClick={() => hideLogins(signin, "another site")}>
         <X />
       </Button>
       {problem && <p role="alert" className="basis-full text-destructive">{problem}</p>}

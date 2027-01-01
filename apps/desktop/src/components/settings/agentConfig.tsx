@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { pathBasename, relativePath } from "@/lib/paths";
 import type { ReactNode } from "react";
 
@@ -54,16 +55,17 @@ export function baseName(path: string): string {
 /// in a tooltip. Marks rather than names, since a group is often read by three
 /// or four agents and their names would push the path off the line.
 export function Readers({ harnesses }: { harnesses: Harness[] }) {
+  const tr = useTranslate();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="flex shrink-0 items-center gap-1 text-muted-foreground" aria-label={`Loaded by ${listNames(harnesses)}`}>
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground" aria-label={tr("Loaded by {{0}}", listNames(harnesses))}>
           {harnesses.map((h) => (
             <AgentIcon key={h} harness={h} className="size-3.5" />
           ))}
         </span>
       </TooltipTrigger>
-      <TooltipContent>Loaded by {listNames(harnesses)}</TooltipContent>
+      <TooltipContent>{tr("Loaded by")} {listNames(harnesses)}</TooltipContent>
     </Tooltip>
   );
 }

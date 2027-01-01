@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useState, type ComponentType, type SVGProps } from "react";
 import {
   Hand2Glyph18,
@@ -31,10 +32,10 @@ import type { ApprovalPolicy, Harness } from "@/types/events";
 /// removed — it applied edits without asking while still asking about
 /// commands, a promise too narrow to fit on a button beside `auto`.
 const MODES: { id: ApprovalPolicy; label: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
-  { id: "bypassPermissions", label: "Full access", icon: ShieldSlashGlyph18 },
-  { id: "manual", label: "Ask", icon: Hand2Glyph18 },
-  { id: "plan", label: "Plan", icon: TasksGlyph18 },
-  { id: "auto", label: "Auto", icon: ShieldCheckGlyph18 },
+  { id: "bypassPermissions", get label() { return translate("Full access"); }, icon: ShieldSlashGlyph18 },
+  { id: "manual", get label() { return translate("Ask"); }, icon: Hand2Glyph18 },
+  { id: "plan", get label() { return translate("Plan"); }, icon: TasksGlyph18 },
+  { id: "auto", get label() { return translate("Auto"); }, icon: ShieldCheckGlyph18 },
 ];
 
 /// Whether this harness has a stance worth picking between.
@@ -59,6 +60,7 @@ export default function PermissionSelector({
   /// A turn is running and this harness cannot change stance under it.
   locked?: boolean;
 }) {
+  const tr = useTranslate();
   // Hidden rather than disabled: a dead entry in a four-item menu reads as a
   // bug, where a shorter menu reads as this harness having fewer stances.
   const modes = MODES.filter((m) => honoursMode(harness, m.id));
@@ -97,10 +99,10 @@ export default function PermissionSelector({
                 // would otherwise turn to foreground.
                 bypass && "text-destructive hover:text-destructive aria-expanded:text-destructive",
               )}
-              aria-label="Switch permission"
+              aria-label={tr("Switch permission")}
             >
               {selected && <selected.icon aria-hidden />}
-              {selected?.label ?? "Permissions"}
+              {selected?.label ?? tr("Permissions")}
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
@@ -108,7 +110,7 @@ export default function PermissionSelector({
             more often than a mode most sessions set once and leave. Effort took
             the chord first and gave it up to the model for the same reason. */}
         <TooltipContent side="top">
-          {locked ? "Permission can't be changed mid-turn" : "Switch permission"}
+          {locked ? tr("Permission can't be changed mid-turn") : tr("Switch permission")}
         </TooltipContent>
       </Tooltip>
 

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import WorkspaceBackdrop from "@/components/home/WorkspaceBackdrop";
 import { createPortal } from "react-dom";
 import { setBrowserSidebarRect } from "@/lib/browser";
@@ -119,6 +120,7 @@ export default function AppShell({
   float,
   children,
 }: AppShellProps) {
+  const tr = useTranslate();
   const [previousLayout, setPreviousLayout] = useState({ sidebarMode, pageOpen });
   const [sidebarMotion, setSidebarMotion] = useState(false);
   if (previousLayout.sidebarMode !== sidebarMode || previousLayout.pageOpen !== pageOpen) {
@@ -207,14 +209,14 @@ export default function AppShell({
                   <div className="conversation-content">
                     <div className="conversation-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
                     {summary && !summaryDocked && <aside key={summaryKey} className="conversation-summary" data-state={summaryOpen ? "open" : "closed"}
-                      aria-label="Conversation summary" aria-hidden={!summaryOpen} inert={!summaryOpen}>{summary}</aside>}
+                      aria-label={tr("Conversation summary")} aria-hidden={!summaryOpen} inert={!summaryOpen}>{summary}</aside>}
                   </div>
                   {float}
                 </div>
                 <div className="conversation-footer shrink-0">{footer}</div>
               </div>
               {summary && summaryDocked && <aside key={summaryKey} className="conversation-rail" data-state={summaryOpen ? "open" : "closed"}
-                aria-label="Conversation summary" aria-hidden={!summaryOpen} inert={!summaryOpen}>
+                aria-label={tr("Conversation summary")} aria-hidden={!summaryOpen} inert={!summaryOpen}>
                 {/* Stands where the panel would, as the sidebar's strip mirrored: same fill, a hairline toward the chat. */}
                 <div className="conversation-rail-body border-l border-hairline bg-surface-frame/50">{summary}</div>
               </aside>}

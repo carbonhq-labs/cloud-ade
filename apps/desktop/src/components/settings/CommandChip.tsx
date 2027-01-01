@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { CheckOutline18, CopyOutline18 } from "@/components/icons/nucleo";
 
 import { useCopied } from "@/hooks/useCopied";
@@ -8,6 +9,7 @@ import { cn } from "@/lib/utils";
 /// Full width by default, so the line has room to be read whole. Beside a
 /// button in a row, pass `flex-1` to share the row instead of pushing it off.
 export default function CommandChip({ command, className }: { command: string; className?: string }) {
+  const tr = useTranslate();
   const [copied, copy] = useCopied();
 
   return (
@@ -20,7 +22,7 @@ export default function CommandChip({ command, className }: { command: string; c
       <code className="flex-1 truncate font-mono text-code text-foreground">{command}</code>
       <button
         type="button"
-        aria-label={`Copy ${command}`}
+        aria-label={tr("Copy {{0}}", command)}
         onClick={() => void copy(command)}
         className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >

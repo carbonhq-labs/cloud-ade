@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -16,6 +17,7 @@ function period(days: number) {
 }
 
 export default function SessionExpirySettings() {
+  useLanguage();
   const [saved, setSaved] = useState<number | null>(null);
   const [input, setInput] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -29,7 +31,7 @@ export default function SessionExpirySettings() {
     let current = true;
     invoke<number>("session_expiry")
       .then(value => { if (current) setSaved(value); })
-      .catch(() => { if (current) setError("Couldn’t load session expiry."); });
+      .catch(() => { if (current) setError(tr("Couldn’t load session expiry.")); });
     return () => { current = false; };
   }, [retry]);
 
@@ -39,7 +41,7 @@ export default function SessionExpirySettings() {
     const timer = setTimeout(() => {
       invoke<Preview>("preview_session_expiry", { days })
         .then(value => { if (current) setPreview(value); })
-        .catch(() => { if (current) setError("Couldn’t check sessions. Try again."); });
+        .catch(() => { if (current) setError(tr("Couldn’t check sessions. Try again.")); });
     }, 250);
     return () => { current = false; clearTimeout(timer); };
   }, [days, valid, retry]);
@@ -58,25 +60,25 @@ export default function SessionExpirySettings() {
       setSaved(value);
       edit(null);
     } catch {
-      setError("Couldn’t save session expiry. Try again.");
+      setError(tr("Couldn’t save session expiry. Try again."));
     } finally {
       setSaving(false);
     }
   }
 
   const failure = error && <span role="alert" className="text-destructive">{error}</span>;
-  const again = <Button size="sm" variant="outline" onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</Button>;
+  const again = <Button size="sm" variant="outline" onClick={() => { setError(""); setRetry(n => n + 1); }}>{tr("Retry")}</Button>;
 
   return <section className="settings-section" data-setting="Session expiry">
-    <h2>Session expiry</h2>
+    <h2>{tr("Session expiry")}</h2>
     <div className="settings-card settings-rows">
       <SettingRow label="Automatically delete settled sessions" id="session-expiry" asGroup
-        description={input === null && failure || "On this server only. Time starts when a session settles and resets with activity."}>
-        {saved === null ? error ? again : "Loading…" : <>
-          <span>{saved ? `After ${period(saved)}` : "Never"}</span>
-          {saved > 0 && <Button size="sm" variant="ghost" disabled={saving} onClick={() => void save(0)}>Turn off</Button>}
+        description={input === null && failure || tr("On this server only. Time starts when a session settles and resets with activity.")}>
+        {saved === null ? error ? again : tr("Loading…") : <>
+          <span>{saved ? tr("After {{0}}", period(saved)) : tr("Never")}</span>
+          {saved > 0 && <Button size="sm" variant="ghost" disabled={saving} onClick={() => void save(0)}>{tr("Turn off")}</Button>}
           <Button size="sm" variant="outline" disabled={saving} onClick={() => edit(String(saved || 30))}>
-            {saved ? "Change…" : "Set up…"}
+            {saved ? tr("Change…") : tr("Set up…")}
           </Button>
         </>}
       </SettingRow>
@@ -84,40 +86,40 @@ export default function SessionExpirySettings() {
     <AlertDialog open={input !== null} onOpenChange={open => { if (!open && !saving) edit(null); }}>
       <AlertDialogContent className="max-w-112">
         <AlertDialogHeader>
-          <AlertDialogTitle>Automatically delete settled sessions?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Automatically delete settled sessions?")}</AlertDialogTitle>
           <AlertDialogDescription>
-            Every hour, Carbon permanently deletes eligible sessions on this server, including transcripts, chat artifacts and Carbon’s copies of pi chats. Project files, shared media, saved drafts and usage totals stay.
+            {tr("Every hour, Carbon permanently deletes eligible sessions on this server, including transcripts, chat artifacts and Carbon’s copies of pi chats. Project files, shared media, saved drafts and usage totals stay.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex items-center gap-2 text-ui">
-          Delete after
-          <Input className="w-20" type="number" min={1} max={3650} step={1} aria-label="Days since settlement or activity"
+          {tr("Delete after")}
+          <Input className="w-20" type="number" min={1} max={3650} step={1} aria-label={tr("Days since settlement or activity")}
             value={input ?? ""} disabled={saving} onChange={event => edit(event.target.value)} />
-          days
+          {tr("days")}
         </label>
         <div className="space-y-2 text-ui">
           <p aria-live="polite">
-            {!valid ? "Enter a whole number from 1 to 3,650." : preview
-              ? `${preview.eligible} of ${preview.settled} settled sessions qualify now. Carbon checks again before deleting.`
-              : !error && "Checking settled sessions…"}
+            {!valid ? tr("Enter a whole number from 1 to 3,650.") : preview
+              ? tr("{{0}} of {{1}} settled sessions qualify now. Carbon checks again before deleting.", preview.eligible, preview.settled)
+              : !error && tr("Checking settled sessions…")}
           </p>
           {!!preview?.titles?.length && <details>
-            <summary className="cursor-pointer">Review sessions · {formatBytes(preview.logs)} in transcripts</summary>
+            <summary className="cursor-pointer">{tr("Review sessions ·")} {formatBytes(preview.logs)} {tr("in transcripts")}</summary>
             <ul className="max-h-32 overflow-y-auto py-1 wrap-anywhere">
-              {preview.titles.map((title, i) => <li key={i}>{title || "Untitled thread"}</li>)}
+              {preview.titles.map((title, i) => <li key={i}>{title || tr("Untitled thread")}</li>)}
             </ul>
-            {preview.eligible > preview.titles.length && <p>And {preview.eligible - preview.titles.length} more</p>}
+            {preview.eligible > preview.titles.length && <p>{tr("And")} {preview.eligible - preview.titles.length} {tr("more")}</p>}
           </details>}
           <p className="text-muted-foreground">
-            Carbon skips active, pinned, unread and undated sessions, crews, drafts, queued work, linked canvases, worktrees and sessions with attachments or recordings. Dirty or unverified Git checkouts stay too.
+            {tr("Carbon skips active, pinned, unread and undated sessions, crews, drafts, queued work, linked canvases, worktrees and sessions with attachments or recordings. Dirty or unverified Git checkouts stay too.")}
           </p>
           {failure}
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={saving}>{tr("Cancel")}</AlertDialogCancel>
           {error && !preview ? again : <AlertDialogAction destructive disabled={saving || !valid || !preview || saved === days}
             onClick={event => { event.preventDefault(); void save(days); }}>
-            {saving ? "Saving…" : "Enable automatic deletion"}
+            {saving ? tr("Saving…") : tr("Enable automatic deletion")}
           </AlertDialogAction>}
         </AlertDialogFooter>
       </AlertDialogContent>

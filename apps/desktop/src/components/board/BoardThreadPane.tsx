@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { Check, CircleAlert, Hash, Undo2, X } from "lucide-react";
 
@@ -29,18 +30,19 @@ export function BoardThreadPane({ thread, mentions, onReply, onClose, onLink, on
   onRetry?: () => void;
   postingNotice?: ReactNode;
 }) {
+  const tr = useTranslate();
   const { root, replies } = thread;
   const [settleError, setSettleError] = useState<string | null>(null);
   return (
-    <section className="board-thread" aria-label="Thread" data-board-drop>
+    <section className="board-thread" aria-label={tr("Thread")} data-board-drop>
       <header className="board-thread-header">
         <Hash className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{root.channel} #{root.id}</span>
         <ThreadSettleButton key={root.id} root={root} disabled={disabled || archived} onError={setSettleError} onSettle={onSettle} />
-        <HeaderIconButton label="Close thread" onClick={onClose}><X /></HeaderIconButton>
+        <HeaderIconButton label={tr("Close thread")} onClick={onClose}><X /></HeaderIconButton>
       </header>
       <div className="board-thread-scroll" key={root.id}>
-        <h2>{title || root.task?.title || root.labels.title || root.text.trim().split("\n")[0]?.replace(/^#+\s+/, "") || "Thread"}</h2>
+        <h2>{title || root.task?.title || root.labels.title || root.text.trim().split("\n")[0]?.replace(/^#+\s+/, "") || tr("Thread")}</h2>
         {!!Object.keys(root.labels).length && <div className="board-chips board-thread-labels">
           {Object.entries(root.labels).map(([key, value]) => <span className="board-chip" key={key}>{key}={value}</span>)}
         </div>}
@@ -50,16 +52,16 @@ export function BoardThreadPane({ thread, mentions, onReply, onClose, onLink, on
         {error && <div className="board-thread-error" role="alert">
           <CircleAlert className="size-4 shrink-0" />
           <span>{error}</span>
-          {onRetry && <button type="button" className="ml-auto underline" onClick={onRetry}>Retry</button>}
+          {onRetry && <button type="button" className="ml-auto underline" onClick={onRetry}>{tr("Retry")}</button>}
         </div>}
         {!archived && postingNotice}
         {settleError && <p role="alert" className="text-sm text-destructive">{settleError}</p>}
         {archived ? (
-          <p role="status" className="text-sm text-muted-foreground">Archived. This thread reads only.</p>
+          <p role="status" className="text-sm text-muted-foreground">{tr("Archived. This thread reads only.")}</p>
         ) : root.labels["carbon.ask"] === "secret" ? (
-          <p className="mt-3 text-ui text-muted-foreground">This card takes no replies. Provide the secret on the card, or deny it there.</p>
+          <p className="mt-3 text-ui text-muted-foreground">{tr("This card takes no replies. Provide the secret on the card, or deny it there.")}</p>
         ) : root.settled ? (
-          <p role="status" className="text-sm text-muted-foreground">Thread settled. Unsettle it to reply.</p>
+          <p role="status" className="text-sm text-muted-foreground">{tr("Thread settled. Unsettle it to reply.")}</p>
         ) : (
           <ReplyBox root={root.id} channel={root.channel} mentions={mentions} onReply={onReply} disabled={disabled} mentionRequest={mentionRequest} />
         )}
@@ -74,6 +76,7 @@ export function ThreadSettleButton({ root, disabled, onError, onSettle = setThre
   onError: (message: string | null) => void;
   onSettle?: SetThreadSettled;
 }) {
+  const tr = useTranslate();
   const [pending, setPending] = useState(false);
   if ("carbon.ask" in root.labels) return null;
 
@@ -90,21 +93,22 @@ export function ThreadSettleButton({ root, disabled, onError, onSettle = setThre
   }
 
   return (
-    <HeaderIconButton label={root.settled ? "Unsettle thread" : "Settle thread"} disabled={disabled || pending} onClick={toggleSettled}>
+    <HeaderIconButton label={root.settled ? tr("Unsettle thread") : tr("Settle thread")} disabled={disabled || pending} onClick={toggleSettled}>
       {root.settled ? <Undo2 /> : <Check />}
     </HeaderIconButton>
   );
 }
 
 function ReplyBox({ root, channel, mentions, onReply, disabled, mentionRequest }: Pick<Parameters<typeof BoardThreadPane>[0], "mentions" | "onReply" | "disabled" | "mentionRequest"> & { root: string; channel: string }) {
+  const tr = useTranslate();
   const [alsoPost, setAlsoPost] = useState(false);
   return (
     <div className="board-thread-reply">
-      <BoardComposer placeholder="Reply…" draftKey={`board-thread:${channel}:${root}`} mentions={mentions} disabled={disabled} mentionRequest={mentionRequest}
+      <BoardComposer placeholder={tr("Reply…")} draftKey={`board-thread:${channel}:${root}`} mentions={mentions} disabled={disabled} mentionRequest={mentionRequest}
         onSend={async (text, _labels, attachments) => { await onReply(text, alsoPost, attachments); setAlsoPost(false); }} />
       <label className="board-also-post">
         <input type="checkbox" checked={alsoPost} disabled={disabled} onChange={(event) => setAlsoPost(event.currentTarget.checked)} />
-        Also post to {channel}
+        {tr("Also post to")} {channel}
       </label>
     </div>
   );

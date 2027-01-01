@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState } from "react";
 import { Laptop, Server, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function describeMachine(path: string, servers: ServerInfo[]): Machine {
 }
 
 export function MachineAction({ machine }: { machine: Machine }) {
+  const tr = useTranslate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const waking = busy || machine.waking;
@@ -51,7 +53,7 @@ export function MachineAction({ machine }: { machine: Machine }) {
           finally { setBusy(false); }
         }}
         className="h-[26px] min-w-14 rounded-full bg-card transition-colors duration-150 ease-out active:not-aria-[haspopup]:translate-y-0">
-        {waking ? "Waking…" : "Wake"}
+        {waking ? tr("Waking…") : tr("Wake")}
       </Button>
       {error && !machine.reason && <span role="alert" className="basis-full px-2 text-xs break-words text-destructive">{error}</span>}
     </>

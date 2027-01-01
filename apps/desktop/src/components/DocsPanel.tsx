@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Eye, Loader2, Pencil, X } from "lucide-react";
 
@@ -72,6 +73,7 @@ export default function DocsPanel({
   /// composer, where it selects to the start of the line.
   active: boolean;
 }) {
+  const tr = useTranslate();
   const { docs, activePath } = useDocs(sessionId);
   useDocWatcher(sessionId);
   // Named by path rather than held as the doc, so the dialog cannot go on
@@ -144,7 +146,7 @@ export default function DocsPanel({
             {current.body.status === "ready" && current.body.saving && (
               <Loader2 className="animate-spin" />
             )}
-            Save
+            {tr("Save")}
           </Button>
         )}
 
@@ -190,6 +192,7 @@ function Chip({
   onSelect: () => void;
   onClose: () => void;
 }) {
+  const tr = useTranslate();
   const { name } = splitPath(doc.path);
   const saving = doc.body.status === "ready" && doc.body.saving;
   const stale = doc.body.status === "ready" && doc.body.stale;
@@ -229,7 +232,7 @@ function Chip({
               until then. */}
           {isDirty(doc) && (
             <span
-              aria-label={stale ? "Unsaved, and changed on disk" : "Unsaved"}
+              aria-label={stale ? tr("Unsaved, and changed on disk") : tr("Unsaved")}
               className={cn(
                 "size-1.5 shrink-0 rounded-full",
                 stale ? "bg-accent-command" : "bg-current",
@@ -246,7 +249,7 @@ function Chip({
             type="button"
             onClick={onClose}
             disabled={saving}
-            aria-label={`Close ${name}`}
+            aria-label={tr("Close {{0}}", name)}
             className="shrink-0 rounded-sm p-0.5 opacity-60 transition-opacity hover:opacity-100 disabled:pointer-events-none disabled:opacity-30"
           >
             <X className="size-3" strokeWidth={1.5} />
@@ -267,8 +270,8 @@ function Chip({
 }
 
 const MODES: { value: DocMode; label: string; Icon: typeof Eye }[] = [
-  { value: "view", label: "Read", Icon: Eye },
-  { value: "edit", label: "Edit", Icon: Pencil },
+  { value: "view", get label() { return translate("Read"); }, Icon: Eye },
+  { value: "edit", get label() { return translate("Edit"); }, Icon: Pencil },
 ];
 
 /// What the reader has to settle before the body means anything.
@@ -286,6 +289,7 @@ const MODES: { value: DocMode; label: string; Icon: typeof Eye }[] = [
 /// the file underneath them — and red on one of a matched pair says the other is
 /// safe.
 function Strip({ sessionId, doc }: { sessionId: string | null; doc: Doc }) {
+  const tr = useTranslate();
   if (doc.body.status !== "ready") return null;
   const { stale, saveError } = doc.body;
   if (!stale && !saveError) return null;
@@ -295,17 +299,17 @@ function Strip({ sessionId, doc }: { sessionId: string | null; doc: Doc }) {
       {stale && (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 text-muted-foreground">
-            This file changed on disk since you opened it.
+            {tr("This file changed on disk since you opened it.")}
           </span>
           <Button size="sm" variant="outline" onClick={() => reloadDoc(sessionId, doc.path)}>
-            Discard my edits
+            {tr("Discard my edits")}
           </Button>
           <Button
             size="sm"
             variant="outline"
             onClick={() => void saveDoc(sessionId, doc.path, { force: true })}
           >
-            Overwrite
+            {tr("Overwrite")}
           </Button>
         </div>
       )}
@@ -315,10 +319,11 @@ function Strip({ sessionId, doc }: { sessionId: string | null; doc: Doc }) {
 }
 
 function Body({ sessionId, doc }: { sessionId: string | null; doc: Doc }) {
+  const tr = useTranslate();
   if (doc.body.status === "loading") {
     return (
       <p className="px-3 py-2 text-ui text-muted-foreground">
-        Reading the file…
+        {tr("Reading the file…")}
       </p>
     );
   }
@@ -401,6 +406,7 @@ function CloseConfirm({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const tr = useTranslate();
   return (
     <AlertDialog
       open={path !== null}
@@ -408,19 +414,18 @@ function CloseConfirm({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Close without saving?</AlertDialogTitle>
+          <AlertDialogTitle>{tr("Close without saving?")}</AlertDialogTitle>
           <AlertDialogDescription>
             <span className="font-medium text-foreground">
               {path && splitPath(path).name}
             </span>{" "}
-            has unsaved edits. Closing it here discards them. The file on disk
-            is untouched.
+            {tr("has unsaved edits. Closing it here discards them. The file on disk is untouched.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel>{tr("Keep editing")}</AlertDialogCancel>
           <AlertDialogAction destructive onClick={onConfirm}>
-            Discard edits
+            {tr("Discard edits")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

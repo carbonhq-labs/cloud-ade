@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { fixedChoice, useSettingReport } from "@/lib/settingReport";
 import AppearanceSettings from "./settings/AppearanceSettings";
 import { useImportProgress } from "@/lib/sessionImports";
@@ -186,6 +187,7 @@ export default function SettingsPage({
   /// Opens an archived Board channel on the Atoms page, to read it.
   onOpenBoardChannel?: (path: string) => void;
 }) {
+  const tr = useTranslate();
   const transcription = useTranscriptionSettings(open);
   const { overview, w } = useCloudAccount(true);
   const split = !!(overview?.hosted || overview?.sandbox);
@@ -211,14 +213,14 @@ export default function SettingsPage({
             <DesktopSettings><OpenFilesRow /></DesktopSettings>
             <InputSettings>
               {transcription.unavailable
-                ? <SettingRow asGroup id="no-microphone" label="Microphone" description="Couldn’t read audio devices on this computer.">
-                    <Button size="sm" variant="outline" onClick={transcription.refresh}>Retry</Button>
+                ? <SettingRow asGroup id="no-microphone" label="Microphone" description={tr("Couldn’t read audio devices on this computer.")}>
+                    <Button size="sm" variant="outline" onClick={transcription.refresh}>{tr("Retry")}</Button>
                   </SettingRow>
                 : <MicrophoneRow status={transcription.status} onSelectDevice={transcription.selectDevice} />}
             </InputSettings>
             <Section title="Workspace">
               <AutoHideRow
-                label="Auto-hide side tabs outside Chat"
+                label={tr("Auto-hide side tabs outside Chat")}
                 checked={autoHidePanel}
                 onChange={onAutoHidePanelChange}
               />
@@ -251,7 +253,7 @@ export default function SettingsPage({
               <SettingRow
                 id="beta-updates"
                 label="Beta updates"
-                description="Get early releases before they’re fully tested."
+                description={tr("Get early releases before they’re fully tested.")}
               >
                 <Switch
                   id="beta-updates"
@@ -346,6 +348,7 @@ export default function SettingsPage({
 /// The chords only — zoom has no control of its own. It scales the whole
 /// window on top of the two font sizes above it.
 function ZoomRow() {
+  const tr = useTranslate();
   const id = useId();
   useShortcutOverrides();
   const hints = (
@@ -360,12 +363,12 @@ function ZoomRow() {
       id={id}
       asGroup
       label="Zoom"
-      description="Makes text and everything else larger or smaller."
+      description={tr("Makes text and everything else larger or smaller.")}
     >
       <span className="flex flex-wrap items-center gap-3 text-ui text-muted-foreground">
         {hints.map(([word, chord]) => (
           <span key={chord} className="flex items-center gap-1.5">
-            {word} <ShortcutKeys ids={[chord]} />
+            {tr(word)} <ShortcutKeys ids={[chord]} />
           </span>
         ))}
       </span>
@@ -385,6 +388,7 @@ function ZoomRow() {
 /// Drawn disabled rather than hidden wherever it cannot apply, since the
 /// sentence underneath explains why a list without editors cannot change anything.
 function OpenFilesRow() {
+  const tr = useTranslate();
   const id = useId();
   const [stored, setStored] = useLocalStorage<string | null>(OPEN_FILE_KEY, null);
   // `null` until the first read lands, so an empty list can still mean "this
@@ -408,7 +412,7 @@ function OpenFilesRow() {
   const editors = choices.filter((app) => app.kind === "editor");
 
   const unavailable = apps !== null && editors.length === 0
-    ? `No editor Carbon knows about is installed, so filenames open in ${FILE_MANAGER}.`
+    ? tr("No editor Carbon knows about is installed, so filenames open in {{0}}.", FILE_MANAGER)
     : null;
 
   return (
@@ -417,7 +421,7 @@ function OpenFilesRow() {
       label="Open files in"
       description={
         unavailable ??
-        "Editor for local files. Markdown opens in the panel."
+        tr("Editor for local files. Markdown opens in the panel.")
       }
     >
       {/* Opening the menu re-reads the list — see `refresh`. */}
@@ -438,7 +442,7 @@ function OpenFilesRow() {
               {/* "None" rather than "Finder" where nothing was detected: off
                   macOS the reveal is some other file manager, and naming
                   Finder there would be a control lying about what it does. */}
-              <span className="truncate">{pick?.name ?? "None"}</span>
+              <span className="truncate">{pick?.name ?? tr("None")}</span>
             </span>
             <ChevronDownOutline18 className="size-3 shrink-0 opacity-60" />
           </Button>
@@ -570,21 +574,22 @@ function UpdatesRow({
   onCheck: () => void;
   onInstall: () => void;
 }) {
+  const tr = useTranslate();
   const id = useId();
   const ready = status?.state === "ready";
   const downloading = status?.state === "downloading";
 
   const label = ready
-    ? `Restart to update (v${status.version})`
+    ? tr("Restart to update (v{{0}})", status.version)
     : downloading
-      ? `Downloading${status.percent === null ? "…" : ` ${status.percent}%`}`
+      ? tr("Downloading{{0}}", status.percent === null ? "…" : ` ${status.percent}%`)
       : manual === "checking"
-        ? "Checking…"
+        ? tr("Checking…")
         : manual === "up_to_date"
-          ? "Up to date"
+          ? tr("Up to date")
           : manual === "failed"
-            ? "Couldn't check"
-            : "Check for updates";
+            ? tr("Couldn't check")
+            : tr("Check for updates");
 
   const button = (
     <Button
@@ -616,7 +621,7 @@ function UpdatesRow({
         <Tooltip>
           <TooltipTrigger asChild>{button}</TooltipTrigger>
           <TooltipContent side="top">
-            Waiting for the running turn to finish.
+            {tr("Waiting for the running turn to finish.")}
           </TooltipContent>
         </Tooltip>
       ) : (
@@ -627,13 +632,14 @@ function UpdatesRow({
 }
 
 function SoundsRow() {
+  const tr = useTranslate();
   const id = useId();
   const [on, setOn] = useLocalStorage(SOUNDS_KEY, true);
   return (
     <SettingRow
       id={id}
       label="Sounds"
-      description="Notifications, dictation tones and the sidebar swipe in this window."
+      description={tr("Notifications, dictation tones and the sidebar swipe in this window.")}
     >
       <Switch id={id} checked={on} onCheckedChange={setOn} />
     </SettingRow>
@@ -643,6 +649,7 @@ function SoundsRow() {
 /// 120 Hz rendering on a ProMotion Mac (Board #850). WebKit reads it when a page
 /// loads, so a change takes at the next launch.
 function RefreshRateRow() {
+  const tr = useTranslate();
   const id = useId();
   const [state, setState] = useState<RefreshRate | null>(null);
   const [failed, setFailed] = useState(false);
@@ -674,10 +681,10 @@ function RefreshRateRow() {
       id={id}
       label="120 Hz rendering"
       description={
-        !mac ? "Only on the Mac app."
-          : failed ? <span className="text-destructive">Couldn’t save the setting. Try again.</span>
-          : state && !state.available ? "This version of macOS doesn’t allow it, so Carbon stays at 60 Hz."
-          : "Smoother canvas and scrolling on a ProMotion display, but uses more battery. Applies the next time Carbon opens."
+        !mac ? tr("Only on the Mac app.")
+          : failed ? <span className="text-destructive">{tr("Couldn’t save the setting. Try again.")}</span>
+          : state && !state.available ? tr("This version of macOS doesn’t allow it, so Carbon stays at 60 Hz.")
+          : tr("Smoother canvas and scrolling on a ProMotion display, but uses more battery. Applies the next time Carbon opens.")
       }
     >
       <Switch id={id} checked={available && state.enabled} disabled={!available} onCheckedChange={change} />
@@ -697,12 +704,13 @@ function AutoHideRow({
   checked: boolean;
   onChange: (next: boolean) => void;
 }) {
+  const tr = useTranslate();
   const id = useId();
 
   return (
     <SettingRow
       id={id}
-      description="Restore side tabs when you return to Chat"
+      description={tr("Restore side tabs when you return to Chat")}
       label={label}
     >
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
@@ -711,8 +719,8 @@ function AutoHideRow({
 }
 
 const PANEL_SIDES: { id: PanelSide; label: string }[] = [
-  { id: "left", label: "Left" },
-  { id: "right", label: "Right" },
+  { id: "left", get label() { return translate("Left"); } },
+  { id: "right", get label() { return translate("Right"); } },
 ];
 
 function PanelSideRow({
@@ -722,6 +730,7 @@ function PanelSideRow({
   value: PanelSide;
   onChange: (next: PanelSide) => void;
 }) {
+  const tr = useTranslate();
   const id = useId();
   useShortcutOverrides();
 
@@ -730,13 +739,13 @@ function PanelSideRow({
       id={id}
       asGroup
       label="Issue details position"
-      description="Where issue details open on the Issues page."
+      description={tr("Where issue details open on the Issues page.")}
     >
       <span className="flex items-center gap-3">
         {/* Gone with the chord, for the Theme row's reason. */}
         {chordFor("panel.side") && (
           <span className="flex items-center gap-1.5 text-ui text-muted-foreground">
-            Switch <ShortcutKeys ids={["panel.side"]} />
+            {tr("Switch")} <ShortcutKeys ids={["panel.side"]} />
           </span>
         )}
         <SegmentedRadio options={PANEL_SIDES} value={value} onPick={onChange} labelledBy={id} />
@@ -754,6 +763,7 @@ function PanelSideRow({
 /// back with one press, but only after a download the reader may not want
 /// twice on a slow link.
 function BrowserRow() {
+  const tr = useTranslate();
   const id = useId();
   const status = useChromium();
   const [confirming, setConfirming] = useState(false);
@@ -772,14 +782,14 @@ function BrowserRow() {
         error ? (
           <span className="text-destructive">{error}</span>
         ) : confirming ? (
-          "Chromium will be downloaded again the next time Carbon starts."
+          tr("Chromium will be downloaded again the next time Carbon starts.")
         ) : (
           describeChromium(status)
         )
       }
     >
       {IS_LINUX ? (
-        <span className="text-ui text-muted-foreground">Included with Carbon</span>
+        <span className="text-ui text-muted-foreground">{tr("Included with Carbon")}</span>
       ) : chromiumBusy(status) ? (
         status.state === "downloading" ? (
           <span className="text-ui tabular-nums text-muted-foreground">
@@ -808,12 +818,12 @@ function BrowserRow() {
           />
         ) : (
           <Button id={id} variant="outline" size="sm" onClick={() => setConfirming(true)}>
-            Remove
+            {tr("Remove")}
           </Button>
         )
       ) : (
         <Button id={id} variant="outline" size="sm" onClick={() => void downloadChromium()}>
-          {status.state === "failed" ? "Retry" : "Download"}
+          {status.state === "failed" ? tr("Retry") : tr("Download")}
         </Button>
       )}
     </SettingRow>
@@ -822,6 +832,7 @@ function BrowserRow() {
 
 /// Signs out of everything the in-app browser is signed in to, in every session.
 function BrowsingDataRow() {
+  const tr = useTranslate();
   const id = useId();
   const status = useChromium();
   const [state, setState] = useState<"idle" | "confirming" | "clearing" | "cleared">("idle");
@@ -838,11 +849,11 @@ function BrowsingDataRow() {
         error ? (
           <span className="text-destructive">{error}</span>
         ) : asking ? (
-          "This signs you and your agents out of every site and clears history in every session. Downloaded files and saved passwords stay."
+          tr("This signs you and your agents out of every site and clears history in every session. Downloaded files and saved passwords stay.")
         ) : state === "cleared" ? (
-          "Browsing data cleared."
+          tr("Browsing data cleared.")
         ) : (
-          "Sign-ins, site data and history. Sign-ins are shared by every session."
+          tr("Sign-ins, site data and history. Sign-ins are shared by every session.")
         )
       }
     >
@@ -876,7 +887,7 @@ function BrowsingDataRow() {
             setState("confirming");
           }}
         >
-          Clear
+          {tr("Clear")}
         </Button>
       )}
     </SettingRow>
@@ -885,14 +896,15 @@ function BrowsingDataRow() {
 
 /// Feedback goes to public issues so others can find existing reports.
 function ContactBlock() {
+  const tr = useTranslate();
   return (
     <div className="flex flex-col gap-2.5">
       <p className="text-ui text-muted-foreground">
-        Found a bug or want something? Open an issue on GitHub, or send a PR.
+        {tr("Found a bug or want something? Open an issue on GitHub, or send a PR.")}
       </p>
       <div className="flex items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => void openUrl(ISSUES_URL)}>
-          Open an issue
+          {tr("Open an issue")}
         </Button>
       </div>
     </div>
@@ -900,15 +912,16 @@ function ContactBlock() {
 }
 
 function SupportBlock() {
+  const tr = useTranslate();
   return (
     <div className="flex flex-col gap-2.5">
       <p className="text-ui text-muted-foreground">
-        Star the repository to support Carbon.
+        {tr("Star the repository to support Carbon.")}
       </p>
       <div className="flex items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => void openUrl(REPO_URL)}>
           <StarOutline18 />
-          Star on GitHub
+          {tr("Star on GitHub")}
         </Button>
       </div>
     </div>
@@ -926,9 +939,10 @@ function SupportBlock() {
 /// `gap-7` and this holds rows together at `gap-4`, which is the whole of how a
 /// heading ends up nearer what it names than what it follows.
 function Section({ title, children }: { title?: string; children: ReactNode }) {
+  const tr = useTranslate();
   return (
     <section className="settings-section" data-setting={title}>
-      {title && <h2>{title}</h2>}
+      {title && <h2>{tr(title)}</h2>}
       <div className="settings-card settings-rows">{children}</div>
     </section>
   );
@@ -949,10 +963,10 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
   workspaceBilling: "Plan, machine minutes, and invoices for this organization",
   workspaceProjects: "Manage projects, setup, snapshots, and environment variables, or create new projects from repositories.",
   agents: "Choose ACP agents for the agent picker, or add your own command.",
-  mcp: `MCP servers on ${LOCAL_MACHINE}, read from each agent’s config. New sessions pick up changes.`,
+  get mcp() { return translate("MCP servers on {{0}}, read from each agent’s config. New sessions pick up changes.", translate(LOCAL_MACHINE)); },
   instructions: "What agents follow in every new thread.",
   reviewAgent: "How Carbon reviews, what it skips, and what it follows",
-  skills: `Skills on ${LOCAL_MACHINE}, read from each agent’s resources. New sessions pick up changes.`,
+  get skills() { return translate("Skills on {{0}}, read from each agent’s resources. New sessions pick up changes.", translate(LOCAL_MACHINE)); },
   composer:
     "The buttons that rise out of the composer's top edge on hover. Each sends its prompt as if you had typed it.",
 };
@@ -962,8 +976,9 @@ const TAB_SUBTITLES: Partial<Record<SettingsTab, string>> = {
 /// would have the external-app scan run on every open whichever tab the reader
 /// wanted. App owns the pick so section visits also belong to navigation history.
 function ImportProgress() {
+  const tr = useTranslate();
   const job = useImportProgress();
-  return job && !job.done ? <span role="status" className="mr-3 text-xs text-muted-foreground">Importing threads · {job.imported}/{job.total}</span> : null;
+  return job && !job.done ? <span role="status" className="mr-3 text-xs text-muted-foreground">{tr("Importing threads ·")} {job.imported}/{job.total}</span> : null;
 }
 
 function SettingsTabs({
@@ -988,6 +1003,7 @@ function SettingsTabs({
   subpage?: { key: string; heading: ReactNode; leave: () => void };
   children: (goTo: (tab: SettingsTab) => void, target?: string) => Record<SettingsTab, ReactNode>;
 }) {
+  const tr = useTranslate();
   const id = useId();
   // State rather than a ref, since a portal needs the node during render and a
   // ref holds nothing on the first one.
@@ -1010,7 +1026,7 @@ function SettingsTabs({
     const done = () => setJump(null);
     const reveal = () => {
       const row = Array.from(root.querySelectorAll<HTMLElement>("[data-setting]"))
-        .find(node => node.dataset.setting === jump.row && !node.matches(":disabled"))
+        .find(node => (node.dataset.setting === jump.row || (jump.row && node.dataset.setting === tr(jump.row))) && !node.matches(":disabled"))
         // A row drawn only once it is connected: its section is where it would be.
         ?? Array.from(root.querySelectorAll<HTMLElement>("[data-setting-rows]"))
           .find(node => node.dataset.settingRows!.split("|").includes(jump.row!));
@@ -1045,7 +1061,7 @@ function SettingsTabs({
       pending?.disconnect();
       heading.removeEventListener("blur", done);
     };
-  }, [jump, tab]);
+  }, [jump, tab, tr]);
   // On the document, so Escape leaves from wherever focus is, body included.
   // Anything inside that answers Escape itself — a menu, the chord recorder,
   // an inline name field — marks the event handled first, and keeps it.
@@ -1067,7 +1083,7 @@ function SettingsTabs({
         <WindowToolbar fullscreen={fullscreen}>
           <div className="flex shrink-0 items-center">{navigation}</div>
           <span aria-hidden className="h-4 w-px shrink-0 bg-hairline" />
-          <span className="truncate text-ui text-muted-foreground">Settings</span>
+          <span className="truncate text-ui text-muted-foreground">{tr("Settings")}</span>
           <div className="ml-auto flex shrink-0 items-center">
             <ImportProgress />
             <Tooltip>
@@ -1075,7 +1091,7 @@ function SettingsTabs({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Close Settings"
+                  aria-label={tr("Close Settings")}
                   onClick={onClose}
                   className="opacity-80 transition-opacity hover:opacity-100 active:not-aria-[haspopup]:translate-y-0"
                 >
@@ -1083,7 +1099,7 @@ function SettingsTabs({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                Close Settings
+                {tr("Close Settings")}
                 <Kbd>Esc</Kbd>
               </TooltipContent>
             </Tooltip>
@@ -1102,14 +1118,14 @@ function SettingsTabs({
             <header className="settings-heading">
               {subpage ? subpage.heading : <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 tabIndex={-1}>{TAB_HEADINGS[tab] ?? current.label}</h1>
+                  <h1 tabIndex={-1}>{tr(TAB_HEADINGS[tab] ?? current.label)}</h1>
                   <div ref={setSlot} className="contents" />
                 </div>
-                {TAB_SUBTITLES[tab] && <p className="text-ui text-muted-foreground">{TAB_SUBTITLES[tab]}</p>}
+                {TAB_SUBTITLES[tab] && <p className="text-ui text-muted-foreground">{tr(TAB_SUBTITLES[tab])}</p>}
               </>}
             </header>
             <div role="tabpanel" id={`${id}-panel`}
-              aria-label={collapsed ? current.label : undefined}
+              aria-label={collapsed ? tr(current.label) : undefined}
               aria-labelledby={collapsed ? undefined : `${id}-${tab}`}
               className="settings-body text-ui">
               <SettingsHeaderSlot.Provider value={slot}>

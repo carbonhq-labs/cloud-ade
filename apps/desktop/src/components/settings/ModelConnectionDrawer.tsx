@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, ChevronDown, ChevronLeft, Database, Plus, Search, X } from "lucide-react";
@@ -76,6 +77,7 @@ export function ProviderList({ choose, signIns = NONE, chooseSignIn, offered = p
   offered?: Provider[];
   note?: string;
 }) {
+  const tr = useTranslate();
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const matches = (...fields: (string | undefined)[]) => fields.join(" ").toLowerCase().includes(term);
@@ -84,17 +86,17 @@ export function ProviderList({ choose, signIns = NONE, chooseSignIn, offered = p
     host: p.id === "neon" ? "neon.tech" : (p.base || p.placeholder)?.split("/")[0] || "Your own base URL",
   }));
   const groups = [
-    { title: "Sign in", items: signIns.filter(s => matches(s.name, s.id, s.host)).map(s => ({ ...s, pick: () => chooseSignIn?.(s.id) })) },
-    { title: "Coding plans", items: cards(plans) },
-    { title: "API keys", items: cards(keys) },
+    { title: tr("Sign in"), items: signIns.filter(s => matches(s.name, s.id, s.host)).map(s => ({ ...s, pick: () => chooseSignIn?.(s.id) })) },
+    { title: tr("Coding plans"), items: cards(plans) },
+    { title: tr("API keys"), items: cards(keys) },
   ].filter(group => group.items.length > 0);
   return <DialogContent className={frame}>
     <div className="space-y-5 px-5 pt-4 pb-2">
-      <DialogTitle className="pr-6 text-sm">Add a connection</DialogTitle>
-      <DialogDescription className="sr-only">Choose an account, coding plan or API key provider.</DialogDescription>
+      <DialogTitle className="pr-6 text-sm">{tr("Add a connection")}</DialogTitle>
+      <DialogDescription className="sr-only">{tr("Choose an account, coding plan or API key provider.")}</DialogDescription>
       <div className="relative">
         <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
-        <Input type="search" aria-label="Search providers" placeholder="Search providers" className={input + " pl-8"}
+        <Input type="search" aria-label={tr("Search providers")} placeholder={tr("Search providers")} className={input + " pl-8"}
           value={query} onChange={event => setQuery(event.target.value)} />
       </div>
     </div>
@@ -102,7 +104,7 @@ export function ProviderList({ choose, signIns = NONE, chooseSignIn, offered = p
       {groups.map(({ title, items }) => <section key={title}>
         <h3 className="mb-2 font-medium">{title}</h3>
         <div className="grid gap-2 min-[540px]:grid-cols-2">
-          {items.map(({ id, name, host, icon, connected, pick }) => <button key={id} type="button" aria-label={connected ? `${name}, connected` : name}
+          {items.map(({ id, name, host, icon, connected, pick }) => <button key={id} type="button" aria-label={connected ? tr("{{0}}, connected", name) : name}
             className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             onClick={pick}>
             <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-hairline bg-background" aria-hidden>{icon}</span>
@@ -110,11 +112,11 @@ export function ProviderList({ choose, signIns = NONE, chooseSignIn, offered = p
               <span className="block truncate">{name}</span>
               <span className="block truncate text-xs text-muted-foreground">{host}</span>
             </span>
-            {connected && <span className="text-xs text-muted-foreground">Connected</span>}
+            {connected && <span className="text-xs text-muted-foreground">{tr("Connected")}</span>}
           </button>)}
         </div>
       </section>)}
-      {!groups.length && <p role="status" className="text-muted-foreground">No matching providers.</p>}
+      {!groups.length && <p role="status" className="text-muted-foreground">{tr("No matching providers.")}</p>}
       {note && <p className="text-muted-foreground">{note}</p>}
     </div>
   </DialogContent>;
@@ -144,6 +146,7 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
   back: () => void;
   saveHere?: { save?: (key: string) => Promise<void>; on: boolean; note: string };
 }) {
+  const tr = useTranslate();
   const [name, setName] = useState(initial?.name ?? provider.name);
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? (provider.base ? "https://" + provider.base : ""));
   const [apiKey, setKey] = useState("");
@@ -176,7 +179,7 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
     const id = value.trim();
     if (!id) return;
     if (!/^[a-zA-Z0-9._:/@+-]{1,256}$/.test(id)) {
-      setError("Enter a model ID without spaces.");
+      setError(tr("Enter a model ID without spaces."));
       return;
     }
     setError("");
@@ -211,19 +214,19 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
       }
     } catch (reason) {
       const why = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "Couldn’t reach this provider.";
-      setError(savedHere ? `Saved in pi, but not in Cloud. ${why}` : why);
+      setError(savedHere ? tr("Saved in pi, but not in Cloud. {{0}}", why) : why);
     } finally { setBusy(undefined); }
   }
   function help() {
-    if (provider.help) void openUrl("https://" + provider.help).catch(() => setError("Couldn’t open provider help."));
+    if (provider.help) void openUrl("https://" + provider.help).catch(() => setError(tr("Couldn’t open provider help.")));
   }
 
   return <DialogContent className={frame} dismissible={!busy} showClose={!busy}>
     <div className="flex items-center gap-2 px-5 py-4 pr-11">
-      {!initial && <Button variant="ghost" size="icon-sm" className="-ml-2" aria-label="Back to providers" disabled={!!busy} onClick={back}><ChevronLeft /></Button>}
+      {!initial && <Button variant="ghost" size="icon-sm" className="-ml-2" aria-label={tr("Back to providers")} disabled={!!busy} onClick={back}><ChevronLeft /></Button>}
       <ProviderIcon provider={provider.id} />
-      <DialogTitle className="truncate text-sm">{initial ? "Edit" : "Connect"} {provider.name}</DialogTitle>
-      <DialogDescription className="sr-only">Set up an endpoint and choose the models it serves.</DialogDescription>
+      <DialogTitle className="truncate text-sm">{initial ? tr("Edit") : tr("Connect")} {provider.name}</DialogTitle>
+      <DialogDescription className="sr-only">{tr("Set up an endpoint and choose the models it serves.")}</DialogDescription>
     </div>
     <form className="flex min-h-0 min-w-0 flex-col" autoComplete="off" onSubmit={event => {
       event.preventDefault();
@@ -232,14 +235,14 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
     }}>
       <fieldset disabled={!!busy} className="min-h-0 min-w-0 space-y-6 overflow-y-auto px-5 pt-3 pb-5">
         <section>
-          <h3 className="mb-2 font-medium">Endpoint</h3>
+          <h3 className="mb-2 font-medium">{tr("Endpoint")}</h3>
           <div className="divide-y divide-hairline rounded-xl border border-border bg-card">
             <div className="grid grid-cols-1 gap-4 p-4">
-              <label className="grid gap-1.5">Name
+              <label className="grid gap-1.5">{tr("Name")}
                 <Input className={input} value={name} onChange={e => setName(e.target.value)} required />
               </label>
               <div className="grid gap-1.5">
-                <label className="grid gap-1.5">Base URL
+                <label className="grid gap-1.5">{tr("Base URL")}
                   <Input type="url" required className={input} placeholder={"https://" + (provider.placeholder ?? "example.com/v1")}
                     value={baseUrl} onChange={e => {
                       setBaseUrl(e.target.value);
@@ -248,61 +251,61 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
                       resetCheck();
                     }} />
                 </label>
-                {base && <p className="text-xs wrap-anywhere text-muted-foreground">Requests go to {base}/{path}</p>}
+                {base && <p className="text-xs wrap-anywhere text-muted-foreground">{tr("Requests go to")} {base}/{path}</p>}
               </div>
               <div className="grid gap-1.5">
-                <label className="grid gap-1.5">API key
+                <label className="grid gap-1.5">{tr("API key")}
                   <Input type="password" autoComplete="new-password" className={input} value={apiKey} required={!keep}
-                    placeholder={keep ? "Keep saved API key" : "API key"} onChange={e => { setKey(e.target.value); resetCheck(); }} />
+                    placeholder={keep ? tr("Keep saved API key") : tr("API key")} onChange={e => { setKey(e.target.value); resetCheck(); }} />
                 </label>
                 {provider.help && <button type="button" onClick={help} className="inline-flex w-fit cursor-pointer items-center gap-1 text-xs hover:underline">
-                  Get a key from {provider.name} <ArrowUpRight className="size-3" />
+                  {tr("Get a key from")} {provider.name} <ArrowUpRight className="size-3" />
                 </button>}
               </div>
               {saveHere && <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-0.5" checked={here} disabled={!saveHere.save || retype}
                   onChange={e => setHere(e.target.checked)} />
-                <span>Use on {LOCAL_MACHINE_LOWER} too
+                <span>{tr("Use on")} {LOCAL_MACHINE_LOWER} {tr("too")}
                   <span className="block text-xs text-muted-foreground">{saveHere.save && retype
-                    ? "Paste the key again to use it here." : saveHere.note}</span>
+                    ? tr("Paste the key again to use it here.") : saveHere.note}</span>
                 </span>
               </label>}
-              <div className="grid gap-2">Headers
+              <div className="grid gap-2">{tr("Headers")}
                 {headers.map((header, i) => <div key={i} className="flex items-center gap-2">
-                  <Input className={input} aria-label={`Header ${i+1} name`} placeholder="Name" value={header.name} required
+                  <Input className={input} aria-label={tr("Header {{0}} name", i+1)} placeholder={tr("Name")} value={header.name} required
                     onChange={e => { setHeaders(headers.map((h, j) => i === j ? { ...h, name: e.target.value } : h)); resetCheck(); }} />
-                  <Input className={input} aria-label={`Header ${i+1} value`} type="password" autoComplete="new-password"
-                    placeholder={keep && initial.headerNames.includes(header.name) ? "Keep saved value" : "Value"} value={header.value}
+                  <Input className={input} aria-label={tr("Header {{0}} value", i+1)} type="password" autoComplete="new-password"
+                    placeholder={keep && initial.headerNames.includes(header.name) ? tr("Keep saved value") : tr("Value")} value={header.value}
                     onChange={e => { setHeaders(headers.map((h, j) => i === j ? { ...h, value: e.target.value } : h)); resetCheck(); }} />
-                  <Button size="icon-sm" variant="ghost" type="button" aria-label={`Remove header ${i+1}`}
+                  <Button size="icon-sm" variant="ghost" type="button" aria-label={tr("Remove header {{0}}", i+1)}
                     onClick={() => { setHeaders(headers.filter((_, j) => i !== j)); resetCheck(); }}><X /></Button>
                 </div>)}
                 <Button type="button" variant="secondary" size="sm" disabled={headers.length >= 16} onClick={() => { setHeaders([...headers, { name: "", value: "" }]); resetCheck(); }}>
-                  <Plus />Add header
+                  <Plus />{tr("Add header")}
                 </Button>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-3 p-4">
               <Button type="button" size="sm" variant="outline" disabled={!canCheck} onClick={() => void submit("check")}>
-                {busy === "check" ? "Checking…" : "Check key"}
+                {busy === "check" ? tr("Checking…") : tr("Check key")}
               </Button>
-              <p role="status" className="text-xs text-muted-foreground">{checked ? "Key checked." : "Checks the key and lists the models it serves."}</p>
+              <p role="status" className="text-xs text-muted-foreground">{checked ? tr("Key checked.") : tr("Checks the key and lists the models it serves.")}</p>
             </div>
           </div>
         </section>
         <section>
-          <h3 className="mb-2 font-medium">Models</h3>
+          <h3 className="mb-2 font-medium">{tr("Models")}</h3>
           <div className="divide-y divide-hairline rounded-xl border border-border bg-card">
-            <p className="p-3 font-medium">Serves {models.length}{available.length ? ` of ${available.length}` : ""} {available.length === 1 ? "model" : "models"}</p>
+            <p className="p-3 font-medium">{tr("Serves")} {models.length}{available.length ? tr(" of {{0}}", available.length) : ""} {available.length === 1 ? tr("model") : tr("models")}</p>
             {available.length > 0 ? <div className="p-3">
               <div className="flex items-center gap-2">
                 <label className="flex min-w-0 cursor-pointer items-center gap-2">
                   <input type="checkbox" checked={all} ref={node => { if (node) node.indeterminate = !all && models.length > 0; }}
                     onChange={() => setModels(all ? [] : available)} />
-                  <ProviderIcon provider={provider.id} />Every {provider.name} model
+                  <ProviderIcon provider={provider.id} />{tr("Every")} {provider.name} {tr("model")}
                 </label>
                 <Button type="button" size="icon-sm" variant="ghost" className="ml-auto" aria-expanded={expanded}
-                  aria-label="Show models" onClick={() => setExpanded(!expanded)}><ChevronDown className={expanded ? "" : "-rotate-90"} /></Button>
+                  aria-label={tr("Show models")} onClick={() => setExpanded(!expanded)}><ChevronDown className={expanded ? "" : "-rotate-90"} /></Button>
               </div>
               {expanded && <div className="ml-5 max-h-80 overflow-y-auto">
                 {available.map(model => <label key={model} className="flex cursor-pointer items-center gap-2 py-1.5 wrap-anywhere">
@@ -311,21 +314,21 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
                   {model}
                 </label>)}
               </div>}
-            </div> : <p className="p-3 text-muted-foreground">{checked ? "No models returned. Add a model ID manually." : "Check the key to list the models it serves."}</p>}
+            </div> : <p className="p-3 text-muted-foreground">{checked ? tr("No models returned. Add a model ID manually.") : tr("Check the key to list the models it serves.")}</p>}
             <div className="flex flex-wrap items-center gap-2 p-2">
-              {manual === undefined ? <Button type="button" variant="ghost" size="sm" onClick={() => setManual("")}><Plus />Add model</Button>
+              {manual === undefined ? <Button type="button" variant="ghost" size="sm" onClick={() => setManual("")}><Plus />{tr("Add model")}</Button>
                 : <div className="flex min-w-0 flex-1 items-center gap-1">
-                  <Input className={input} autoFocus aria-label="Model ID" placeholder="Model ID" value={manual} onChange={e => setManual(e.target.value)}
+                  <Input className={input} autoFocus aria-label={tr("Model ID")} placeholder={tr("Model ID")} value={manual} onChange={e => setManual(e.target.value)}
                     onKeyDown={e => {
                       if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                         e.preventDefault();
                         addModel(manual);
                       }
                     }} />
-                  <Button type="button" variant="secondary" size="sm" disabled={!manual.trim()} onClick={() => addModel(manual)}>Add</Button>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel adding model" onClick={() => setManual(undefined)}><X /></Button>
+                  <Button type="button" variant="secondary" size="sm" disabled={!manual.trim()} onClick={() => addModel(manual)}>{tr("Add")}</Button>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={tr("Cancel adding model")} onClick={() => setManual(undefined)}><X /></Button>
                 </div>}
-              {catalog.length > 0 && <SelectField variant="ghost" size="sm" label="Use a Carbon model" placeholder="Use a Carbon model"
+              {catalog.length > 0 && <SelectField variant="ghost" size="sm" label={tr("Use a Carbon model")} placeholder={tr("Use a Carbon model")}
                 options={[...new Set(catalog)].map(value => ({ value, label: value }))} value={null} onChange={addModel} />}
             </div>
           </div>
@@ -334,11 +337,11 @@ export function Endpoint({ provider, initial, back, close, check, save, saveHere
       <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4">
         {error && <p role="alert" className="w-full text-destructive wrap-anywhere">{error}</p>}
         {provider.help && <button type="button" onClick={help} className="mr-auto inline-flex cursor-pointer items-center gap-1 text-primary hover:underline">
-          Connection help <ArrowUpRight className="size-3" />
+          {tr("Connection help")} <ArrowUpRight className="size-3" />
         </button>}
-        <Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={close}>Cancel</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={close}>{tr("Cancel")}</Button>
         <Button type="submit" size="sm" disabled={!!busy || !canSave || manual !== undefined}>
-          {busy === "save" ? "Saving…" : initial ? "Save changes" : "Connect"}
+          {busy === "save" ? tr("Saving…") : initial ? tr("Save changes") : tr("Connect")}
         </Button>
       </div>
     </form>

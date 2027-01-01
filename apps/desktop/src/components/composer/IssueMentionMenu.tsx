@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Check } from "lucide-react";
 
 import IssueStateIcon, { IssuePriorityIcon } from "@/components/IssueStateIcon";
@@ -50,10 +51,11 @@ export default function IssueMentionMenu({
   /// tracker they are two glyphs that can only say what the list already says.
   canSwitch?: boolean;
 }) {
+  const tr = useTranslate();
   return (
     <PickerMenu
       groups={[{ label: null, items: issues }]}
-      label="Issues"
+      label={tr("Issues")}
       keyOf={(issue) => issue.id}
       activeIndex={activeIndex}
       onPick={onPick}
@@ -85,7 +87,7 @@ export default function IssueMentionMenu({
             {/* The slot is held on every row once anything is tagged, so the
                 priority column stays one column. */}
             {tagged.has(issue.identifier.toLowerCase()) ? (
-              <Check className="size-3.5 text-muted-foreground" aria-label="Tagged" />
+              <Check className="size-3.5 text-muted-foreground" aria-label={tr("Tagged")} />
             ) : (
               tagged.size > 0 && <span className="size-3.5" />
             )}

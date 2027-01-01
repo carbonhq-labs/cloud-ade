@@ -1,3 +1,4 @@
+import { useTranslate, displayLocale } from "@/lib/i18n";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   CalendarDays,
@@ -82,6 +83,7 @@ export default function HomeCards({
   heatmap,
   onAgentRecordsSettings,
 }: HomeCardsProps) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const noun = preview ? "threads" : "sessions";
   // The calendar day is a dependency so a page left open past midnight moves on.
@@ -99,13 +101,13 @@ export default function HomeCards({
     // window: the sidebar and a peeked panel both take width from it.
     <div className="@container mx-auto w-full max-w-5xl px-4">
       <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-12">
-        <Card icon={CalendarDays} title="Activity" className="col-span-2 @3xl:col-span-6">
+        <Card icon={CalendarDays} title={tr("Activity")} className="col-span-2 @3xl:col-span-6">
           {heatmap === undefined ? <HomeHeatmap sessions={sessions} inScope={inScope} onAgentRecordsSettings={onAgentRecordsSettings} />
-            : typeof heatmap === "string" ? <Empty>{heatmap === "loading" ? "Loading activity…" : "Activity unavailable"}</Empty>
+            : typeof heatmap === "string" ? <Empty>{heatmap === "loading" ? tr("Loading activity…") : tr("Activity unavailable")}</Empty>
             : <ActivityHeatmap {...heatmap} />}
         </Card>
 
-        <Card icon={History} title={`Recent ${noun}`} className="col-span-2 @3xl:col-span-6">
+        <Card icon={History} title={tr("Recent {{0}}", noun)} className="col-span-2 @3xl:col-span-6">
           {recent.length ? (
             <ul className={cn("px-1.5", preview
               ? "scrollbar-overlay mb-1.5 max-h-39 overflow-y-auto overscroll-contain"
@@ -133,18 +135,18 @@ export default function HomeCards({
               ))}
             </ul>
           ) : (
-            <Empty>{sessions.length ? `No open ${noun}.` : `No ${noun} yet.`}</Empty>
+            <Empty>{sessions.length ? tr("No open {{0}}.", noun) : tr("No {{0}} yet.", noun)}</Empty>
           )}
         </Card>
 
-        <Card icon={Gauge} title="Usage" className="@3xl:col-span-3">
+        <Card icon={Gauge} title={tr("Usage")} className="@3xl:col-span-3">
           <UsageRecap />
         </Card>
 
         {/* Last on a narrow column so the two short cards share a row. */}
         <Card
           icon={GitPullRequest}
-          title="Pull requests"
+          title={tr("Pull requests")}
           className="order-last col-span-2 @3xl:order-none @3xl:col-span-6"
         >
           {prs.length ? (
@@ -168,18 +170,18 @@ export default function HomeCards({
               </ul>
               {(!preview || prs.length > PR_ROWS) && (
                 <p className="px-4 pt-1 pb-3 text-xs text-muted-foreground">
-                  {prs.length > PR_ROWS ? `${prs.length - PR_ROWS} more` : " "}
+                  {prs.length > PR_ROWS ? tr("{{0}} more", prs.length - PR_ROWS) : " "}
                 </p>
               )}
             </>
           ) : (
             <Empty>
-              {live.length ? `No pull requests on these ${noun}' branches.` : "No pull requests yet."}
+              {live.length ? tr("No pull requests on these {{0}}' branches.", noun) : tr("No pull requests yet.")}
             </Empty>
           )}
         </Card>
 
-        <Card icon={ChartNoAxesColumn} title="This week" className="@3xl:col-span-3">
+        <Card icon={ChartNoAxesColumn} title={tr("This week")} className="@3xl:col-span-3">
           <WeekActivity {...week} />
         </Card>
       </div>
@@ -254,11 +256,12 @@ function Row({
 /// The sidebar rail's own vocabulary: yellow waits on the reader, the orb is a
 /// turn running, green is finished and unread.
 function StatusMark({ status, asking }: { status: SessionStatus; asking: boolean }) {
+  const tr = useTranslate();
   if (asking)
-    return <span className="size-1.5 rounded-full bg-accent-command" aria-label="Needs an answer" />;
-  if (status === "in_progress") return <Orb state="working" label="Working" size={16} />;
+    return <span className="size-1.5 rounded-full bg-accent-command" aria-label={tr("Needs an answer")} />;
+  if (status === "in_progress") return <Orb state="working" label={tr("Working")} size={16} />;
   if (status === "completed")
-    return <span className="size-1.5 rounded-full bg-accent-add" aria-label="Done, unread" />;
+    return <span className="size-1.5 rounded-full bg-accent-add" aria-label={tr("Done, unread")} />;
   return <span className="size-1.5 rounded-full bg-foreground/20" aria-hidden />;
 }
 
@@ -321,12 +324,13 @@ function ActivityHeatmap({
   /// A line under the totals, such as why a count is partial.
   note?: ReactNode;
 }) {
+  const tr = useTranslate();
   const [hoveredDay, setHoveredDay] = useState<number | null>(null);
   const cells = weeks.flat();
   const hovered = hoveredDay === null ? null : cells.find(cell => cell.date.getTime() === hoveredDay);
   const first = weeks[0][0].date;
   const last = weeks[weeks.length - 1][6].date;
-  const month = (date: Date) => date.toLocaleDateString(undefined, { month: "short" });
+  const month = (date: Date) => date.toLocaleDateString(displayLocale(), { month: "short" });
   // Nothing counted reads as nothing said: "0 tokens" beside sessions with no
   // count would state a figure nobody measured.
   const spent = (count: number) => (count > 0 ? ` · ${compactTokens(count)} tokens` : "");
@@ -336,7 +340,7 @@ function ActivityHeatmap({
     <div className="flex flex-1 flex-col justify-between gap-2.5 px-4 pb-3">
       <div
         role="img"
-        aria-label={`${summary} in the last ${weeks.length} weeks`}
+        aria-label={tr("{{0}} in the last {{1}} weeks", summary, weeks.length)}
         className="grid grid-flow-col grid-rows-7 gap-[3px]"
         style={{ gridAutoColumns: "minmax(0, 1fr)" }}
         onPointerLeave={() => setHoveredDay(null)}
@@ -357,7 +361,7 @@ function ActivityHeatmap({
       <div className="flex items-baseline justify-between gap-3 text-xs text-muted-foreground tabular-nums">
         <span className="truncate">
           {hovered
-            ? `${hovered.date.toLocaleDateString(undefined, DAY_FORMAT)} · ${plural(hovered.count, "session")}${spent(hovered.tokens)}`
+            ? `${hovered.date.toLocaleDateString(displayLocale(), DAY_FORMAT)} · ${plural(hovered.count, "session")}${spent(hovered.tokens)}`
             : summary}
         </span>
         <span className="shrink-0">
@@ -372,6 +376,7 @@ function ActivityHeatmap({
 /// What is left on each subscription. The rail's ring has the detail; this is
 /// the same reading at a glance, so it draws no controls of its own.
 function UsageRecap() {
+  const tr = useTranslate();
   const { rows, loading, error, now } = useSubscriptionUsage();
   const { percent, count } = combinedRemaining(error ? [] : rows, now);
   const shown = percent === null ? null : Math.floor(percent);
@@ -390,10 +395,10 @@ function UsageRecap() {
         </p>
         <p className="text-xs text-muted-foreground">
           {shown !== null
-            ? `remaining across ${count} ${count === 1 ? "subscription" : "subscriptions"}`
+            ? tr("remaining across {{0}} {{1}}", count, count === 1 ? "subscription" : "subscriptions")
             : loading && !rows.length
-              ? "Checking subscriptions…"
-              : "Usage unavailable"}
+              ? tr("Checking subscriptions…")
+              : tr("Usage unavailable")}
         </p>
       </div>
 
@@ -412,7 +417,7 @@ function UsageRecap() {
               </div>
               <div
                 role="meter"
-                aria-label={`${label} remaining`}
+                aria-label={tr("{{0}} remaining", label)}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={remaining ?? undefined}
@@ -447,6 +452,7 @@ function WeekActivity({
   sessionsDelta,
   projectsDelta,
 }: WeekStats) {
+  const tr = useTranslate();
   const preview = useWorkspacePreview();
   const max = Math.max(...days, 1);
 
@@ -454,10 +460,10 @@ function WeekActivity({
     <div className="flex flex-1 flex-col justify-between gap-3 px-4 pb-3">
       <div
         role={preview ? "group" : "img"}
-        aria-label={preview ? "Sessions per day" : `Sessions per day: ${days
+        aria-label={preview ? tr("Sessions per day") : tr("Sessions per day: {{0}}", days
           .slice(0, todayIndex + 1)
           .map((count, i) => `${WEEKDAYS[i]} ${count}`)
-          .join(", ")}`}
+          .join(", "))}
         className="flex gap-1.5"
       >
         {days.map((count, i) => {
@@ -491,8 +497,8 @@ function WeekActivity({
           );
           if (!preview) return bar;
           const day = dayDetails[i];
-          const date = day.date.toLocaleDateString(undefined, DAY_FORMAT);
-          const summary = i > todayIndex ? "Upcoming" : `${plural(count, "session")} · ${plural(day.projects, "project")}`;
+          const date = day.date.toLocaleDateString(displayLocale(), DAY_FORMAT);
+          const summary = i > todayIndex ? tr("Upcoming") : `${plural(count, "session")} · ${plural(day.projects, "project")}`;
           return (
             <Tooltip key={WEEKDAYS[i]}>
               <TooltipTrigger asChild aria-label={date}>{bar}</TooltipTrigger>
@@ -506,8 +512,8 @@ function WeekActivity({
       </div>
 
       <dl className="flex flex-col gap-2">
-        <Stat label="Sessions" value={sessions} delta={sessionsDelta} />
-        <Stat label="Projects" value={projects} delta={projectsDelta} />
+        <Stat label={tr("Sessions")} value={sessions} delta={sessionsDelta} />
+        <Stat label={tr("Projects")} value={projects} delta={projectsDelta} />
       </dl>
     </div>
   );
@@ -516,6 +522,7 @@ function WeekActivity({
 /// The delta is drawn as a diff draws a line: green up, red down, in the pair
 /// the transcript's own diffs use. No change is said in words and left muted.
 function Stat({ label, value, delta }: { label: string; value: number; delta: number }) {
+  const tr = useTranslate();
   return (
     <div>
       <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -523,13 +530,13 @@ function Stat({ label, value, delta }: { label: string; value: number; delta: nu
         <span className="text-lg leading-tight font-medium tabular-nums">{value}</span>
         <span className="truncate text-xs text-muted-foreground tabular-nums">
           {delta === 0 ? (
-            "same as last week"
+            tr("same as last week")
           ) : (
             <>
               <span className={delta > 0 ? "text-accent-add" : "text-destructive"}>
                 {signedDelta(delta)}
               </span>{" "}
-              vs last week
+              {tr("vs last week")}
             </>
           )}
         </span>

@@ -1,3 +1,4 @@
+import { translate as tr, useLanguage } from "@/lib/i18n";
 import Members from "@/components/settings/Members";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThreadActivity } from "@/components/workspace/ThreadActivity";
@@ -37,8 +38,8 @@ const row = "flex flex-wrap items-center gap-2 border-b border-border py-3 last:
 const label = { workspace: "Everyone", private: "Only me", specific: "Specific people" };
 
 export const visibilityOptions = [
-  { value: "private", label: "Only me" },
-  { value: "workspace", label: "Everyone in the workspace" },
+  { value: "private", get label() { return tr("Only me"); } },
+  { value: "workspace", get label() { return tr("Everyone in the workspace"); } },
 ] as const;
 
 function initialSharing(w: Team) {
@@ -46,6 +47,7 @@ function initialSharing(w: Team) {
 }
 
 export default function Workspace({ w, overview, plan, launch, run, refresh, connect, section }: Props) {
+  useLanguage();
   const [view, setView] = useState<View>(section ?? (launch.projects || launch.repo && !w.projects.some(p => p.repo === launch.repo) ? "Projects" : "Machines"));
   const [creating, setCreating] = useState(launch.kind);
   const connected = hasModelConnection(overview);
@@ -73,7 +75,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
   }
   function share(item: Resource) {
     return item.creator === user ? <Button size="xs" variant="outline" onClick={() => setEditing(item.id)}>
-      <Users />{label[item.audience]}</Button> : <span className="text-muted-foreground">Shared with you</span>;
+      <Users />{label[item.audience]}</Button> : <span className="text-muted-foreground">{tr("Shared with you")}</span>;
   }
   if (sharing) return <Access key={sharing.id} w={w} item={sharing} close={() => setEditing("")}
     save={(audience, users) => run(async () => {
@@ -83,11 +85,11 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
   if (machine && machine.state === "running") return <Conversation key={machine.id} m={machine} workspace={w.id} overview={overview}
     close={() => setSelected("")} access={share(machine)} />;
   return <>
-    {!section && <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="Workspace sections">
+    {!section && <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label={tr("Workspace sections")}>
       {(["Machines", "Projects", "Members"] as const).map(v =>
         <Button key={v} size="sm" variant={v === view ? "secondary" : "ghost"} aria-pressed={view === v}
           onClick={() => { setConfirm(""); setView(v); }}>{v}</Button>)}
-      <Button size="sm" variant="ghost" onClick={() => openCloudSettings.emit("workspaceBilling")}>Billing</Button>
+      <Button size="sm" variant="ghost" onClick={() => openCloudSettings.emit("workspaceBilling")}>{tr("Billing")}</Button>
       <div className="ml-auto flex items-center gap-2">
         <CloudActivity w={w} overview={overview} />
         <CloudArtifacts w={w} overview={overview} />
@@ -96,23 +98,23 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
     <div className="min-h-48 py-3">
       {view === "Machines" && !creating && <>
         {section && (overview.artifacts || overview.taskActivity) && <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="mr-auto font-medium">Workspace</span>
+          <span className="mr-auto font-medium">{tr("Workspace")}</span>
           <CloudActivity w={w} overview={overview} />
           <CloudArtifacts w={w} overview={overview} />
         </div>}
-        {machine ? <Button size="xs" variant="ghost" onClick={() => setSelected("")}>Back to machines</Button> :
-          !!(localTasks.length + w.machines.length) && <Input className="mb-4" aria-label="Search tasks" placeholder="Search tasks, folders and tags" value={query} onChange={e => setQuery(e.target.value)} />}
-        {!machine && !!localTasks.length && <h2 className="font-medium">Shared local tasks</h2>}
+        {machine ? <Button size="xs" variant="ghost" onClick={() => setSelected("")}>{tr("Back to machines")}</Button> :
+          !!(localTasks.length + w.machines.length) && <Input className="mb-4" aria-label={tr("Search tasks")} placeholder={tr("Search tasks, folders and tags")} value={query} onChange={e => setQuery(e.target.value)} />}
+        {!machine && !!localTasks.length && <h2 className="font-medium">{tr("Shared local tasks")}</h2>}
         {!machine && localTasks.filter(matches).map(t => <div key={t.id} className={row}>
           <div className="mr-auto min-w-0 flex-1"><p className="truncate">{t.name}</p>
-            <span className="text-xs text-muted-foreground">Read-only {labels(t)}</span></div>
+            <span className="text-xs text-muted-foreground">{tr("Read-only")} {labels(t)}</span></div>
           {share(t)}
-          <Button size="xs" variant="outline" onClick={() => setSelected(t.id)}>Open</Button>
+          <Button size="xs" variant="outline" onClick={() => setSelected(t.id)}>{tr("Open")}</Button>
           {t.creator === user && <Button size="xs" variant="ghost" onClick={() => confirm === t.id ?
-            act("transcriptDelete", { id: t.id }) : setConfirm(t.id)}>{confirm === t.id ? "Confirm stop sharing" : "Stop sharing"}</Button>}
+            act("transcriptDelete", { id: t.id }) : setConfirm(t.id)}>{confirm === t.id ? tr("Confirm stop sharing") : tr("Stop sharing")}</Button>}
         </div>)}
       </>}
-      {view === "Machines" && (overview.compute === false ? <p className="py-5 text-muted-foreground">Cloud machines are disabled in this preview.</p> : creating && connected ?
+      {view === "Machines" && (overview.compute === false ? <p className="py-5 text-muted-foreground">{tr("Cloud machines are disabled in this preview.")}</p> : creating && connected ?
         <Create w={w} overview={overview} launch={launch} kind={creating} close={() => setCreating(undefined)}
           submit={data => run(async () => {
             const result = await call("create", data);
@@ -121,17 +123,17 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
           })} /> :
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-auto font-medium">Cloud machines</h2>
+            <h2 className="mr-auto font-medium">{tr("Cloud machines")}</h2>
             {connected ? <>
-              <Button size="sm" variant="outline" onClick={() => setCreating("task")}><Plus />New Thread</Button>
-              <Button size="sm" onClick={() => setCreating("atom")}><Atom />New Cloud Atom</Button>
-            </> : <Button size="sm" variant="outline" onClick={connect}>Connect a model in Models</Button>}
+              <Button size="sm" variant="outline" onClick={() => setCreating("task")}><Plus />{tr("New Thread")}</Button>
+              <Button size="sm" onClick={() => setCreating("atom")}><Atom />{tr("New Cloud Atom")}</Button>
+            </> : <Button size="sm" variant="outline" onClick={connect}>{tr("Connect a model in Models")}</Button>}
           </div>
-          {connected && !w.machines.length && <p className="mx-auto max-w-xs py-10 text-center text-muted-foreground">Start a task or create a Cloud Atom.</p>}
+          {connected && !w.machines.length && <p className="mx-auto max-w-xs py-10 text-center text-muted-foreground">{tr("Start a task or create a Cloud Atom.")}</p>}
           {(machine ? [machine] : w.machines.filter(matches)).sort((a, b) => Number(!!info[b.id]?.pinned) - Number(!!info[a.id]?.pinned)).map(m => <div key={m.id} className={row}>
             {m.kind === "atom" ? <Atom className="size-4" /> : <Cloud className="size-4" />}
             <div className="mr-auto min-w-0 flex-[1_1_12rem]">
-              <p className="truncate font-medium">{info[m.id]?.pinned && "Pinned · "}{m.name}</p>
+              <p className="truncate font-medium">{info[m.id]?.pinned && tr("Pinned · ")}{m.name}</p>
               {labels(m) && <p className="truncate text-xs text-muted-foreground">{labels(m)}</p>}
               <p className="truncate text-xs text-muted-foreground">{m.state} · {cloudAgentName(m.harness)} · {m.size}
                 {m.project && " · " + (w.projects.find(p => p.id === m.project)?.name || w.projects.find(p => p.id === m.project)?.repo)}
@@ -140,17 +142,17 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
             {confirm === m.id ? <>
-              <Button size="xs" variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
-              <Button size="xs" variant="destructive" onClick={() => act("delete", { id: m.id })}>Delete permanently</Button>
+              <Button size="xs" variant="ghost" onClick={() => setConfirm("")}>{tr("Cancel")}</Button>
+              <Button size="xs" variant="destructive" onClick={() => act("delete", { id: m.id })}>{tr("Delete permanently")}</Button>
             </> : <>
               {m.kind === "task" && <Button size="xs" variant="ghost" onClick={() => {
                 organize(m.id, { ...info[m.id] ?? m.labels, pinned: !info[m.id]?.pinned });
                 setInfo(organization());
-              }}>{info[m.id]?.pinned ? "Unpin" : "Pin"}</Button>}
+              }}>{info[m.id]?.pinned ? tr("Unpin") : tr("Pin")}</Button>}
               {share(m)}
               {m.state === "running" && <>
-                <Button size="xs" variant="outline" onClick={() => m.kind === "task" ? openCloudTask.emit(m.id) : setSelected(m.id)}>Open</Button>
-                <Button size="xs" variant="ghost" onClick={() => act("stop", { id: m.id })}>Stop</Button>
+                <Button size="xs" variant="outline" onClick={() => m.kind === "task" ? openCloudTask.emit(m.id) : setSelected(m.id)}>{tr("Open")}</Button>
+                <Button size="xs" variant="ghost" onClick={() => act("stop", { id: m.id })}>{tr("Stop")}</Button>
               </>}
               {m.state === "stopped" && <>
                 <CloudActivity w={w} overview={overview} m={m} />
@@ -158,9 +160,9 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
                 <CloudCrew workspace={w.id} m={m} overview={overview} />
                 <MachineControls workspace={w.id} m={m} overview={overview} />
                 {m.needsKey ? <span className="text-muted-foreground">{m.creator === user ?
-                  <Button type="button" size="xs" variant="outline" onClick={connect}>Connect {providers[m.modelProvider]?.label ?? "model"}</Button> : "Waiting for the owner to connect"}</span> :
-                  <Button size="xs" variant="outline" onClick={() => act("resume", { id: m.id })}>Resume</Button>}
-                {m.creator === user && <Button size="xs" variant="ghost" onClick={() => setConfirm(m.id)}>Delete</Button>}
+                  <Button type="button" size="xs" variant="outline" onClick={connect}>{tr("Connect")} {providers[m.modelProvider]?.label ?? tr("model")}</Button> : tr("Waiting for the owner to connect")}</span> :
+                  <Button size="xs" variant="outline" onClick={() => act("resume", { id: m.id })}>{tr("Resume")}</Button>}
+                {m.creator === user && <Button size="xs" variant="ghost" onClick={() => setConfirm(m.id)}>{tr("Delete")}</Button>}
               </>}
             </>}
             </div>
@@ -172,7 +174,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
       {view === "Members" && <Members w={w} overview={overview} embedded />}
     </div>
     {!section && <footer className="flex justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-      <span>{plan.name}</span><span className="tabular-nums">{available.toLocaleString("en-US")} machine minutes available</span>
+      <span>{plan.name}</span><span className="tabular-nums">{available.toLocaleString("en-US")} {tr("machine minutes available")}</span>
     </footer>}
   </>;
 }
@@ -180,6 +182,7 @@ export default function Workspace({ w, overview, plan, launch, run, refresh, con
 function Create({ w, overview, launch, kind, close, submit }: Pick<Props, "w" | "overview" | "launch"> & {
   kind: string; close: () => void; submit: (data: object) => void;
 }) {
+  useLanguage();
   const [project, setProject] = useState(() => uniqueProject(w.projects, launch.repo)?.id ?? "");
   const sizeFor = (id: string) => defaultSize(overview.sizes.filter(s => sizeAllowed(w, s)), w, w.projects.find(p => p.id === id))?.id ?? "";
   const [size, setSize] = useState(() => sizeFor(project));
@@ -204,53 +207,54 @@ function Create({ w, overview, launch, kind, close, submit }: Pick<Props, "w" | 
     if (extras !== null) submit({ kind, size, project, harness: selected.harness, modelProvider: selected.modelProvider, audience,
       ...Object.fromEntries(new FormData(e.currentTarget)), ...extras });
   }}>
-    <h2 className="font-medium">{atom ? "New Cloud Atom" : "New Cloud Thread"}</h2>
+    <h2 className="font-medium">{atom ? tr("New Cloud Atom") : tr("New Cloud Thread")}</h2>
     <Input name="name" autoFocus required maxLength={atom ? 80 : 16000} defaultValue={atom ? launch.name : ""}
-      aria-label={atom ? "Atom name" : "Task"} placeholder={atom ? "Name your Atom" : "What should the agent do?"} />
+      aria-label={atom ? tr("Atom name") : tr("Task")} placeholder={atom ? tr("Name your Atom") : tr("What should the agent do?")} />
     <div className="grid gap-2 sm:grid-cols-2">
-      <SelectField label="Project" value={project} onChange={id => { setProject(id); setSize(sizeFor(id)); }}
-        options={[{ value: "", label: "No project" }, ...w.projects.filter(p => !p.archived).map(p => ({ value: p.id, label: p.name || p.repo }))]} />
-      <SelectField label="Machine size" value={size} onChange={setSize}
-        options={overview.sizes.filter(s => sizeAllowed(w, s)).map(s => ({ value: s.id, label: `${s.cpu} CPU / ${s.ram} GB · ${s.weight}× minutes` }))} />
+      <SelectField label={tr("Project")} value={project} onChange={id => { setProject(id); setSize(sizeFor(id)); }}
+        options={[{ value: "", label: tr("No project") }, ...w.projects.filter(p => !p.archived).map(p => ({ value: p.id, label: p.name || p.repo }))]} />
+      <SelectField label={tr("Machine size")} value={size} onChange={setSize}
+        options={overview.sizes.filter(s => sizeAllowed(w, s)).map(s => ({ value: s.id, label: tr("{{0}} CPU / {{1}} GB · {{2}}× minutes", s.cpu, s.ram, s.weight) }))} />
     </div>
-    {checkout && <label className="grid gap-1 wrap-anywhere">Base branch for {checkout.repo}
-      <Input key={checkout.id} name="branch" placeholder="Repository default" maxLength={240} defaultValue={checkout.branch} />
+    {checkout && <label className="grid gap-1 wrap-anywhere">{tr("Base branch for")} {checkout.repo}
+      <Input key={checkout.id} name="branch" placeholder={tr("Repository default")} maxLength={240} defaultValue={checkout.branch} />
     </label>}
-    <SelectField label={atom ? "Atom access" : "Task access"} roundedMenu value={audience} onChange={setAudience} options={visibilityOptions} />
-    {atom && audience === "workspace" && <p>Workspace members with project access can direct this Atom and use your model budget.</p>}
-    {!overview.local && <SelectField label="Agent" value={agent} options={choices} onChange={setAgent} />}
+    <SelectField label={atom ? tr("Atom access") : tr("Task access")} roundedMenu value={audience} onChange={setAudience} options={visibilityOptions} />
+    {atom && audience === "workspace" && <p>{tr("Workspace members with project access can direct this Atom and use your model budget.")}</p>}
+    {!overview.local && <SelectField label={tr("Agent")} value={agent} options={choices} onChange={setAgent} />}
     {withSetup && <MachineSetupLaunch key={`${overview.user.id}:${w.id}:${project}:${withSetup.setupVersion}`} ref={setup} w={w} setup={review} atom={atom}
       weight={overview.sizes.find(s => s.id === size)?.weight} simulated={overview.local || overview.demo} />}
-    {!selected && <p role="alert">This connection is no longer available. Choose another agent.</p>}
+    {!selected && <p role="alert">{tr("This connection is no longer available. Choose another agent.")}</p>}
     <p className="text-xs text-muted-foreground">{withSetup ? (!atom && audience !== "private" && !overview.local && !overview.demo &&
-      "Everyone with access can use your model budget.") : overview.local ? "Local test agent. No provider charges." :
-      "Your agent uses your connection through Carbon’s proxy. Everyone you give access can use your model budget."} {overview.lifecycle ?
-        "Machines stop when idle or when the allowance runs out." : "Machines stop after 30 minutes or when the allowance runs out."}</p>
+      tr("Everyone with access can use your model budget.")) : overview.local ? tr("Local test agent. No provider charges.") :
+      tr("Your agent uses your connection through Carbon’s proxy. Everyone you give access can use your model budget.")} {overview.lifecycle ?
+        tr("Machines stop when idle or when the allowance runs out.") : tr("Machines stop after 30 minutes or when the allowance runs out.")}</p>
     <div className="flex justify-end gap-2">
-      <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-      <Button disabled={!selected || blocked}>{atom ? (audience === "workspace" ? "Create shared Atom" : "Create private Atom") : "Start task"}</Button>
+      <Button type="button" variant="ghost" onClick={close}>{tr("Cancel")}</Button>
+      <Button disabled={!selected || blocked}>{atom ? (audience === "workspace" ? tr("Create shared Atom") : tr("Create private Atom")) : tr("Start task")}</Button>
     </div>
   </form>;
 }
 
 export function Access({ w, item, close, save }: { w: Team; item: Resource; close: () => void; save: (audience: string, users: string[]) => void }) {
+  useLanguage();
   const [audience, setAudience] = useState(item.audience);
   const [users, setUsers] = useState(item.users);
   return <div className="grid gap-4">
-    <h2 className="font-medium">Who has access?</h2>
-    <SelectField label="Access" roundedMenu value={audience} onChange={setAudience}
+    <h2 className="font-medium">{tr("Who has access?")}</h2>
+    <SelectField label={tr("Access")} roundedMenu value={audience} onChange={setAudience}
       options={([ "private", "specific", "workspace" ] as const).map(value => ({ value, label: label[value] }))} />
     {audience === "specific" && <div className="grid gap-2">
-      {w.members.length === 1 && <p>Invite a teammate in Members first.</p>}
+      {w.members.length === 1 && <p>{tr("Invite a teammate in Members first.")}</p>}
       {w.members.filter(p => p.id !== item.creator).map(p => <label key={p.id} className="flex items-center gap-2">
         <input type="checkbox" checked={users.includes(p.id)} onChange={e => setUsers(e.target.checked ? [...users, p.id] : users.filter(id => id !== p.id))} />
         {p.name} <span className="text-muted-foreground">{p.email}</span>
       </label>)}
     </div>}
-    <p className="text-xs text-muted-foreground">{"updated" in item && !("repo" in item) ? "Members can read messages, tool inputs and outputs. Stop sharing to delete the synced copy." : "Cloud tasks and Atoms require project access. Members can direct them using the creator’s model connection and variables."}</p>
+    <p className="text-xs text-muted-foreground">{"updated" in item && !("repo" in item) ? tr("Members can read messages, tool inputs and outputs. Stop sharing to delete the synced copy.") : tr("Cloud tasks and Atoms require project access. Members can direct them using the creator’s model connection and variables.")}</p>
     <div className="flex justify-end gap-2">
-      <Button variant="ghost" onClick={close}>Cancel</Button>
-      <Button onClick={() => save(audience, users)}>Save access</Button>
+      <Button variant="ghost" onClick={close}>{tr("Cancel")}</Button>
+      <Button onClick={() => save(audience, users)}>{tr("Save access")}</Button>
     </div>
   </div>;
 }
@@ -261,6 +265,7 @@ const workerMarkdown = { img: ({ alt }: { alt?: string }) => <span>{alt}</span> 
 export function Conversation({ m, workspace, overview, close, access, full }: {
   full?: boolean; m: Machine; workspace: string; overview: Overview; close: () => void; access: React.ReactNode;
 }) {
+  useLanguage();
   const [chat, setChat] = useState<Chat>();
   const [task, setTask] = useState("");
   const [error, setError] = useState("");
@@ -294,7 +299,7 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
           : await request<Chat>("read", { workspace, id, task: task || null });
         if (live) { setChat(data); setError(""); }
       } catch (e) {
-        if (live) { setChat(undefined); setError(e instanceof Error ? e.message : "Couldn’t load the conversation."); }
+        if (live) { setChat(undefined); setError(e instanceof Error ? e.message : tr("Couldn’t load the conversation.")); }
       }
       if (live) timer = window.setTimeout(read, 2000);
     }
@@ -322,7 +327,7 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
     if (prompt.trim()) void update({ prompt, ...working && { delivery: queue ? "queue" : "steer" } });
   }
   return <TooltipProvider><fieldset disabled={busy} className={full ? "flex min-h-0 min-w-0 flex-1 flex-col gap-3" : "grid min-w-0 grid-cols-1 gap-3"}>
-    <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="icon-sm" aria-label={full ? "Back to tasks" : "Back to machines"} onClick={close}><ArrowLeft /></Button>
+    <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="icon-sm" aria-label={full ? tr("Back to tasks") : tr("Back to machines")} onClick={close}><ArrowLeft /></Button>
       <div className="min-w-0 flex-[1_1_10rem]">
         <h2 className="truncate font-medium">{m.name}</h2>
         {activity && <p className="text-xs text-muted-foreground">{activity}</p>}
@@ -334,15 +339,15 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
         {!isolated && <MachineControls workspace={workspace} m={m} overview={overview} />}{access}
       </div>
     </div>
-    {!!chat?.tasks.length && <SelectField label="Conversation" value={task} onChange={value => {
+    {!!chat?.tasks.length && <SelectField label={tr("Conversation")} value={task} onChange={value => {
       setChat(undefined); setTask(value); setPrompt(""); setActionError("");
     }}
-      options={[{ value: "", label: "Atom" }, ...chat.tasks.map(t => ({ value: t.id, label: t.title }))]} />}
+      options={[{ value: "", label: tr("Atom") }, ...chat.tasks.map(t => ({ value: t.id, label: t.title }))]} />}
     <div role="log" ref={log} className={"chat-scroll flex flex-col gap-4 overflow-y-auto select-text " + (full ? "min-h-0 flex-1 py-4" : "h-[36dvh] rounded-xl bg-muted/50 p-3")}>
-      {error || !chat ? <p>{error || "Loading…"}</p> : !chat.messages.length ?
-        <p className="text-muted-foreground">{atom ? "Send a message to start working in this Atom." : isolated && m.state !== "running" ? "No saved messages." : "Waiting for a reply…"}</p> : chat.messages.map((msg, i) =>
+      {error || !chat ? <p>{error || tr("Loading…")}</p> : !chat.messages.length ?
+        <p className="text-muted-foreground">{atom ? tr("Send a message to start working in this Atom.") : isolated && m.state !== "running" ? tr("No saved messages.") : tr("Waiting for a reply…")}</p> : chat.messages.map((msg, i) =>
         msg.role === "tool" || msg.role === "output" ? <details key={i} className="rounded-xl border border-border px-3 py-2 text-xs">
-          <summary className="cursor-pointer truncate text-muted-foreground">{msg.role === "tool" ? msg.text.split(" ")[0] : "Tool output"}</summary>
+          <summary className="cursor-pointer truncate text-muted-foreground">{msg.role === "tool" ? msg.text.split(" ")[0] : tr("Tool output")}</summary>
           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere">{msg.text}</pre>
         </details> : isolated && msg.role === "user" ? <UserMessage key={i} text={msg.text} /> :
           isolated && msg.role === "assistant" ? <div key={i} className="assistant-message group/message flex min-w-0 flex-col gap-1.5">
@@ -352,7 +357,7 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
       {chat?.working && !chat.stale && (!liveControls || isolated) && !!chat.messages.length &&
         <span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
           <ThreadActivity state={chat.asks?.length ? "waiting" : "working"} />
-          <span className="thread-shine">{chat.asks?.length ? "Waiting for input" : "Working…"}</span>
+          <span className="thread-shine">{chat.asks?.length ? tr("Waiting for input") : tr("Working…")}</span>
         </span>}
     </div>
     {liveControls && <div className="grid max-h-[38dvh] shrink-0 grid-cols-1 gap-2 overflow-y-auto empty:hidden">
@@ -371,16 +376,16 @@ export function Conversation({ m, workspace, overview, close, access, full }: {
       <div className="flex min-w-0 flex-1 items-end gap-2">
         <textarea ref={composer} name="prompt" rows={full ? 3 : 1} value={prompt} onChange={e => setPrompt(e.target.value)}
           className={full || working ? "min-w-0 flex-1 resize-none px-1 outline-none" : "min-w-0 flex-1 resize-none rounded-lg border border-border px-3 py-1.5"}
-          autoFocus={full} maxLength={16000} required readOnly={busy} placeholder="Send a message" aria-label="Message" onKeyDown={e => {
+          autoFocus={full} maxLength={16000} required readOnly={busy} placeholder={tr("Send a message")} aria-label={tr("Message")} onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.metaKey || e.ctrlKey); }
           }} />
-        {!working && <Button aria-label="Send" disabled={!chat || !prompt.trim()} size="icon" className="rounded-full"><ArrowUp /></Button>}
+        {!working && <Button aria-label={tr("Send")} disabled={!chat || !prompt.trim()} size="icon" className="rounded-full"><ArrowUp /></Button>}
       </div>
       {working && <div className="flex flex-wrap items-center gap-1">
-        <span role="status" className="mr-auto text-xs text-muted-foreground">{chat.asks?.length ? "Waiting for input" : "Working…"}</span>
-        <Button size="sm" variant="ghost" type="button" onClick={() => update({ op: "interrupt" })}>Stop turn</Button>
-        <Button size="sm" variant="outline" type="button" disabled={!prompt.trim()} onClick={() => send(true)}>Queue</Button>
-        <Button size="sm" disabled={!prompt.trim()}>Steer</Button>
+        <span role="status" className="mr-auto text-xs text-muted-foreground">{chat.asks?.length ? tr("Waiting for input") : tr("Working…")}</span>
+        <Button size="sm" variant="ghost" type="button" onClick={() => update({ op: "interrupt" })}>{tr("Stop turn")}</Button>
+        <Button size="sm" variant="outline" type="button" disabled={!prompt.trim()} onClick={() => send(true)}>{tr("Queue")}</Button>
+        <Button size="sm" disabled={!prompt.trim()}>{tr("Steer")}</Button>
       </div>}
     </form>}
   </fieldset></TooltipProvider>;

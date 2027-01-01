@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Play } from "lucide-react";
 
 import Orb from "@/components/Orb";
@@ -24,6 +25,7 @@ export default function AutoContinueNotice({
   off: boolean;
   onToggle: (on: boolean) => void;
 }) {
+  const tr = useTranslate();
   if (off) {
     return (
       <div className="mb-7 flex items-center px-3">
@@ -31,7 +33,7 @@ export default function AutoContinueNotice({
             the composer's text does. */}
         <Button variant="ghost" size="sm" className="-ml-2.5" onClick={() => onToggle(true)}>
           <Play />
-          Continue when limit resets
+          {tr("Continue when limit resets")}
         </Button>
       </div>
     );
@@ -42,11 +44,11 @@ export default function AutoContinueNotice({
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Orb state="waiting" className="shrink-0" />
         <p className="truncate text-ui text-foreground">
-          Continues automatically at {resetTime(at)}
+          {tr("Continues automatically at")} {resetTime(at)}
         </p>
       </div>
       <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onToggle(false)}>
-        Cancel
+        {tr("Cancel")}
       </Button>
     </div>
   );

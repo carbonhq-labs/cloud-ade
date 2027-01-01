@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type MouseEvent } from "react";
 import { Dialog } from "radix-ui";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Play, X } from "lucide-react";
@@ -85,6 +86,7 @@ export default function ImageLightbox({
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
+  const tr = useTranslate();
   // Held across the close, because Radix keeps `Content` mounted while it fades
   // out and `index` is already `null` by then — without this the picture swaps
   // to the first one on the way out, which is the frame the eye follows.
@@ -173,7 +175,7 @@ export default function ImageLightbox({
                 variant="secondary"
                 size="icon"
                 onClick={() => step(-1)}
-                aria-label="Previous image"
+                aria-label={tr("Previous image")}
                 className="fixed top-1/2 left-4 -translate-y-1/2"
               >
                 <ChevronLeft />
@@ -184,7 +186,7 @@ export default function ImageLightbox({
                 variant="secondary"
                 size="icon"
                 onClick={() => step(1)}
-                aria-label="Next image"
+                aria-label={tr("Next image")}
                 className="fixed top-1/2 right-4 -translate-y-1/2"
               >
                 <ChevronRight />
@@ -221,7 +223,7 @@ export default function ImageLightbox({
                       }
                       type="button"
                       onClick={() => onIndex(i)}
-                      aria-label={`Show image ${i + 1}`}
+                      aria-label={tr("Show image {{0}}", i + 1)}
                       aria-current={i === at}
                       className={cn(
                         "size-12 shrink-0 overflow-hidden rounded-md transition-opacity",
@@ -245,7 +247,7 @@ export default function ImageLightbox({
                     rather than beside for the same reason — the strip's row is
                     where the clickable things are. */}
                 <p className="flex items-center gap-1.5 text-ui text-muted-foreground">
-                  Arrow keys
+                  {tr("Arrow keys")}
                   <KbdGroup>
                     <Kbd>
                       <ArrowLeft />
@@ -254,7 +256,7 @@ export default function ImageLightbox({
                       <ArrowRight />
                     </Kbd>
                   </KbdGroup>
-                  to switch
+                  {tr("to switch")}
                 </p>
               </div>
             </>
@@ -268,7 +270,7 @@ export default function ImageLightbox({
             <Kbd>Esc</Kbd>
 
             <Dialog.Close asChild>
-              <Button type="button" variant="secondary" size="icon-sm" aria-label="Close">
+              <Button type="button" variant="secondary" size="icon-sm" aria-label={tr("Close")}>
                 <X />
               </Button>
             </Dialog.Close>

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { LOCAL, serverOfPath } from "@/lib/transport";
 import { Check, ChevronDown, TriangleAlert } from "lucide-react";
@@ -60,6 +61,7 @@ function LocalOpenInButton({
   className?: string;
   variant?: "toolbar" | "details";
 }) {
+  const tr = useTranslate();
   const { apps, pick, select, open, refresh } = useOpenApps(opener);
 
   // `open`'s own sentence when a launch failed, held briefly on the button.
@@ -130,7 +132,7 @@ function LocalOpenInButton({
               // row is 24px, so 16 leaves 4px of air above and below.
               <AppIcon app={pick} className="size-4" />
             )}
-            <span className="truncate">{variant === "details" ? `Open in ${pick.name}` : opener.label?.(pick) ?? "Open"}</span>
+            <span className="truncate">{variant === "details" ? tr("Open in {{0}}", pick.name) : opener.label?.(pick) ?? tr("Open")}</span>
           </button>
         </TooltipTrigger>
         {/* The app's name, which the button itself does not carry — the icon
@@ -142,7 +144,7 @@ function LocalOpenInButton({
             run long and truncating one clips exactly where the cure starts —
             the same reason a failed turn's notice wraps. */}
         <TooltipContent side="bottom" className={cn(error && "max-w-xs text-wrap")}>
-          {error ?? opener.hint?.(pick, path) ?? `Open in ${pick.name}`}
+          {error ?? opener.hint?.(pick, path) ?? tr("Open in {{0}}", pick.name)}
         </TooltipContent>
       </Tooltip>
 
@@ -151,7 +153,7 @@ function LocalOpenInButton({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="Choose which app to open in"
+            aria-label={tr("Choose which app to open in")}
             className={cn("flex h-6 cursor-pointer items-center rounded-r-md border-l border-border px-1 text-muted-foreground transition-colors outline-none dark:border-input hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50", variant === "details" && "h-8 w-8 justify-center border-transparent dark:border-transparent")}
           >
             <ChevronDown className="size-3" />

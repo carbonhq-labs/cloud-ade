@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export default function ClampedBody({
   className?: string;
   children: ReactNode;
 }) {
+  const tr = useTranslate();
   const [open, setOpen] = useState(false);
   const body = useRef<HTMLSpanElement>(null);
   const [clipped, setClipped] = useState(false);
@@ -113,7 +115,7 @@ export default function ClampedBody({
           // inheriting is the only answer that holds for both.
           className="mt-1 block cursor-pointer text-ui opacity-70 transition-opacity hover:opacity-100"
         >
-          {open ? "Show less" : "Show more"}
+          {open ? tr("Show less") : tr("Show more")}
         </button>
       )}
     </>

@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 
 import { Check } from "lucide-react";
@@ -154,6 +155,7 @@ function NoticeCard({
   onTake: () => void;
   onDeleteWorktree: () => void;
 }) {
+  const tr = useTranslate();
   const [hovered, setHovered] = useState(false);
   const worktree = notice.kind === "worktree";
 
@@ -231,7 +233,7 @@ function NoticeCard({
               opening words. `title` restores what the clip took, which is the
               one use the app's tooltip rule keeps the attribute for. */}
           <AlertTitle className="flex max-w-64 items-baseline gap-1.5 text-ui">
-            <span className="shrink-0">{notice.label}</span>
+            <span className="shrink-0">{tr(notice.label)}</span>
             {notice.subject && (
               <span className="truncate font-normal text-muted-foreground" title={notice.subject}>
                 {notice.subject}
@@ -243,7 +245,7 @@ function NoticeCard({
           </AlertDescription>
         </span>
       ) : (
-        <AlertTitle className="text-ui">{notice.label}</AlertTitle>
+        <AlertTitle className="text-ui">{tr(notice.label)}</AlertTitle>
       )}
 
       <span className="flex shrink-0 items-center gap-1">
@@ -261,7 +263,7 @@ function NoticeCard({
               className="text-muted-foreground"
               onClick={() => dismissNotice(notice.sessionId, notice.kind)}
             >
-              Skip
+              {tr("Skip")}
             </Button>
           </WithShortcut>
         )}
@@ -290,10 +292,10 @@ function NoticeCard({
           {done ? (
             <>
               <Check className="size-3.5" />
-              Deleted
+              {tr("Deleted")}
             </>
           ) : (
-            ACTION[notice.kind]
+            tr(ACTION[notice.kind])
           )}
         </Button>
         </WithShortcut>

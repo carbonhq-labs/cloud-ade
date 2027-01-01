@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -16,12 +17,13 @@ export function ConnectionCommand({ command, machine = "your computer", children
   machine?: string;
   children?: ReactNode;
 }) {
+  const tr = useTranslate();
   return (
     <>
       <span className="text-right leading-7 text-muted-foreground" aria-hidden>1.</span>
       <div className="grid min-w-0 gap-1.5">
         <div className="flex min-h-7 flex-wrap items-center gap-2">
-          <span className="mr-auto">Run this on {machine}</span>
+          <span className="mr-auto">{tr("Run this on")} {machine}</span>
           {children}
         </div>
         <CommandChip command={command}
@@ -43,13 +45,14 @@ export function ConnectionCard({ id, back, cancel, description, busy, error, chi
   action: string;
   disabled?: boolean;
 }) {
+  const tr = useTranslate();
   const [helpFailed, setHelpFailed] = useState(false);
   return (
     <DialogContent dismissible={!busy} showClose={!busy}
       className={`${drawer} grid-rows-[auto_1fr] gap-0 p-0`}>
       <DialogHeader className="gap-2 px-5 pt-5">
         <div className="flex items-center gap-2.5 pr-6">
-          <button type="button" disabled={busy} aria-label="Back to connections" onClick={back}
+          <button type="button" disabled={busy} aria-label={tr("Back to connections")} onClick={back}
             className="-ml-1 cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />
           </button>
@@ -61,15 +64,15 @@ export function ConnectionCard({ id, back, cancel, description, busy, error, chi
         <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 gap-y-3 px-5 pt-4 pb-8">
           {children}
           {(error || helpFailed) && <p role="alert" className="col-start-2 text-destructive">
-            {error || "Couldn’t open connection help."}
+            {error || tr("Couldn’t open connection help.")}
           </p>}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4">
           <button type="button" className="mr-auto inline-flex cursor-pointer items-center gap-1 text-[#405bd7] hover:underline dark:text-[#819aff]"
             onClick={() => void openUrl(cloudProviders[id].help).catch(() => setHelpFailed(true))}>
-            Connection help <ExternalLinkOutline18 className="size-3" />
+            {tr("Connection help")} <ExternalLinkOutline18 className="size-3" />
           </button>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={cancel}>Cancel</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={cancel}>{tr("Cancel")}</Button>
           <Button type="submit" size="sm" className="bg-[#435ddd] text-white hover:bg-[#374fc7]" disabled={busy || disabled}>
             {action}
           </Button>

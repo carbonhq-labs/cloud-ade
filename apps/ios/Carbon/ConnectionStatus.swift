@@ -26,33 +26,33 @@ extension Store {
         switch serverState[id] {
         case .connected?:
             return loadErrors[id].map {
-                Health(title: "Couldn't load sessions from \(name)", detail: sentence($0), action: .retry)
+                Health(title: localized("Couldn't load sessions from {{0}}", name), detail: sentence($0), action: .retry)
             }
         case .connecting(let attempt)?:
             return attempt == 0 || !online ? nil
-                : Health(title: "Reconnecting to \(name)", detail: nil, working: true)
+                : Health(title: localized("Reconnecting to {{0}}", name), detail: nil, working: true)
         case .waiting(let problem, let until)?:
             if !online || problem == .offline { return nil }
-            return Health(title: "Can't reach \(name)", detail: nil, until: until, action: .retry, symbol: "bolt.horizontal.circle")
+            return Health(title: localized("Can't reach {{0}}", name), detail: nil, until: until, action: .retry, symbol: "bolt.horizontal.circle")
         case .failed(let problem)?:
             switch problem {
             case .auth:
-                return Health(title: "\(name) refused the token",
-                              detail: "Pair this phone again, or paste a new token.",
+                return Health(title: localized("{{0}} refused the token", name),
+                              detail: localized("Pair this phone again, or paste a new token."),
                               action: .fix, needsYou: true, symbol: "key")
             case .serverOlder:
-                return Health(title: "\(name) needs an update",
-                              detail: "It runs an older carbon-serve than this app speaks. Run carbon update there, then retry.",
+                return Health(title: localized("{{0}} needs an update", name),
+                              detail: localized("It runs an older carbon-serve than this app speaks. Run carbon update there, then retry."),
                               action: .retry, needsYou: true, symbol: "arrow.down.circle")
             case .serverNewer:
-                return Health(title: "This app needs an update",
-                              detail: "\(name) is newer than this app. Update Carbon from TestFlight, then retry.",
+                return Health(title: localized("This app needs an update"),
+                              detail: localized("{{0}} is newer than this app. Update Carbon from TestFlight, then retry.", name),
                               action: .retry, needsYou: true, symbol: "arrow.down.circle")
             case .badAddress:
-                return Health(title: "\(name) has no valid address",
-                              detail: "Remove it and add it again.", action: .fix, needsYou: true, symbol: "link")
+                return Health(title: localized("{{0}} has no valid address", name),
+                              detail: localized("Remove it and add it again."), action: .fix, needsYou: true, symbol: "link")
             case .offline, .unreachable, .other:
-                return Health(title: "Can't reach \(name)", detail: nil, action: .retry, symbol: "bolt.horizontal.circle")
+                return Health(title: localized("Can't reach {{0}}", name), detail: nil, action: .retry, symbol: "bolt.horizontal.circle")
             }
         case nil:
             return nil
@@ -62,15 +62,15 @@ extension Store {
     /// One server's state in a word or two, for its row in Settings.
     func stateLabel(_ id: UUID) -> String {
         switch serverState[id] {
-        case .connected?: "Connected"
-        case .connecting(0)?, nil: "Connecting…"
-        case .connecting?: "Reconnecting…"
-        case .waiting?: online ? "Can't reach it" : "Offline"
-        case .failed(.auth)?: "Token refused"
-        case .failed(.serverOlder)?: "Server needs an update"
-        case .failed(.serverNewer)?: "App needs an update"
-        case .failed(.badAddress)?: "Invalid address"
-        case .failed?: "Can't reach it"
+        case .connected?: localized("Connected")
+        case .connecting(0)?, nil: localized("Connecting…")
+        case .connecting?: localized("Reconnecting…")
+        case .waiting?: online ? localized("Can't reach it") : localized("Offline")
+        case .failed(.auth)?: localized("Token refused")
+        case .failed(.serverOlder)?: localized("Server needs an update")
+        case .failed(.serverNewer)?: localized("App needs an update")
+        case .failed(.badAddress)?: localized("Invalid address")
+        case .failed?: localized("Can't reach it")
         }
     }
 }
@@ -88,7 +88,7 @@ struct Countdown: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let left = Int(until.timeIntervalSince(context.date).rounded(.up))
-            Text(left > 0 ? "Trying again in \(left)s" : "Trying again…")
+            Text(left > 0 ? localized("Trying again in {{0}}s", left) : localized("Trying again…"))
                 .monospacedDigit()
                 .contentTransition(.numericText(countsDown: true))
                 .animation(.snappy, value: left)
@@ -130,7 +130,7 @@ struct ServerBanner: View {
             }
             Spacer(minLength: 0)
             if let action = health.action {
-                Button(action == .fix ? "Fix" : "Retry") {
+                Button(action == .fix ? localized("Fix") : localized("Retry")) {
                     Haptic.tap()
                     action == .fix ? fix() : retry()
                 }
@@ -154,8 +154,8 @@ struct OfflineBanner: View {
                 .foregroundStyle(Theme.secondary)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text("You're offline").font(Theme.Font.callout.weight(.semibold)).foregroundStyle(Theme.text)
-                Text("Sessions keep running on their servers. This reconnects when the network is back.")
+                Text(localized("You're offline")).font(Theme.Font.callout.weight(.semibold)).foregroundStyle(Theme.text)
+                Text(localized("Sessions keep running on their servers. This reconnects when the network is back."))
                     .font(Theme.Font.meta).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -180,7 +180,7 @@ struct ConnectionStrip: View {
             HStack(spacing: Theme.Space.s) {
                 if !store.online {
                     Image(systemName: "wifi.slash").foregroundStyle(Theme.secondary)
-                    Text("You're offline").foregroundStyle(Theme.secondary)
+                    Text(localized("You're offline")).foregroundStyle(Theme.secondary)
                     Spacer(minLength: 0)
                 } else if let health, !health.working {
                     Image(systemName: health.symbol).foregroundStyle(health.needsYou ? Theme.accent : Theme.secondary)
@@ -190,7 +190,7 @@ struct ConnectionStrip: View {
                     }
                     Spacer(minLength: 0)
                     if let action = health.action {
-                        Button(action == .fix ? "Fix" : "Retry") {
+                        Button(action == .fix ? localized("Fix") : localized("Retry")) {
                             if action == .fix { openSettings() } else { Task { await store.retry(server) } }
                         }
                         .fontWeight(.semibold)
@@ -198,7 +198,7 @@ struct ConnectionStrip: View {
                     }
                 } else {
                     Orb(.reconnecting, size: 16)
-                    Text("Connecting to \(store.name(of: server))…").foregroundStyle(Theme.secondary)
+                    Text(localized("Connecting to {{0}}…", store.name(of: server))).foregroundStyle(Theme.secondary)
                     Spacer(minLength: 0)
                 }
             }

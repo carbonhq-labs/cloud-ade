@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { canvasKey, type CanvasFile } from "@/lib/canvasFile";
@@ -168,7 +169,7 @@ export function useCanvasLibrary(projects: Project[], visible: boolean) {
     try {
       const done = await change(file.project, { kind: "rename", folder: file.folder, name: file.name, to });
       // `change` answers false only while another library change holds the lock.
-      if (!done) setRenameError("Another canvas change is still running. Try renaming again.");
+      if (!done) setRenameError(translate("Another canvas change is still running. Try renaming again."));
       return done;
     } catch (err) {
       setRenameError(String(err));

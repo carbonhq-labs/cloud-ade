@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, FilePenLine, GitPullRequest, KeyRound, Link2Off, LockKeyhole,
   MessageCircleQuestion, Trash2, TriangleAlert, X } from "lucide-react";
@@ -33,11 +34,12 @@ export function ToastIcon({ notice, done = false }: { notice: Pick<WorkspaceNoti
 }
 
 function Card({ card, design }: { card: Toast; design: Design }) {
+  const tr = useTranslate();
   const { notice, context, done, isNext, onDismiss, onAction } = card;
   const { label, kind, detail, subject } = notice;
   const action = notice.action ?? ACTION[kind];
   const worktree = kind === "worktree";
-  const title = done ? "Deleted" : label;
+  const title = done ? tr("Deleted") : tr(label);
   const subtitle = subject || context;
   const threadFirst = design === "Thread" && subtitle && !detail && !notice.onTake;
   const [leaving, setLeaving] = useState(false);
@@ -62,10 +64,10 @@ function Card({ card, design }: { card: Toast; design: Design }) {
       </div>
       {!done && action !== "Dismiss" &&
         <WithShortcut ids={isNext ? [worktree ? "notice.delete" : "notice.take"] : []}>
-          <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{action}</button>
+          <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{tr(action)}</button>
         </WithShortcut>}
       <WithShortcut ids={isNext && (worktree || action === "Dismiss") ? ["notice.take"] : []}>
-        <button type="button" className="toast-close" aria-label={worktree && !done ? "Skip" : "Dismiss " + title}
+        <button type="button" className="toast-close" aria-label={worktree && !done ? tr("Skip") : (tr("Dismiss") + " ") + title}
           onClick={() => setLeaving(true)}><X size={16} /></button>
       </WithShortcut>
     </div>
@@ -73,6 +75,7 @@ function Card({ card, design }: { card: Toast; design: Design }) {
 }
 
 export function ToastStack({ cards, design, preview = false }: { cards: Toast[]; design: Design; preview?: boolean }) {
+  const tr = useTranslate();
   const track = useRef<HTMLDivElement>(null);
   const keys = cards.map(card => noticeKey(card.notice)).join("|");
   // Measure only when cards change size or order. Expansion and collapse just transition transforms.
@@ -105,7 +108,7 @@ export function ToastStack({ cards, design, preview = false }: { cards: Toast[];
     return () => document.removeEventListener("visibilitychange", update);
   }, [preview]);
 
-  return <section aria-label="Notifications" className="toast-stack" data-design={design}>
+  return <section aria-label={tr("Notifications")} className="toast-stack" data-design={design}>
     <div className="toast-track" ref={track}>
       {cards.map(card => <Card key={noticeKey(card.notice)} card={card} design={design} />)}
     </div>

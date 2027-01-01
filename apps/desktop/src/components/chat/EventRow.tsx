@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import TodoList from "./TodoList";
 import AssistantMessage from "@/components/chat/AssistantMessage";
 import Reasoning from "@/components/chat/Reasoning";
@@ -67,6 +68,7 @@ export default function EventRow({
   /// and only one that came over the orchestration socket.
   onOpenSession?: (sessionId: string) => void;
 }) {
+  const tr = useTranslate();
   const { payload } = event;
 
   switch (payload.type) {
@@ -164,7 +166,7 @@ export default function EventRow({
       // is the third thing on the row saying "this went wrong".
       return (
         <Notice tone="destructive" wrap>
-          {payload.finalText?.trim() || "Turn failed"}
+          {payload.finalText?.trim() || tr("Turn failed")}
         </Notice>
       );
 
@@ -185,16 +187,16 @@ export default function EventRow({
       if (payload.usingOverage) {
         return (
           <Notice wrap>
-            Plan limit reached — now billed as usage.{suffix}
+            {tr("Plan limit reached — now billed as usage.")}{suffix}
           </Notice>
         );
       }
 
       return (
         <Notice tone="destructive" wrap>
-          Usage limit reached.{suffix}
+          {tr("Usage limit reached.")}{suffix}
           {payload.overageDisabledReason === "org_level_disabled" &&
-            " Your organization has overage turned off."}
+            tr(" Your organization has overage turned off.")}
         </Notice>
       );
     }
@@ -212,7 +214,7 @@ export default function EventRow({
 
       return (
         <Notice>
-          {led ? line : `Permission denied. ${line}`}
+          {led ? line : tr("Permission denied. {{0}}", line)}
         </Notice>
       );
     }
@@ -228,10 +230,10 @@ export default function EventRow({
 
       return (
         <div className="flex w-full items-center gap-2 text-chat">
-          <span className="shrink-0 text-foreground/80">Compacted</span>
+          <span className="shrink-0 text-foreground/80">{tr("Compacted")}</span>
           {saved != null && saved > 0 && (
             <span className="min-w-0 max-w-fit truncate text-muted-foreground">
-              Saved {compactTokens(saved)} tokens
+              {tr("Saved")} {compactTokens(saved)} {tr("tokens")}
             </span>
           )}
         </div>

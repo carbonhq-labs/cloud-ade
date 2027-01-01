@@ -41,6 +41,7 @@ enum RootSheet: Identifiable {
 struct RootView: View {
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var phase
+    @AppStorage("carbon.language") private var language = ""
     @State private var selection: SessionKey?
     @State private var sheet: RootSheet?
 
@@ -52,11 +53,14 @@ struct RootView: View {
                 TranscriptView(key: selection)
                     .id(selection)
             } else {
-                EmptyState(title: "No session open", message: "Pick one from the list.") {
+                EmptyState(title: localized("No session open"), message: localized("Pick one from the list.")) {
                     Orb(state: .idle, size: 40)
                 }
                 .page()
             }
+        }
+        .onChange(of: store.servers.isEmpty) { wasEmpty, isEmpty in
+            if wasEmpty && !isEmpty && language.isEmpty { language = "en" }
         }
         .sheet(item: $sheet) { s in
             switch s {
@@ -69,6 +73,8 @@ struct RootView: View {
         .onOpenURL { url in
             if let link = PairLink(url.absoluteString) { sheet = .add(link, scan: false) }
         }
+        .environment(\.locale, language.isEmpty || language == "en" ? .current : Locale(identifier: language))
+        .modifier(LanguageSuggestion(returning: !store.servers.isEmpty && sheet == nil))
         .overlay(alignment: .top) { ErrorToast() }
         // The desktop's 30s open-PR poll, and none while the app is away.
         .task(id: phase) {
@@ -130,7 +136,7 @@ struct SessionList: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Settings", systemImage: "gearshape") { sheet = .settings(server: nil) }
+                Button(localized("Settings"), systemImage: "gearshape") { sheet = .settings(server: nil) }
             }
             // The list's only title is what narrows it, and only once there is a choice.
             ToolbarItem(placement: .principal) {
@@ -139,7 +145,7 @@ struct SessionList: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New session", systemImage: "square.and.pencil") { sheet = .new }
+                Button(localized("New session"), systemImage: "square.and.pencil") { sheet = .new }
                     .disabled(store.servers.isEmpty)
             }
         }
@@ -148,32 +154,33 @@ struct SessionList: View {
     /// What the list says with no rows: no server yet, one coming up, or nothing started.
     @ViewBuilder private var empty: some View {
         if store.servers.isEmpty {
-            EmptyState(title: "Connect a server",
-                       message: "Pair this phone with Carbon on your Mac, or with a server running carbon-serve, to see and steer its sessions.") {
+            EmptyState(title: localized("Connect a server"),
+                       message: localized("Pair this phone with Carbon on your Mac, or with a server running carbon-serve, to see and steer its sessions.")) {
                 Orb(state: .idle, size: 56)
             } actions: {
+                LanguagePicker(onboarding: true)
                 Button { sheet = .add(nil, scan: true) } label: {
-                    Label("Scan QR code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                    Label(localized("Scan QR code"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 Button { sheet = .add(nil, scan: false) } label: {
-                    Text("Add server").frame(maxWidth: .infinity)
+                    Text(localized("Add server")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
         } else if store.servers.allSatisfy({ if case .connecting(0)? = store.serverState[$0.id] { true } else { false } }) {
-            EmptyState(title: "Connecting", message: store.servers.map(\.name).joined(separator: ", ")) {
+            EmptyState(title: localized("Connecting"), message: store.servers.map(\.name).joined(separator: ", ")) {
                 Orb(.reconnecting, size: 40)
             }
         } else if store.servers.contains(where: { store.serverState[$0.id] == .connected }) {
-            EmptyState(title: "No sessions yet", message: "Start one here, or on your Mac, and it shows up in this list.") {
+            EmptyState(title: localized("No sessions yet"), message: localized("Start one here, or on your Mac, and it shows up in this list.")) {
                 Orb(state: .idle, size: 40)
             } actions: {
-                Button { sheet = .new } label: { Text("New session").frame(maxWidth: .infinity) }
+                Button { sheet = .new } label: { Text(localized("New session")).frame(maxWidth: .infinity) }
                     .buttonStyle(PrimaryButtonStyle())
             }
         } else {
-            EmptyState(title: "Nothing to show yet", message: "Sessions show up here once a server connects.") {
+            EmptyState(title: localized("Nothing to show yet"), message: localized("Sessions show up here once a server connects.")) {
                 Orb(state: .idle, size: 40)
             }
         }
@@ -198,13 +205,13 @@ struct ProjectMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Project", selection: Binding(get: { picked }, set: { Haptic.select(); pick($0) })) {
-                Text("All projects").tag(ProjectKey?.none)
+            Picker(localized("Project"), selection: Binding(get: { picked }, set: { Haptic.select(); pick($0) })) {
+                Text(localized("All projects")).tag(ProjectKey?.none)
                 ForEach(projects, id: \.key) { Text($0.name).tag(Optional($0.key)) }
             }
         } label: {
             HStack(spacing: Theme.Space.xs) {
-                Text(projects.first { $0.key == picked }?.name ?? "All projects")
+                Text(projects.first { $0.key == picked }?.name ?? localized("All projects"))
                     .font(Theme.Font.headline)
                     .foregroundStyle(Theme.text)
                 Image(systemName: "chevron.down")
@@ -212,7 +219,7 @@ struct ProjectMenu: View {
                     .foregroundStyle(Theme.tertiary)
             }
         }
-        .accessibilityLabel("Project filter")
+        .accessibilityLabel(localized("Project filter"))
     }
 }
 
@@ -231,7 +238,7 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     if let pr { PrGlyph(mark: pr) }
-                    Text(item.title.isEmpty ? "Untitled" : item.title)
+                    Text(item.title.isEmpty ? localized("Untitled") : item.title)
                         .font(unread ? Theme.Font.body.weight(.semibold) : Theme.Font.row)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
@@ -266,7 +273,7 @@ struct SessionRow: View {
         if pr?.state == "OPEN" && pr?.checksState == "RUNNING" {
             ChecksSpinner()
         } else if item.busy {
-            Orb(.working, label: "Working")
+            Orb(.working, label: localized("Working"))
         } else if let date = parseDate(item.modified) {
             Text(date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
                 .font(Theme.Font.meta.monospacedDigit())

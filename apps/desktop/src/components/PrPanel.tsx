@@ -1,3 +1,4 @@
+import { useTranslate, translate } from "@/lib/i18n";
 import { GH_INSTALL } from "@/lib/platform";
 import { useContext, useRef, useState, type ReactNode } from "react";
 
@@ -110,6 +111,7 @@ export default function PrPanel({
   refresh,
   noBranch = "This session is not on a branch, so it has no pull request.",
 }: PrPanelProps) {
+  const tr = useTranslate();
   if (!branch) {
     return <Empty>{noBranch}</Empty>;
   }
@@ -123,21 +125,21 @@ export default function PrPanel({
   if (!prs.length && error) {
     return <Empty tone="error">{UNAVAILABLE[error.kind] || errorText(error)}</Empty>;
   }
-  if ((!prs.length || missing) && loading) return <Empty>Looking for a pull request…</Empty>;
+  if ((!prs.length || missing) && loading) return <Empty>{tr("Looking for a pull request…")}</Empty>;
   if (missing) {
     const repo = prs[0]?.url.match(/^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/pull\/\d+$/)?.[1];
     return <Empty>
-      Pull request #{missing.number} is unavailable in this panel.
+      {tr("Pull request #")}{missing.number} {tr("is unavailable in this panel.")}
       <span className="mt-3 flex flex-wrap justify-center gap-2">
-        {repo && <Button size="sm" variant="outline" onClick={() => void openUrl(`${repo}/pull/${missing.number}`)}>Open on GitHub</Button>}
-        <Button size="sm" variant="ghost" onClick={missing.clear}>Show recent pull requests</Button>
+        {repo && <Button size="sm" variant="outline" onClick={() => void openUrl(`${repo}/pull/${missing.number}`)}>{tr("Open on GitHub")}</Button>}
+        <Button size="sm" variant="ghost" onClick={missing.clear}>{tr("Show recent pull requests")}</Button>
       </span>
     </Empty>;
   }
   if (!prs.length) {
     return (
       <Empty>
-        No pull request for <code className="text-foreground">{branch}</code>.
+        {tr("No pull request for")} <code className="text-foreground">{branch}</code>.
       </Empty>
     );
   }
@@ -192,6 +194,7 @@ export function MissingCli({
   /// The sentence over the command; the PR panel's by default.
   lead?: ReactNode;
 }) {
+  const tr = useTranslate();
   const [copied, copy] = useCopied();
   const [checking, setChecking] = useState(false);
   const [stillMissing, setStillMissing] = useState(false);
@@ -225,8 +228,8 @@ export function MissingCli({
       <p className="max-w-64 text-balance text-center text-ui text-muted-foreground">
         {lead ??
           (kind === "no_cli"
-            ? "This branch's pull requests belong here. Carbon reads them through GitHub's CLI."
-            : "GitHub's CLI is here but not logged in.")}
+            ? tr("This branch's pull requests belong here. Carbon reads them through GitHub's CLI.")
+            : tr("GitHub's CLI is here but not logged in."))}
       </p>
 
       {/* The copy rides the command rather than sitting with the buttons
@@ -237,7 +240,7 @@ export function MissingCli({
         <code className="font-mono text-code text-foreground">{command}</code>
         <button
           type="button"
-          aria-label={`Copy ${command}`}
+          aria-label={tr("Copy {{0}}", command)}
           onClick={() => void copy(command)}
           className="flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
@@ -257,14 +260,13 @@ export function MissingCli({
           disabled={checking || loading}
           onClick={() => void recheck()}
         >
-          {checking || loading ? "Looking…" : "Recheck"}
+          {checking || loading ? tr("Looking…") : tr("Recheck")}
         </Button>
       </div>
 
       {stillMissing && (
         <p className="max-w-64 text-balance text-center text-ui text-muted-foreground">
-          Still no <code className="text-foreground">gh</code> — Carbon looks where your login shell
-          looks.
+          {tr("Still no")} <code className="text-foreground">gh</code> {tr("— Carbon looks where your login shell looks.")}
         </p>
       )}
     </div>
@@ -275,6 +277,7 @@ type View = "Overview" | "Guide" | "Diff";
 
 function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }: Pick<PrPanelProps,
   "cwd" | "prs" | "refresh" | "select" | "newThread" | "dictation" | "act" | "acting">) {
+    const tr = useTranslate();
   const pr = prs[0];
   const controls = { cwd, pr, refresh };
   const options = usePullOptions(controls);
@@ -325,12 +328,12 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
     finally { setSaving(false); }
   }
   const statusItems = pr.isDraft ?
-    <DropdownMenuItem disabled={busy} onSelect={() => void act(pr.number, { kind: "ready" })}><GitPullRequest/>Mark ready for review</DropdownMenuItem> :
-    <DropdownMenuItem disabled={busy || !editable} onSelect={() => void change("draft")}><GitPullRequestDraft/>Convert to draft</DropdownMenuItem>;
+    <DropdownMenuItem disabled={busy} onSelect={() => void act(pr.number, { kind: "ready" })}><GitPullRequest/>{tr("Mark ready for review")}</DropdownMenuItem> :
+    <DropdownMenuItem disabled={busy || !editable} onSelect={() => void change("draft")}><GitPullRequestDraft/>{tr("Convert to draft")}</DropdownMenuItem>;
   const status = pr.state === "OPEN" ? <DropdownMenu>
-    <DropdownMenuTrigger><PrStateIcon pr={pr}/>{pr.isDraft ? "Draft" : readiness.label}<ChevronDown/></DropdownMenuTrigger>
+    <DropdownMenuTrigger><PrStateIcon pr={pr}/>{pr.isDraft ? tr("Draft") : readiness.label}<ChevronDown/></DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="pull-menu">{statusItems}</DropdownMenuContent>
-  </DropdownMenu> : <><PrStateIcon pr={pr}/>{pr.state === "MERGED" ? "Merged" : "Closed"}</>;
+  </DropdownMenu> : <><PrStateIcon pr={pr}/>{pr.state === "MERGED" ? tr("Merged") : tr("Closed")}</>;
   const heading = <PullHeading pr={pr} info={info}/>;
   const toolbar = (tools: ReactNode) => <>
     <div className="pull-toolbar">
@@ -343,17 +346,17 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
           <LogoOrb state="idle" size={14}/><span>Carbon Review</span><ChevronDown/>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="pull-menu">
-          <DropdownMenuItem onSelect={showReview}><Eye/>View review</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => openCloudSettings.emit("workspaceReviews")}><Settings/>Review settings</DropdownMenuItem>
-          <DropdownMenuItem disabled>Per-review depth unavailable</DropdownMenuItem>
+          <DropdownMenuItem onSelect={showReview}><Eye/>{tr("View review")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openCloudSettings.emit("workspaceReviews")}><Settings/>{tr("Review settings")}</DropdownMenuItem>
+          <DropdownMenuItem disabled>{tr("Per-review depth unavailable")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>}
       {pr.state === "OPEN" && <DropdownMenu>
-        <DropdownMenuTrigger disabled={busy} className="pull-control" aria-label="Merge">
-          {busy ? <Spinner/> : <GitPullRequest/>}<span>Merge</span><ChevronDown/>
+        <DropdownMenuTrigger disabled={busy} className="pull-control" aria-label={tr("Merge")}>
+          {busy ? <Spinner/> : <GitPullRequest/>}<span>{tr("Merge")}</span><ChevronDown/>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="pull-menu w-72" align="end">
-          <DropdownMenuLabel>Merge into {pr.baseRefName}</DropdownMenuLabel>
+          <DropdownMenuLabel>{tr("Merge into")} {pr.baseRefName}</DropdownMenuLabel>
           {!canMerge && <p className="px-2 py-1 text-xs text-muted-foreground">{readiness.label} {readiness.detail}</p>}
           {(["squash","merge","rebase"] as const).map(method => <DropdownMenuItem key={method}
             disabled={!canMerge} onSelect={() => setConfirm(method)}>
@@ -362,34 +365,34 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
         </DropdownMenuContent>
       </DropdownMenu>}
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label="Pull request options"><Ellipsis/></DropdownMenuTrigger>
+        <DropdownMenuTrigger aria-label={tr("Pull request options")}><Ellipsis/></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="pull-menu min-w-52 max-w-80">
-          <DropdownMenuItem onSelect={() => void openUrl(pr.url)}><ExternalLink/>Open in GitHub</DropdownMenuItem>
-          <PullSub label="Copy" icon={<Copy/>}>
-            {reviews && <DropdownMenuItem disabled><Link/>Copy link to guide · Unavailable</DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => void copy(pr.url)}><Link/>Copy GitHub link</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void copy(pr.headRefName)}><GitBranch/>Copy branch name</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void openUrl(pr.url)}><ExternalLink/>{tr("Open in GitHub")}</DropdownMenuItem>
+          <PullSub label={tr("Copy")} icon={<Copy/>}>
+            {reviews && <DropdownMenuItem disabled><Link/>{tr("Copy link to guide · Unavailable")}</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => void copy(pr.url)}><Link/>{tr("Copy GitHub link")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void copy(pr.headRefName)}><GitBranch/>{tr("Copy branch name")}</DropdownMenuItem>
           </PullSub>
-          <PullSub label="Threads" icon={<MessageSquare/>}>
+          <PullSub label={tr("Threads")} icon={<MessageSquare/>}>
             {thread && workspace?.items.filter(t => t.sessionId === thread.sessionId ||
               t.projectPath === thread.projectPath && sessionBranch(t) === pr.headRefName).map(t =>
               <DropdownMenuItem className="max-w-64" key={t.sessionId} onSelect={() => open(t.sessionId)}>
                 <MessageSquare/><span className="truncate">{t.title || t.branch}</span>
               </DropdownMenuItem>)}
             <DropdownMenuSeparator/>
-            <DropdownMenuItem onSelect={() => newThread(pr)}><Plus/>New thread with PR</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => newThread(pr)}><Plus/>{tr("New thread with PR")}</DropdownMenuItem>
           </PullSub>
           {pr.state !== "MERGED" && <DropdownMenuSeparator/>}
           {pr.state === "OPEN" && <>
             {statusItems}
-            <DropdownMenuItem disabled={!canMerge || busy} onSelect={() => setConfirm("squash")}><GitMerge/>Merge pull request</DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" disabled={busy || !editable} onSelect={() => setConfirm("close")}><X/>Close pull request</DropdownMenuItem>
+            <DropdownMenuItem disabled={!canMerge || busy} onSelect={() => setConfirm("squash")}><GitMerge/>{tr("Merge pull request")}</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" disabled={busy || !editable} onSelect={() => setConfirm("close")}><X/>{tr("Close pull request")}</DropdownMenuItem>
           </>}
           {pr.state === "CLOSED" && <DropdownMenuItem disabled={busy} onSelect={() => void act(pr.number, {kind:"reopen"})}>
-            <GitPullRequest/>Reopen pull request
+            <GitPullRequest/>{tr("Reopen pull request")}
           </DropdownMenuItem>}
           {prs.length > 1 && <>
-            <DropdownMenuSeparator/><DropdownMenuLabel>On this branch</DropdownMenuLabel>
+            <DropdownMenuSeparator/><DropdownMenuLabel>{tr("On this branch")}</DropdownMenuLabel>
             {prs.map(p => <DropdownMenuItem key={p.url} onSelect={() => select(p.number)}>
               <PrStateIcon pr={p}/>#{p.number}<span className="truncate">{p.title}</span>{p === pr && <Check className="ml-auto"/>}
             </DropdownMenuItem>)}
@@ -398,18 +401,18 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
       </DropdownMenu>
     </div>
     {confirm && <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-ui">
-      <span className="mr-auto wrap-anywhere">{confirm === "close" ? "Close #" + pr.number : METHOD_LABEL[confirm] + " #" + pr.number + " into " + pr.baseRefName}?</span>
-      <Button variant="ghost" size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
+      <span className="mr-auto wrap-anywhere">{confirm === "close" ? tr("Close #") + pr.number : METHOD_LABEL[confirm] + " #" + pr.number + (" " + tr("into") + " ") + pr.baseRefName}?</span>
+      <Button variant="ghost" size="sm" onClick={() => setConfirm(null)}>{tr("Cancel")}</Button>
       <Button size="sm" disabled={busy || (confirm === "close" ? !editable : !canMerge)}
         variant={confirm === "close" ? "destructive" : "default"}
         onClick={() => {
           setConfirm(null);
           if (confirm === "close") void change("close");
           else void act(pr.number, {kind: "merge", method: confirm});
-        }}>{confirm === "close" ? "Confirm close" : "Confirm merge"}</Button>
+        }}>{confirm === "close" ? tr("Confirm close") : tr("Confirm merge")}</Button>
     </div>}
     {failure && <p role="alert" className="px-3 py-1 text-destructive">{failure}</p>}
-    {(copied || failed) && <span role="status" className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border bg-popover px-3 py-1 shadow">{failed ? "Copy failed" : "Copied"}</span>}
+    {(copied || failed) && <span role="status" className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border bg-popover px-3 py-1 shadow">{failed ? tr("Copy failed") : tr("Copied")}</span>}
   </>;
 
   return <section className="pull-panel relative" data-view={view}>
@@ -426,7 +429,7 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
       </PullOverview>
       {pr.state !== "OPEN" && pr.headRefExists && !pr.isCrossRepository && <BranchCleanup pr={pr} acting={busy} act={act}/>}
       {!!pr.checks.length && <details open className="pull-section" ref={checks}>
-        <summary>Checks <ChevronDown/><span className="ml-auto">{checkLabel(pr)}</span></summary>
+        <summary>{tr("Checks")} <ChevronDown/><span className="ml-auto">{checkLabel(pr)}</span></summary>
         {pr.checks.map((check,i) => <CheckRow key={check.name + i} check={check}/>)}
       </details>}
       {reviews && <div ref={review}><PullReview pr={pr}/></div>}
@@ -480,19 +483,20 @@ function BranchCleanup({
   acting: boolean;
   act: (number: number, action: PrAction) => Promise<void>;
 }) {
+  const tr = useTranslate();
   const [confirming, setConfirming] = useState(false);
 
   return (
     <section className="flex min-h-7 items-center gap-2 px-3">
       <p className="min-w-0 truncate text-ui text-muted-foreground" title={pr.headRefName}>
-        <span className="text-muted-foreground/50">branch</span> {pr.headRefName}
+        <span className="text-muted-foreground/50">{tr("branch")}</span> {pr.headRefName}
       </p>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {confirming ? (
           <>
             <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               variant="destructive"
@@ -505,7 +509,7 @@ function BranchCleanup({
               }}
             >
               {acting && <Spinner />}
-              {acting ? busyLabel("delete_branch") : "Delete branch"}
+              {acting ? busyLabel("delete_branch") : tr("Delete branch")}
             </Button>
           </>
         ) : (
@@ -516,7 +520,7 @@ function BranchCleanup({
             disabled={acting}
             onClick={() => setConfirming(true)}
           >
-            Delete branch
+            {tr("Delete branch")}
           </Button>
         )}
       </div>
@@ -555,7 +559,7 @@ function CheckRow({ check }: { check: PrCheck }) {
 
   return <details className="pull-check">
     <summary><Icon className={tone}/><span className="min-w-0 truncate">{check.name}</span>
-      {check.url && <button className="ml-auto" aria-label={"Open log for " + check.name} onClick={e => {
+      {check.url && <button className="ml-auto" aria-label={(translate("Open log for") + " ") + check.name} onClick={e => {
         e.preventDefault();
         void openUrl(check.url!);
       }}><ArrowUpRight/></button>}
@@ -591,6 +595,7 @@ const VERDICT: Record<PrComment["kind"], { word?: string; tone?: string }> = {
 /// they wrote. A row that only holds file comments has no body at all, and is
 /// then the only thing naming who left them.
 function CommentCard({ comment }: { comment: PrComment }) {
+  const tr = useTranslate();
   const { word, tone } = VERDICT[comment.kind];
   const body = stripBotMarkers(comment.body);
   const replies = comment.replies;
@@ -627,7 +632,7 @@ function CommentCard({ comment }: { comment: PrComment }) {
             {threadLabel(comment.path)}
           </span>
         )}
-        {comment.resolved && <span className="shrink-0 text-muted-foreground/60">resolved</span>}
+        {comment.resolved && <span className="shrink-0 text-muted-foreground/60">{tr("resolved")}</span>}
 
         {/* Closed, the first line stands in for the body — a row that says only
             who wrote it makes the reader open every one to find the one that
@@ -640,7 +645,7 @@ function CommentCard({ comment }: { comment: PrComment }) {
             first after it takes the push to the right edge in its place. */}
         {count && (
           <span className={cn("shrink-0 text-muted-foreground", !preview && "ml-auto")}>
-            {replies.length} {replies.length === 1 ? "reply" : "replies"}
+            {replies.length} {replies.length === 1 ? tr("reply") : tr("replies")}
           </span>
         )}
 
@@ -657,7 +662,7 @@ function CommentCard({ comment }: { comment: PrComment }) {
           {body && <Markdown className="text-ui">{body}</Markdown>}
 
           <Nest comments={replies} />
-          <button className="pull-blue w-fit" onClick={() => void openUrl(comment.url)}>View on GitHub <ExternalLink/></button>
+          <button className="pull-blue w-fit" onClick={() => void openUrl(comment.url)}>{tr("View on GitHub")} <ExternalLink/></button>
         </div>
       )}
     </article>
@@ -693,6 +698,7 @@ function Nest({ comments }: { comments: PrComment[] }) {
 /// was said *to* are told apart before either is read. A file comment leads
 /// with the file, which is what makes one worth opening at all.
 function Nested({ comment }: { comment: PrComment }) {
+  const tr = useTranslate();
   const body = stripBotMarkers(comment.body);
 
   return (
@@ -705,7 +711,7 @@ function Nested({ comment }: { comment: PrComment }) {
         )}
         <Avatar src={comment.avatar} name={comment.author} className="size-3.5 text-[8px]" />
         <span className="shrink-0 text-muted-foreground">{comment.author}</span>
-        {comment.resolved && <span className="shrink-0 text-muted-foreground/60">resolved</span>}
+        {comment.resolved && <span className="shrink-0 text-muted-foreground/60">{tr("resolved")}</span>}
         <span className="shrink-0 text-muted-foreground/60">
           {relativeTime(comment.createdAt)}
         </span>

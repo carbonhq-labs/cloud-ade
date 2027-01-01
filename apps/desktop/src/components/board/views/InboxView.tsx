@@ -1,3 +1,4 @@
+import { translate, useTranslate } from "@/lib/i18n";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { Hash, Inbox, Shapes, Tag, UserRound } from "lucide-react";
 import { ChevronDownOutline12 } from "@/components/icons/nucleo";
@@ -17,10 +18,10 @@ type Filters = Record<Filter, string>;
 
 const emptyFilters: Filters = { channel: "", author: "", kind: "", label: "" };
 const filterControls = [
-  { key: "channel", label: "Channel", all: "All channels", Icon: Hash },
-  { key: "author", label: "Author", all: "All authors", Icon: UserRound },
-  { key: "kind", label: "Kind", all: "All kinds", Icon: Shapes },
-  { key: "label", label: "Labels", all: "All labels", Icon: Tag },
+  { key: "channel", get label() { return translate("Channel"); }, all: "All channels", Icon: Hash },
+  { key: "author", get label() { return translate("Author"); }, all: "All authors", Icon: UserRound },
+  { key: "kind", get label() { return translate("Kind"); }, all: "All kinds", Icon: Shapes },
+  { key: "label", get label() { return translate("Labels"); }, all: "All labels", Icon: Tag },
 ] satisfies { key: Filter; label: string; all: string; Icon: BoardIcon }[];
 
 function authorKey(author: BoardAuthor) {
@@ -94,6 +95,7 @@ const noChannels: readonly BoardChannel[] = [];
 export function InboxView({
   rows, channels = noChannels, atomLooks, unreadCount, selectedThreadId, onOpenThread, pagination,
 }: InboxViewProps) {
+  const tr = useTranslate();
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState("");
   const heading = useId();
@@ -124,9 +126,9 @@ export function InboxView({
   return (
     <section className="board-view board-inbox" aria-labelledby={heading}>
       <div className="board-view-heading board-inbox-heading">
-        <h1 id={heading}>Inbox</h1>
-        {count > 0 && <span className="board-view-count" aria-label={`${count} unread`}>{count}</span>}
-        <div className="board-inbox-filters" role="group" aria-label="Inbox filters">
+        <h1 id={heading}>{tr("Inbox")}</h1>
+        {count > 0 && <span className="board-view-count" aria-label={tr("{{0}} unread", count)}>{count}</span>}
+        <div className="board-inbox-filters" role="group" aria-label={tr("Inbox filters")}>
           {filterControls.map(({ key, label, all, Icon }) => {
             const value = filters[key];
             const selected = options[key].get(value);
@@ -162,28 +164,28 @@ export function InboxView({
           })}
         </div>
       </div>
-      <BoardViewSearch value={query} onChange={setQuery} label="Search messages" showShortcut />
+      <BoardViewSearch value={query} onChange={setQuery} label={tr("Search messages")} showShortcut />
       <div className="board-view-scroll">
-        {unread.length > 0 && <InboxGroup label="Unread" count={unread.length}>{unread.map(showRow)}</InboxGroup>}
-        {earlier.length > 0 && <InboxGroup label="Earlier">{earlier.map(showRow)}</InboxGroup>}
+        {unread.length > 0 && <InboxGroup label={tr("Unread")} count={unread.length}>{unread.map(showRow)}</InboxGroup>}
+        {earlier.length > 0 && <InboxGroup label={tr("Earlier")}>{earlier.map(showRow)}</InboxGroup>}
         {!unread.length && !earlier.length && (
           <BoardViewEmpty
             Icon={Inbox}
-            title={filtering ? "No matching messages" : "Nothing here yet"}
+            title={filtering ? tr("No matching messages") : tr("Nothing here yet")}
             action={filtering && (
               <Button type="button" size="sm" variant="outline" onClick={() => { setFilters(emptyFilters); setQuery(""); }}>
-                Clear filters
+                {tr("Clear filters")}
               </Button>
             )}
           >
-            {filtering ? "Try another search or filter." : "Posts from your channels will appear here."}
+            {filtering ? tr("Try another search or filter.") : tr("Posts from your channels will appear here.")}
           </BoardViewEmpty>
         )}
         {pagination && (
           <div className="flex flex-col items-center gap-2 py-3">
             {pagination.error && <p role="alert" className="text-xs text-destructive">{pagination.error}</p>}
             <Button type="button" size="sm" variant="outline" disabled={pagination.loading} onClick={pagination.onLoad}>
-              {pagination.loading ? "Loading…" : pagination.error ? "Retry loading more" : "Load more"}
+              {pagination.loading ? tr("Loading…") : pagination.error ? tr("Retry loading more") : tr("Load more")}
             </Button>
           </div>
         )}

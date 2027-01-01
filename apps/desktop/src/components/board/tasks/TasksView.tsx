@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, Columns3, Hash, List, Tag, UserRound } from "lucide-react";
 
@@ -136,6 +137,7 @@ export default function TasksView({
     tasks, looks = EMPTY_LOOKS, loading, error, onRefresh, selectedId, onSelectTask,
     detail, historyLoading, historyError, onAction, onOpenRun, onOpenSession, onOpenLink,
 }: Props) {
+  const tr = useTranslate();
     const [mode, setMode] = useState<TaskMode>("board");
     const [channel, setChannel] = useState("");
     const [actor, setActor] = useState("");
@@ -186,20 +188,20 @@ export default function TasksView({
     };
 
     return (
-        <section className="board-tasks" aria-label="Board tasks">
+        <section className="board-tasks" aria-label={tr("Board tasks")}>
             <div className="board-task-workspace" data-detail={!!selected}>
                 <div className="board-task-main">
                     <header className="board-task-header">
-                        <h1>Tasks <span className="text-muted-foreground">{visibleCount}</span></h1>
+                        <h1>{tr("Tasks")} <span className="text-muted-foreground">{visibleCount}</span></h1>
                         <div className="board-task-controls">
-                            <Filter icon={<Hash />} label="Channel" value={channel || undefined}>
+                            <Filter icon={<Hash />} label={tr("Channel")} value={channel || undefined}>
                                 <DropdownMenuRadioGroup value={channel} onValueChange={setChannel}>
-                                    <DropdownMenuRadioItem value="">All channels</DropdownMenuRadioItem>
+                                    <DropdownMenuRadioItem value="">{tr("All channels")}</DropdownMenuRadioItem>
                                     {options.channels.map(path => <DropdownMenuRadioItem key={path} value={path}>{path}</DropdownMenuRadioItem>)}
                                 </DropdownMenuRadioGroup>
                             </Filter>
-                            <Filter icon={<Tag />} label="Labels" value={labels.length ? `Labels (${labels.length})` : undefined}>
-                                <DropdownMenuItem onSelect={() => setLabels([])}>All labels</DropdownMenuItem>
+                            <Filter icon={<Tag />} label={tr("Labels")} value={labels.length ? `Labels (${labels.length})` : undefined}>
+                                <DropdownMenuItem onSelect={() => setLabels([])}>{tr("All labels")}</DropdownMenuItem>
                                 {!!options.labels.length && <DropdownMenuSeparator />}
                                 {options.labels.map(label => (
                                     <DropdownMenuCheckboxItem key={label} checked={labels.includes(label)}
@@ -209,31 +211,31 @@ export default function TasksView({
                                     </DropdownMenuCheckboxItem>
                                 ))}
                             </Filter>
-                            <Filter icon={<UserRound />} label="Claimed by" value={actor ? options.actors.get(actor) ?? actor : undefined}>
+                            <Filter icon={<UserRound />} label={tr("Claimed by")} value={actor ? options.actors.get(actor) ?? actor : undefined}>
                                 <DropdownMenuRadioGroup value={actor} onValueChange={setActor}>
-                                    <DropdownMenuRadioItem value="">Anyone</DropdownMenuRadioItem>
+                                    <DropdownMenuRadioItem value="">{tr("Anyone")}</DropdownMenuRadioItem>
                                     {Array.from(options.actors, ([id, name]) => <DropdownMenuRadioItem key={id} value={id}>{name}</DropdownMenuRadioItem>)}
                                 </DropdownMenuRadioGroup>
                             </Filter>
-                            <div className="board-task-mode" role="group" aria-label="Tasks view">
+                            <div className="board-task-mode" role="group" aria-label={tr("Tasks view")}>
                                 <Button type="button" variant="ghost" size="xs" aria-pressed={mode === "board"} onClick={() => setMode("board")}>
-                                    <Columns3 />Board
+                                    <Columns3 />{tr("Board")}
                                 </Button>
                                 <Button type="button" variant="ghost" size="xs" aria-pressed={mode === "list"} onClick={() => setMode("list")}>
-                                    <List />List
+                                    <List />{tr("List")}
                                 </Button>
                             </div>
                         </div>
                     </header>
                     {error && <div className="board-task-feedback" role="alert">
                         {error}
-                        {onRefresh && <Button type="button" size="sm" variant="outline" onClick={onRefresh}>Try again</Button>}
+                        {onRefresh && <Button type="button" size="sm" variant="outline" onClick={onRefresh}>{tr("Try again")}</Button>}
                     </div>}
-                    {loading && !tasks.length && <p className="board-task-feedback" role="status">Loading tasks…</p>}
+                    {loading && !tasks.length && <p className="board-task-feedback" role="status">{tr("Loading tasks…")}</p>}
                     {!loading && !error && !visibleCount && <div className="board-task-feedback" role="status">
                         {channel || actor || labels.length ? (
-                            <>No tasks match these filters.<Button type="button" size="sm" variant="outline" onClick={resetFilters}>Clear filters</Button></>
-                        ) : "No tasks yet."}
+                            <>{tr("No tasks match these filters.")}<Button type="button" size="sm" variant="outline" onClick={resetFilters}>{tr("Clear filters")}</Button></>
+                        ) : tr("No tasks yet.")}
                     </div>}
                     {(!loading || tasks.length > 0) && (!error || tasks.length > 0) && (
                         <div className={mode === "board" ? "board-task-columns" : "board-task-groups"}>

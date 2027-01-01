@@ -1,3 +1,4 @@
+import { useTranslate } from "@/lib/i18n";
 import { Popover } from "radix-ui";
 
 import { CUSTOM_HANDOFF_ICON, CUSTOM_HANDOFF_ICONS, handoffIcon } from "@/components/composer/handoffIcons";
@@ -25,6 +26,7 @@ export default function HandoffIconPicker({
   name: string;
   onChange: (icon: HandoffIconId | undefined) => void;
 }) {
+  const tr = useTranslate();
   const index = Math.max(0, CHOICES.indexOf(value));
   const pick = (next: number) => onChange(CHOICES[next]);
   const roving = useRovingGroup(CHOICES.length, index, pick);
@@ -35,19 +37,19 @@ export default function HandoffIconPicker({
       <Tooltip>
         <TooltipTrigger asChild>
           <Popover.Trigger asChild>
-            <Button variant="outline" size="icon" className="shrink-0" aria-label={`Icon for ${name}`}>
+            <Button variant="outline" size="icon" className="shrink-0" aria-label={tr("Icon for {{0}}", name)}>
               <Current className="size-3.5" strokeWidth={1.5} />
             </Button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent>Change icon</TooltipContent>
+        <TooltipContent>{tr("Change icon")}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          aria-label="Button icon"
+          aria-label={tr("Button icon")}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             roving.refs.current[index]?.focus();
@@ -56,7 +58,7 @@ export default function HandoffIconPicker({
         >
           <div
             role="radiogroup"
-            aria-label="Button icon"
+            aria-label={tr("Button icon")}
             className="grid grid-cols-8 gap-1"
             onKeyDown={(event) => {
               // Up and down move a whole row, as they do in the profile picker.
@@ -72,7 +74,7 @@ export default function HandoffIconPicker({
             {CHOICES.map((icon, i) => {
               const { Icon, label } = icon
                 ? CUSTOM_HANDOFF_ICONS[icon]
-                : { Icon: CUSTOM_HANDOFF_ICON, label: "Default" };
+                : { Icon: CUSTOM_HANDOFF_ICON, label: tr("Default") };
               return (
                 <button
                   key={icon ?? "default"}
