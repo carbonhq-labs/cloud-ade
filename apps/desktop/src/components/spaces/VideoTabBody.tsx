@@ -264,7 +264,7 @@ function Exports({ video }: { video: LocatedVideo }) {
       <VideoPlayer src={fileSrc(qualify(item.path, video.server), true)} />
       <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
         <span className="truncate">{pathBasename(item.path)}</span>
-        {video.server === LOCAL && inApp && <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label={SHOW_IN_FILES} onClick={() => void revealItemInDir(item.path!)}><FolderOpen /></Button>}
+        {video.server === LOCAL && inApp && <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label={tr(SHOW_IN_FILES)} onClick={() => void revealItemInDir(item.path!)}><FolderOpen /></Button>}
       </div>
     </div>)}
   </aside>;

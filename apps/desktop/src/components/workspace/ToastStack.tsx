@@ -39,7 +39,7 @@ function Card({ card, design }: { card: Toast; design: Design }) {
   const { label, kind, detail, subject } = notice;
   const action = notice.action ?? ACTION[kind];
   const worktree = kind === "worktree";
-  const title = done ? tr("Deleted") : label;
+  const title = done ? tr("Deleted") : tr(label);
   const subtitle = subject || context;
   const threadFirst = design === "Thread" && subtitle && !detail && !notice.onTake;
   const [leaving, setLeaving] = useState(false);
@@ -64,7 +64,7 @@ function Card({ card, design }: { card: Toast; design: Design }) {
       </div>
       {!done && action !== "Dismiss" &&
         <WithShortcut ids={isNext ? [worktree ? "notice.delete" : "notice.take"] : []}>
-          <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{action}</button>
+          <button type="button" className="toast-action" onClick={onAction} disabled={leaving}>{tr(action)}</button>
         </WithShortcut>}
       <WithShortcut ids={isNext && (worktree || action === "Dismiss") ? ["notice.take"] : []}>
         <button type="button" className="toast-close" aria-label={worktree && !done ? tr("Skip") : (tr("Dismiss") + " ") + title}

@@ -206,7 +206,7 @@ struct WorkingLine: View {
     /// One word per wait, never switching under the reader.
     @State private var label = ["Working", "Cooking", "Brewing", "Thinking"].randomElement()!
 
-    var body: some View { OrbLine(activity: .working, label: label) }
+    var body: some View { OrbLine(activity: .working, label: localized(label)) }
 }
 
 /// The desktop's `OrbLine`: an orb for the wait and what it is, shimmering.
@@ -307,7 +307,7 @@ struct ItemView: View {
                     }
                     .foregroundStyle(task.status == "in_progress" ? .primary : .secondary)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(task.status.replacingOccurrences(of: "_", with: " ")), \(task.content)")
+                    .accessibilityLabel("\(localized(task.status.replacingOccurrences(of: "_", with: " "))), \(task.content)")
                 }
             }
             .padding(12)

@@ -602,7 +602,7 @@ function App() {
     // Only what was saved leaves: text typed while the write was out stays.
     const now = readDraft(key);
     writeDraft(key, now.startsWith(prompt) ? now.slice(prompt.length) : now);
-    pushNotice({ sessionId: id, kind: "draft-saved", label: tr("Saved as draft") });
+    pushNotice({ sessionId: id, kind: "draft-saved", label: "Saved as draft" });
     playNotification();
   };
   const draftChord = useChord("composer.draft");
@@ -813,7 +813,7 @@ function App() {
       if (landing.to === "automations") openAutomations();
       else goToSession(() => void selectAndLeaveCrew(landing.sessionId));
     } else if (landing.kind === "refused") {
-      pushNotice({ sessionId: "atoms-link", kind: "link-refused", label: tr("Can’t open in a new tab"),
+      pushNotice({ sessionId: "atoms-link", kind: "link-refused", label: "Can’t open in a new tab",
         detail: tr("This opens outside Atoms. Click it without {{0}} to go there.", IS_MAC ? "⌘" : "Ctrl") });
     }
   };
@@ -1207,7 +1207,7 @@ function App() {
       // doing something else, so the first line has to be what it wants rather
       // than what happened — "Settled …" reads as a receipt, and a receipt is
       // something you look away from.
-      label: tr("Delete worktree?"),
+      label: "Delete worktree?",
       detail: worktreeNoticeDetail(disposition),
       // Which task, named by its own title rather than the generated worktree
       // name: `calm-navy-beacon` names a directory the reader never chose,

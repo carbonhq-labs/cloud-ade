@@ -1053,7 +1053,7 @@ function Servers({ sessionId, active }: { sessionId: string; active: boolean }) 
                         onClick={() => open(s.port)}
                         className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left hover:underline"
                       >
-                        <span className="font-mono">{tr("localhost:")}{s.port}</span>
+                        <span className="font-mono">localhost:{s.port}</span>
                         <span className="truncate text-muted-foreground">{s.process}</span>
                         {s.mine && <span className="ml-auto shrink-0 text-muted-foreground">{tr("this session")}</span>}
                       </button>

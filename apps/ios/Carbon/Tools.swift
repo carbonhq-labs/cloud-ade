@@ -41,39 +41,39 @@ func toolSummary(_ name: String, _ toolType: String, _ input: JSON) -> String? {
     }
 }
 
-/// Running, done, and the noun a group counts.
-private let verbs: [String: (String, String, String)] = {
-    var v: [String: (String, String, String)] = [:]
-    func set(_ names: [String], _ running: String, _ done: String, _ noun: String) {
-        for n in names { v[n] = (running, done, noun) }
+/// Running, done, and the singular and plural nouns in the English source.
+private let verbs: [String: (String, String, String, String)] = {
+    var v: [String: (String, String, String, String)] = [:]
+    func set(_ names: [String], _ running: String, _ done: String, _ singular: String, _ plural: String) {
+        for n in names { v[n] = (running, done, singular, plural) }
     }
-    set(["Read", "read", "read_file"], "Reading", "Read", "file")
-    set(["NotebookRead"], "Reading", "Read", "notebook")
-    set(["Edit", "edit", "edit_file", "apply_patch", "search_replace"], "Editing", "Edited", "file")
-    set(["NotebookEdit"], "Editing", "Edited", "notebook")
-    set(["Write", "write", "write_file"], "Writing", "Wrote", "file")
-    set(["Bash", "shell", "bash", "run_terminal_command"], "Bash", "Bash", "command")
-    set(["powershell"], "PowerShell", "PowerShell", "command")
-    set(["BashOutput", "get_command_or_subagent_output"], "Reading output", "Read output", "output")
-    set(["read_tool_result"], "Reading output", "Read output", "result")
-    set(["KillShell"], "Killing shell", "Killed shell", "shell")
-    set(["Grep", "Glob", "grep", "find", "glob_files", "grep_files"], "Searching", "Searched", "pattern")
-    set(["WebFetch", "web_fetch"], "Fetching", "Fetched", "page")
-    set(["WebSearch", "web_search", "search"], "Searching web", "Searched web", "query")
-    set(["AskUserQuestion", "ask_user_question"], "Asking", "Asked", "question")
-    set(["Skill", "skill"], "Reading Skill", "Read Skill", "skill")
-    set(["view_image"], "Viewing", "Viewed", "image")
-    set(["ls", "list_dir"], "Listing", "Listed", "directory")
-    set(["subagent", "spawn_subagent"], "Delegating", "Delegated", "task")
-    set(["capability_search"], "Searching", "Searched", "capability")
-    set(["todo_write", "TodoWrite"], "Todo", "Todo", "todo list")
-    set(["kill_command_or_subagent"], "Stopping", "Stopped", "task")
-    set(["monitor"], "Watching", "Watched", "command")
-    set(["search_tool"], "Finding tool", "Found tool", "tool")
-    set(["use_tool"], "Running", "Ran", "tool")
-    set(["workflow"], "Running workflow", "Ran workflow", "workflow")
-    set(["enter_plan_mode"], "Entering plan mode", "Entered plan mode", "plan")
-    set(["exit_plan_mode"], "Presenting plan", "Presented plan", "plan")
+    set(["Read", "read", "read_file"], "Reading", "Read", "file", "files")
+    set(["NotebookRead"], "Reading", "Read", "notebook", "notebooks")
+    set(["Edit", "edit", "edit_file", "apply_patch", "search_replace"], "Editing", "Edited", "file", "files")
+    set(["NotebookEdit"], "Editing", "Edited", "notebook", "notebooks")
+    set(["Write", "write", "write_file"], "Writing", "Wrote", "file", "files")
+    set(["Bash", "shell", "bash", "run_terminal_command"], "Bash", "Bash", "command", "commands")
+    set(["powershell"], "PowerShell", "PowerShell", "command", "commands")
+    set(["BashOutput", "get_command_or_subagent_output"], "Reading output", "Read output", "output", "outputs")
+    set(["read_tool_result"], "Reading output", "Read output", "result", "results")
+    set(["KillShell"], "Killing shell", "Killed shell", "shell", "shells")
+    set(["Grep", "Glob", "grep", "find", "glob_files", "grep_files"], "Searching", "Searched", "pattern", "patterns")
+    set(["WebFetch", "web_fetch"], "Fetching", "Fetched", "page", "pages")
+    set(["WebSearch", "web_search", "search"], "Searching web", "Searched web", "query", "queries")
+    set(["AskUserQuestion", "ask_user_question"], "Asking", "Asked", "question", "questions")
+    set(["Skill", "skill"], "Reading Skill", "Read Skill", "skill", "skills")
+    set(["view_image"], "Viewing", "Viewed", "image", "images")
+    set(["ls", "list_dir"], "Listing", "Listed", "directory", "directories")
+    set(["subagent", "spawn_subagent"], "Delegating", "Delegated", "task", "tasks")
+    set(["capability_search"], "Searching", "Searched", "capability", "capabilities")
+    set(["todo_write", "TodoWrite"], "Todo", "Todo", "todo list", "todo lists")
+    set(["kill_command_or_subagent"], "Stopping", "Stopped", "task", "tasks")
+    set(["monitor"], "Watching", "Watched", "command", "commands")
+    set(["search_tool"], "Finding tool", "Found tool", "tool", "tools")
+    set(["use_tool"], "Running", "Ran", "tool", "tools")
+    set(["workflow"], "Running workflow", "Ran workflow", "workflow", "workflows")
+    set(["enter_plan_mode"], "Entering plan mode", "Entered plan mode", "plan", "plans")
+    set(["exit_plan_mode"], "Presenting plan", "Presented plan", "plan", "plans")
     return v
 }()
 
@@ -98,14 +98,15 @@ func groupVerb(_ name: String, pending: Bool) -> String {
     return toolLabel(name, pending: pending)
 }
 
-/// "Read 3 files"; a tool with no noun counts calls.
+/// Keep the entire phrase in the catalog so the count and verb can change places.
 func groupLabel(_ name: String, count: Int, pending: Bool) -> String {
-    var noun = verbs[name]?.2 ?? "call"
-    if count != 1 {
-        noun = noun.range(of: "[^aeiou]y$", options: .regularExpression) != nil
-            ? noun.dropLast() + "ies" : noun + "s"
+    guard let row = verbs[name] else {
+        return localized(count == 1 ? "{{0}} {{1}} call" : "{{0}} {{1}} calls", groupVerb(name, pending: pending), count)
     }
-    return "\(groupVerb(name, pending: pending)) \(count) \(noun)"
+    let pair = groupVerbs[name] ?? (row.0, row.1)
+    let verb = pending ? pair.0 : pair.1
+    let noun = count == 1 ? row.2 : row.3
+    return localized("\(verb) {{0}} \(noun)", count)
 }
 
 /// An MCP call's method, readable: `mcp__linear__save_issue` → "Linear · Save Issue".

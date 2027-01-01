@@ -20,9 +20,9 @@ export function AtomProgress({ sessionId }: { sessionId: string }) {
   const activity = useSessionDerived(sessionId, activityOf);
   const stream = useStreamingKind(sessionId);
   const state = stream === "thinking" ? "reasoning" : activity;
-  const label = state === "editing" ? tr("Editing") : stream === "tool" || state === "running" ? tr("Working") : tr("Thinking");
+  const label = state === "editing" ? "Editing" : stream === "tool" || state === "running" ? "Working" : "Thinking";
   return <span className="atom-progress" role="status">
-    <span className="thread-shine">{label}</span>
+    <span className="thread-shine">{tr(label)}</span>
     <ThreadActivity state={label === "Thinking" ? "reasoning" : state}/>
   </span>;
 }

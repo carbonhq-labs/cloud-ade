@@ -39,6 +39,20 @@ it("uses the last choice and leaves values and missing messages untouched", asyn
   }
 });
 
+it("translates composer actions without changing usernames, shortcuts or addresses", async () => {
+  const username = "Sam $& {{0}}";
+  const saved = "Use saved password for {{0}}";
+  const steer = "Steer this turn · {{0}} queues it for after";
+  await setLanguage("fr", false);
+  expect(translate(saved, username)).toBe(`Utiliser le mot de passe enregistré pour ${username}`);
+  expect(translate(steer, "⌘⏎")).toBe("Guider le tour en cours · ⌘⏎ pour envoyer le message après ce tour");
+  expect(translate("Discard recording")).toBe("Supprimer l’enregistrement");
+  expect(translate("localhost:")).toBe("localhost:");
+  await setLanguage("en", false);
+  expect(translate(saved, username)).toBe(`Use saved password for ${username}`);
+  expect(translate(steer, "⌘⏎")).toBe("Steer this turn · ⌘⏎ queues it for after");
+});
+
 it("switches date and activity labels back to the original English formats", async () => {
   const format = dateFormatter("en-US", { month: "long" });
   const date = new Date(2026, 0, 10);

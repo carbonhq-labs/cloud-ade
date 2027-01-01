@@ -1987,7 +1987,7 @@ const reportWorktreeFailure = (sessionId: string, title: string, reason: string)
     kind: "worktree-failed",
     // The news, not an action: there is nothing here for the reader to decide,
     // and a card that opened with a verb would be asking them to.
-    label: tr("Worktree cleanup failed"),
+    label: "Worktree cleanup failed",
     subject: title,
     detail: reason,
   });
@@ -2691,8 +2691,8 @@ useEffect(() => {
               const replyAsMessage = agentEvent.payload.type === "questions_asked" && agentEvent.payload.replyAsMessage;
               const asking =
                 agentEvent.payload.type === "questions_asked"
-                  ? tr("Needs an answer")
-                  : tr("Needs permission");
+                  ? "Needs an answer"
+                  : "Needs permission";
 
               setAsksBySession((prev) => {
                 const cur = prev[agentEvent.sessionId] ?? [];
@@ -3436,7 +3436,7 @@ const announce = (sessionId: string, kind: NoticeKind, label: string): boolean =
     // one thing not on screen anywhere else. The session title follows as the
     // body — a banner lands in a stack beside every other app's, so it has to
     // say which session, where the card can lean on the sidebar rail for that.
-    notifyOS(sessionId, kind, label, title);
+    notifyOS(sessionId, kind, tr(label), title);
     return false;
   }
   if (onScreen(sessionId)) return true;
@@ -3569,7 +3569,7 @@ useEffect(() => {
 
     // Finishing in front of the reader is read the moment it does; everything
     // else is announced.
-    if (status === "completed" && announce(sessionId, "completed", tr("Done"))) {
+    if (status === "completed" && announce(sessionId, "completed", "Done")) {
       markSessionRead(sessionId);
       return;
     }
@@ -3806,7 +3806,7 @@ useEffect(() => {
     noteSession(payload.sessionId, server);
     const fresh = payload.requests.some((request) => request.state === "pending" && !seen.has(request.id));
     for (const request of payload.requests) seen.add(request.id);
-    if (fresh) announce(payload.sessionId, "asking", tr("Needs a secret"));
+    if (fresh) announce(payload.sessionId, "asking", "Needs a secret");
     if (!payload.requests.some((request) => request.state === "pending") && !asksBySessionRef.current[payload.sessionId]?.length) {
       dismissNotice(payload.sessionId, "asking");
     }

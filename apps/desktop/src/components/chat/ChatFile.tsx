@@ -23,7 +23,7 @@ export default function ChatFile({ path, sessionId, alone, children }: {
     if (saving) return;
     setSaving(true);
     const notice: WorkspaceNotice = { sessionId: crypto.randomUUID(), kind: "completed", symbol: "download",
-      label: tr("Download started"), subject: name, action: "Dismiss", onTake: () => {} };
+      label: "Download started", subject: name, action: "Dismiss", onTake: () => {} };
     try {
       const content = await invoke<string>("read_chat_file", { sessionId, path: displayPath(path) });
       const dest = await saveCloudArtifact(name, content);

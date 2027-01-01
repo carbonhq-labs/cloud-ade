@@ -311,7 +311,7 @@ function SkillRow({
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void revealItemInDir(skill.path)}>
                 <FolderOpenOutline12 className="size-3" />
-                {SHOW_IN_FILES}
+                {tr(SHOW_IN_FILES)}
               </DropdownMenuItem>
               {!locked && skill.shareable && (
                 <DropdownMenuItem onSelect={onShare}>

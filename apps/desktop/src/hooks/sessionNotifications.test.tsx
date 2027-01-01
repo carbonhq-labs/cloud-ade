@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
+import { ToastStack } from "@/components/workspace/ToastStack";
+import { setLanguage } from "@/lib/i18n";
+import { dismissNotice, getNotices } from "./useNotices";
 import { defaults, setTaskPreferences } from "@/lib/taskPreferences";
 import { useSessions } from "./useSessions";
 
@@ -51,4 +55,40 @@ it("sends one desktop notification per local request and completion while Carbon
     ["notify_session", { sessionId, kind: "asking", title: "Needs an answer", body: "" }],
     ["notify_session", { sessionId, kind: "completed", title: "Done", body: "" }],
   ]);
+});
+
+it("keeps the permission icon when a notice is raised in French and the language changes", async ({ onTestFinished }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const sessionId = crypto.randomUUID();
+  onTestFinished(async () => {
+    await act(async () => root.unmount());
+    dismissNotice(sessionId);
+    setTaskPreferences(defaults);
+    await setLanguage("en", false);
+    vi.unstubAllGlobals();
+  });
+  function Sessions() {
+    useSessions();
+    return null;
+  }
+  await setLanguage("fr", false);
+  setTaskPreferences({ sound: false, inApp: true });
+  window.dispatchEvent(new Event("focus"));
+  await act(async () => root.render(<Sessions />));
+  await act(async () => {
+    events.get("server_event")!({ payload: { server: "local", event: "agent_event", payload: {
+      sessionId, payload: { type: "permission_requested", requestId: "p" },
+    } } });
+  });
+  const notice = getNotices().find(n => n.sessionId === sessionId)!;
+  const render = () => renderToStaticMarkup(<ToastStack design="Stack" cards={[{
+    notice, done: false, isNext: false, onAction: vi.fn(), onDismiss: vi.fn(),
+  }]} />);
+  const french = render();
+  expect(french).toContain("Autorisation requise");
+  expect(french).toContain("Répondre");
+  expect(french).toContain("lucide-lock-keyhole");
+  await act(async () => { await setLanguage("en", false); });
+  expect(render()).toContain("Needs permission");
 });

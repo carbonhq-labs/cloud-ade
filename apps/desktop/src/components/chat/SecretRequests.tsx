@@ -73,10 +73,15 @@ function useSavedLogins(request: SecretHandoff): SavedLogin[] {
 
 function Card({ request, autoFocus }: { request: SecretHandoff; autoFocus: boolean }) {
   const tr = useTranslate();
-  const saved = useSavedLogins(request);
+  const saved = useSavedLogins(request).map(({ id, username }) => {
+    const label = request.login === "code"
+      ? username ? tr("Use saved code for {{0}}", username) : tr("Use saved code")
+      : username ? tr("Use saved password for {{0}}", username) : tr("Use saved password");
+    return { id, label };
+  });
   return (
     <SecretRequest
-      request={{ ...secretView(request), saved: saved.map(({ id, username }) => ({ id, label: tr("Use saved {{0}}{{1}}", request.login === "code" ? "code" : "password", username && ` for ${username}`) })) }}
+      request={{ ...secretView(request), saved }}
       autoFocus={autoFocus}
       onSubmit={(values, { keepFile }) => submitSecret(request, values, keepFile)}
       onDeny={() => { void denySecret(request); }}

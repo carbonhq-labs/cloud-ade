@@ -91,12 +91,12 @@ function DownloadRow({ entry, run, copy }: {
         <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" variant="ghost" size="icon"
-              className={cn(quietIcon, rowControlShape, "hover:bg-transparent dark:hover:bg-transparent")} aria-label={SHOW_IN_FILES}
+              className={cn(quietIcon, rowControlShape, "hover:bg-transparent dark:hover:bg-transparent")} aria-label={tr(SHOW_IN_FILES)}
               disabled={!available} onClick={reveal}>
               <FolderOpen className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="top" className="z-[80]">{SHOW_IN_FILES}</TooltipContent>
+          <TooltipContent side="top" className="z-[80]">{tr(SHOW_IN_FILES)}</TooltipContent>
         </Tooltip>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
@@ -113,7 +113,7 @@ function DownloadRow({ entry, run, copy }: {
             ) : (
               <>
                 <DropdownMenuItem className={itemClass} disabled={!available} onSelect={open}>{tr("Open")}</DropdownMenuItem>
-                <DropdownMenuItem className={itemClass} disabled={!available} onSelect={reveal}>{SHOW_IN_FILES}</DropdownMenuItem>
+                <DropdownMenuItem className={itemClass} disabled={!available} onSelect={reveal}>{tr(SHOW_IN_FILES)}</DropdownMenuItem>
               </>
             )}
             <DropdownMenuItem className={itemClass} disabled={!entry.url} onSelect={() => copy(entry.url, "Address copied")}>{tr("Copy address")}</DropdownMenuItem>
@@ -226,7 +226,7 @@ export function BrowserDownloadNotice({ sessionId }: { sessionId: string }) {
             setProblem(null);
             void browserDownloadAction({ kind: "reveal", id: notice.id })
               .catch((error: unknown) => setProblem({ id: notice.id, message: String(error) }));
-          }}>{SHOW_IN_FILES}</Button>
+          }}>{tr(SHOW_IN_FILES)}</Button>
         </>
       ) : (
         <span className="min-w-0 flex-1 break-words">{tr("Couldn’t download")} {notice.name}. {notice.error}</span>

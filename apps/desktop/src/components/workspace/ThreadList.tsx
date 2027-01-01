@@ -82,7 +82,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
         {[{ name: "All", items: matches }, ...groups].map(({ name, items }) =>
           <Button key={name} size="sm" variant="ghost" aria-pressed={selected === name} onClick={() => setFilter(name)}
             className="h-7 gap-1 rounded-lg px-2 text-xs text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground">
-            {name}<span className="opacity-60">{items.length}</span>
+            {tr(name)}<span className="opacity-60">{items.length}</span>
           </Button>)}
       </div>
       {iconButton("Search threads", <Search />, () => setQuery(query === undefined ? "" : undefined))}
@@ -107,7 +107,7 @@ export function ThreadList({ detail, threads, projects, busy, stopped, locked, s
             ? folded.filter(f => f !== name) : [...folded, name])}
             className="flex h-8 w-full items-center gap-2 rounded-full bg-foreground/4 px-2 text-left text-ui">
             <ChevronRight className={folded.includes(name) ? "size-3" : "size-3 rotate-90"} />
-            {name}<span className="text-muted-foreground">{items.length}</span>
+            {tr(name)}<span className="text-muted-foreground">{items.length}</span>
           </button>
           {!folded.includes(name) && items.map(row)}
         </section>)}

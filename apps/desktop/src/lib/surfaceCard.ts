@@ -1,3 +1,4 @@
+import { translate as tr } from "@/lib/i18n";
 import { verbSentence } from "@/lib/browserVerbs";
 import type { SurfaceKind } from "@/lib/transcript";
 import type { AgentEvent, CanvasLink, ToolResult } from "@/types/events";
@@ -56,7 +57,7 @@ export function surfaceView(kind: SurfaceKind, calls: AgentEvent[], results: Map
   const title =
     text(input, "description") ??
     (kind === "browser" ? verbSentence(command) : null) ??
-    (kind === "browser" ? "Using the browser" : "Working on the canvas");
+    tr(kind === "browser" ? "Using the browser" : "Working on the canvas");
 
   return { kind, title, pending, frame, canvas, revision, steps: calls.length };
 }

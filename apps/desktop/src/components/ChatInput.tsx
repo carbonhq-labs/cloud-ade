@@ -865,7 +865,9 @@ export default function ChatInput({
                   : held
                     ? held
                     : answer ? tr("Send answer") : busy
-                      ? tr("Steer this turn{{0}}", queueChord && keys.queueKey === "queue" ? ` · ${formatChord(queueChord).join("")} queues it for after` : "")
+                      ? queueChord && keys.queueKey === "queue"
+                        ? tr("Steer this turn · {{0}} queues it for after", formatChord(queueChord).join(""))
+                        : tr("Steer this turn")
                       : tr("Send")}
               </TooltipContent>
             </Tooltip>

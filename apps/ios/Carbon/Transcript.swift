@@ -155,12 +155,10 @@ func summaryLabel(_ items: [Item]) -> String {
         }
     }
     var parts: [String] = []
-    if calls > 0 { parts.append(plural(calls, "tool call")) }
-    if messages > 0 { parts.append(plural(messages, "message")) }
-    return parts.isEmpty ? plural(items.count, "step") : parts.joined(separator: " · ")
+    if calls > 0 { parts.append(localized(calls == 1 ? "{{0}} tool call" : "{{0}} tool calls", calls)) }
+    if messages > 0 { parts.append(localized(messages == 1 ? "{{0}} message" : "{{0}} messages", messages)) }
+    return parts.isEmpty ? localized(items.count == 1 ? "{{0}} step" : "{{0}} steps", items.count) : parts.joined(separator: " · ")
 }
-
-func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
 
 /// Keep each checklist anchored to its first write, including updates from later turns.
 private func checklists(_ events: [AgentEvent], inputs: [String: JSON], results: [String: ToolResult])

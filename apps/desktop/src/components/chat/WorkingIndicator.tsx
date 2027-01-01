@@ -35,7 +35,7 @@ export default function WorkingIndicator({
   const [label] = useState(() => LABELS[Math.floor(Math.random() * LABELS.length)]);
 
   return (
-    <OrbLine state="working" label={atom ? ATOM_PRESENCE_LABEL[atom.presence] : label}>
+    <OrbLine state="working" label={tr(atom ? ATOM_PRESENCE_LABEL[atom.presence] : label)}>
       {/* The clock and the count are dimmer than the label and deliberately
           unshimmered: they are the parts of this row that really move, so they
           don't need the animation to say so, and pairing the two was noisy. */}
