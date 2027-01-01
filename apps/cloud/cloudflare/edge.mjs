@@ -22,6 +22,8 @@ const security = {
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
 };
 
+const spaceFile = new RegExp(`^/spaces/files/${uuid.source.slice(1, -1)}/${uuid.source.slice(1, -1)}/(0|[1-9]\\d{0,2})$`);
+
 function domain(name) {
   return typeof name === "string" && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(name) &&
     !/(^|\.)(localhost|local|internal|invalid|workers\.dev|pages\.dev)$/.test(name);
@@ -49,7 +51,7 @@ function configured(env, ips) {
     limits.every(limit => typeof limit?.limit === "function") && new Set(limits).size === limits.length;
 }
 
-function route(path, preview) {
+function route(path, preview, method) {
   if (preview) {
     if (path === "/_carbon/open") return { service: "PREVIEW", method: "GET" };
     if (path === "/_carbon/redeem") return { service: "PREVIEW", method: "POST", max: 43 };
@@ -61,6 +63,8 @@ function route(path, preview) {
   if (path === "/skills") return { service: "SETUP", method: "POST", max: (16 << 20) - 1 };
   if (path === "/provision") return { service: "SETUP", method: "POST", max: 128 * 1024 - 1 };
   if (path === "/board") return { service: "API", method: "POST", max: 100 * 1024 - 1 };
+  if (path === "/spaces") return { service: "API", method: "POST", max: 20 * 1024 * 1024 - 1 };
+  if (spaceFile.test(path)) return { service: "API", method: method === "GET" ? "GET" : "POST", max: 8 * 1024 * 1024, file: true };
   if (path === "/appearance") return { service: "API", method: "POST", max: 65535 };
   if (path === "/wallpaper") return { service: "API", method: "POST", max: 7 * 1024 * 1024 - 1 };
   if (path === "/syncActivity") return { service: "API", method: "POST", max: 2 * 1024 * 1024 - 1 };
@@ -162,7 +166,7 @@ export default {
       if (!address(ip) || incoming.has("cf-worker") || ip === workerClient || (!polar && !ips.includes(ip))) return deny(403);
       if (env.INVITE_ONLY && env.BETA_MODE !== "full" &&
           (preview || !(loginPaths.has(path) || polar && env.BETA_MODE === "billing"))) return deny(404);
-      const target = route(path, preview);
+      const target = route(path, preview, method);
       if (!target) return deny(404);
       const { service } = target;
       const desktop = service === "API" || service === "SETUP";
@@ -179,7 +183,7 @@ export default {
       const origin = incoming.get("origin");
       if (desktop) {
         if (origin !== null && origin !== env.API_ORIGIN && !native.includes(origin)) return deny(403);
-        if (method === "POST" && !/^application\/json(?:;|$)/i.test(incoming.get("content-type"))) return deny(415);
+        if (method === "POST" && !(target.file ? /^application\/octet-stream$/ : /^application\/json(?:;|$)/i).test(incoming.get("content-type"))) return deny(415);
         headers = select(incoming, ["origin", "authorization", "content-type"]);
         if (path.endsWith("/events") && incoming.has("last-event-id")) headers.set("last-event-id", incoming.get("last-event-id"));
       } else if (preview) {

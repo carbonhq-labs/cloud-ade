@@ -6,6 +6,9 @@ import PageSnapshot from "./PageSnapshot";
 import { openPageDraft } from "@/hooks/usePageDocument";
 import { readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import type { TabPage } from "@/lib/spaceTabs";
+import { workspaceOf } from "@/lib/spaceSession";
+import { LOCAL, type ServerId } from "@/lib/transport";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import type { Project } from "@/types/events";
 
 const DeckDocument = lazy(() => import("./DeckDocument"));
@@ -13,7 +16,7 @@ const DeckDocument = lazy(() => import("./DeckDocument"));
 /// One Page tab: reads its document on first mount and keeps the editor
 /// mounted while hidden, so switching tabs keeps each one's place. Keyed by the
 /// Page it shows, so pointing the tab elsewhere starts it over.
-export default function PageTabBody({ page: target, shown, active, projects, visibleProjects, onTitle, onFlushReady, onTrashed, onHidden, onOpenCurrent }: {
+export default function PageTabBody({ page: target, shown, active, projects, visibleProjects, onTitle, onFlushReady, onTrashed, onMoved, onHidden, onOpenCurrent }: {
   page: TabPage;
   shown: boolean;
   active: boolean;
@@ -22,6 +25,8 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   onTitle: (title: string, format?: Page["format"]) => void;
   onFlushReady: (flush: () => void) => void;
   onTrashed: () => void;
+  /// The document went to the other side of Personal and Workspace. Left out, this body follows it.
+  onMoved?: (server: ServerId) => void;
   /// The document belongs only to projects outside this view.
   onHidden: () => void;
   onOpenCurrent: (target: PageTarget, title: string) => void;
@@ -30,13 +35,21 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   const [document, setDocument] = useState<LocatedPage<Page> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [server, setServer] = useState(target.server);
+  const workspace = useSpacesWorkspace();
+  const moved = onMoved ?? ((to: ServerId) => { setDocument(null); setServer(to); });
   const callbacks = useRef({ onTitle, onHidden });
   callbacks.current = { onTitle, onHidden };
 
   useEffect(() => {
     let stopped = false;
     setError(null);
-    readPage(target, target.revision).then((read) => {
+    // A link names where a document was when it was written, so the other side is asked before giving up.
+    const other = workspaceOf(server) ? LOCAL : server === LOCAL ? workspace?.server : undefined;
+    readPage({ id: target.id, server }, target.revision).catch((reason) => {
+      if (!other) throw reason;
+      return readPage({ id: target.id, server: other }, target.revision).catch(() => { throw reason; });
+    }).then((read) => {
       if (stopped) return;
       if (target.revision === undefined) openPageDraft(read);
       setDocument(read);
@@ -45,7 +58,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
     return () => { stopped = true; };
   // The body is keyed by the Page, so only a retry reads again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  }, [attempt, server]);
 
   useLayoutEffect(() => {
     if (!document || visibleProjects === null || document.projectPaths.length === 0) return;
@@ -59,7 +72,7 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   if (document.format === "opf") {
     return <Suspense fallback={<div className="spaces-empty">{tr("Opening slide deck…")}</div>}>
       <DeckDocument page={document} active={active && shown} snapshot={target.revision !== undefined}
-        onTitle={onTitle} onFlushReady={onFlushReady}
+        onTitle={onTitle} onFlushReady={onFlushReady} onMoved={moved} onTrashed={onTrashed}
         onOpenCurrent={() => onOpenCurrent({ id: document.id, server: document.server }, document.title)} />
     </Suspense>;
   }
@@ -69,5 +82,5 @@ export default function PageTabBody({ page: target, shown, active, projects, vis
   return <PageDocument page={document} active={active && shown} projects={projects} visibleProjects={visibleProjects}
     onFlushReady={onFlushReady}
     onSaved={(saved) => { setDocument(saved); onTitle(saved.title); }}
-    onTrashed={onTrashed} />;
+    onMoved={moved} onTrashed={onTrashed} />;
 }

@@ -1,11 +1,13 @@
 import { useTranslate } from "@/lib/i18n";
 import { folderNameOf } from "@/lib/projectFolders";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Check, Download, FileText, Loader2, MessageSquarePlus, Minus, Presentation, RotateCcw, Star, Trash2, X } from "lucide-react";
+import { Check, CloudUpload, CornerUpLeft, Download, FileText, Loader2, MessageSquarePlus, Minus, Presentation, RotateCcw, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import DeckCover from "./DeckCover";
 import { pageKey, readPage, startChatWithPages, type LocatedPage, type PageTarget } from "@/lib/pages";
-import { invoke, LOCAL } from "@/lib/transport";
+import { invoke, LOCAL, type ServerId } from "@/lib/transport";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
+import { moveToPersonal, moveToWorkspace } from "@/lib/workspaceItems";
 import { serverName } from "@/lib/servers";
 import { relativeTime } from "@/lib/format";
 import type { Project } from "@/types/events";
@@ -14,21 +16,25 @@ import type { Project } from "@/types/events";
 /// for what a selection can do. Grid view draws cards and takes no selection.
 /// Decks draw their cover slide in cards, and in rows too where every row is a
 /// deck: a cover beside a Page's square icon would push its name out of line.
-export default function PageTable({ pages, projects, grid, trash, active, covers, onOpen, onChanged, onError }: {
+export default function PageTable({ pages, projects, grid, shared, trash, active, covers, onOpen, onChanged, onMoved, onError }: {
   pages: LocatedPage[];
   covers: boolean;
   projects: Project[];
   grid: boolean;
+  /// A workspace's documents, which name people where Personal ones name projects.
+  shared: boolean;
   trash: boolean;
   active: boolean;
   onOpen: (target: PageTarget) => void;
   onChanged: () => void;
+  onMoved: (page: PageTarget, server: ServerId) => void;
   onError: (message: string) => void;
 }) {
   const tr = useTranslate();
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<"chat" | "download" | "trash" | null>(null);
+  const [busy, setBusy] = useState<"chat" | "download" | "move" | "trash" | null>(null);
   const anchor = useRef<number | null>(null);
+  const workspace = useSpacesWorkspace();
   // A Page that left the list (trashed elsewhere, filtered out) leaves the selection with it.
   const selected = useMemo(() => pages.filter((page) => picked.has(pageKey(page))), [pages, picked]);
   const all = selected.length > 0 && selected.length === pages.length;
@@ -79,6 +85,18 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
     const documents = await read();
     await invoke("save_markdown_files", { files: documents.map(({ title, markdown }) => ({ title, markdown })) }, LOCAL);
   });
+  const movable = !trash && !!workspace && selected.every((page) => shared ? page.shared?.removable : page.server === LOCAL);
+  // One after another, so a full workspace stops at the first that doesn't fit.
+  const move = () => run("move", async () => {
+    try {
+      for (const page of selected) {
+        if (shared) await moveToPersonal(page.server, page.id);
+        else await moveToWorkspace(workspace!.server, { kind: "page", id: page.id });
+        onMoved(page, shared ? LOCAL : workspace!.server);
+      }
+      clear();
+    } finally { onChanged(); }
+  });
   const moveToTrash = () => run("trash", async () => {
     // Each Page answers on its own, so one stale revision doesn't strand the rest.
     const results = await Promise.allSettled(selected.map((page) =>
@@ -90,6 +108,7 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
   });
 
   const source = (page: LocatedPage) => {
+    if (page.shared) return page.shared.editorName ?? page.shared.creatorName ?? "—";
     const names = page.projectPaths.map((path) => projects.find((p) => p.path === path)?.name ?? folderNameOf(path)).filter(Boolean).join(", ");
     return <>{names || "—"}{page.server !== LOCAL && <span className="ml-2 text-xs">{serverName(page.server)}</span>}</>;
   };
@@ -114,7 +133,7 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
     <div className="spaces-table" role="grid" aria-label={tr("Documents")} aria-multiselectable>
       <div className="spaces-row spaces-row-head" role="row">
         <span className="spaces-row-check"><Checkbox checked={all ? true : selected.length > 0 ? "mixed" : false} label={tr("Select all documents")} onToggle={toggleAll} /></span>
-        <span className="spaces-row-body"><span role="columnheader">{tr("Name")}</span><span role="columnheader">{tr("Source")}</span><span role="columnheader">{tr("Last activity")}</span></span>
+        <span className="spaces-row-body"><span role="columnheader">{tr("Name")}</span><span role="columnheader">{shared ? tr("Edited by") : tr("Source")}</span><span role="columnheader">{tr("Last activity")}</span></span>
       </div>
       {pages.map((page, index) => {
         const isPicked = picked.has(pageKey(page));
@@ -136,9 +155,10 @@ export default function PageTable({ pages, projects, grid, trash, active, covers
       <span className="spaces-selection-count">{selected.length} {tr("selected")}</span>
       {!trash && <Action busy={busy === "chat"} disabled={!!busy} variant="default" icon={<MessageSquarePlus />} onClick={startChat}>{tr("Start chat")}</Action>}
       {selected.every((page) => page.format !== "opf") && <Action busy={busy === "download"} disabled={!!busy} variant="outline" icon={<Download />} onClick={download}>{tr("Download")}</Action>}
+      {movable && <Action busy={busy === "move"} disabled={!!busy} variant="outline" icon={shared ? <CornerUpLeft /> : <CloudUpload />} onClick={move}>{shared ? tr("Move to Personal") : tr("Move to workspace")}</Action>}
       {trash
         ? <Action busy={busy === "trash"} disabled={!!busy} variant="outline" icon={<RotateCcw />} onClick={moveToTrash}>{tr("Restore")}</Action>
-        : <Action busy={busy === "trash"} disabled={!!busy} variant="destructive" icon={<Trash2 />} onClick={moveToTrash}>{tr("Delete")}</Action>}
+        : selected.every((page) => page.shared?.removable !== false) && <Action busy={busy === "trash"} disabled={!!busy} variant="destructive" icon={<Trash2 />} onClick={moveToTrash}>{tr("Delete")}</Action>}
       <Button size="icon-sm" variant="ghost" aria-label={tr("Clear selection")} onClick={clear}><X /></Button>
     </div>}
   </>;

@@ -23,6 +23,8 @@
 !apps/cloud/automations.mjs
 !apps/cloud/billing.mjs
 !apps/cloud/board.mjs
+!apps/cloud/spaces.mjs
+!apps/cloud/spaceFiles.mjs
 !apps/cloud/boat.mjs
 !apps/cloud/boatInventory.mjs
 !apps/cloud/boatLink.mjs

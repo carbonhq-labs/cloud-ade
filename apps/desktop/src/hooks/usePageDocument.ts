@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { listen } from "@/lib/transport";
+import { listen, type ServerId } from "@/lib/transport";
+import { mergeDeck, mergeMarkdown, pick } from "@/lib/mergeDocument";
+import { workspaceOf } from "@/lib/spaceSession";
 import { pageKey, readPage, updatePage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 
 export type PageDraft = {
@@ -33,7 +35,10 @@ function entryFor(page: LocatedPage<Page>): Entry {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE + key) ?? "null") as PageDraft | null;
     if (saved?.base && pageKey(saved.base) === key && typeof saved.markdown === "string" && typeof saved.title === "string" && Array.isArray(saved.projectPaths)) {
-      state = { ...saved, saving: false, pending: false, dirty: true, error: saved.base.revision !== page.revision ? "The saved Page changed while this draft was closed." : null, conflict: saved.base.revision !== page.revision };
+      const draft = { ...saved, saving: false, pending: false, dirty: true };
+      const joined = saved.base.revision !== page.revision && joinDraft(draft, page);
+      state = joined ? { ...draft, ...joined }
+        : { ...draft, error: saved.base.revision !== page.revision ? "The saved Page changed while this draft was closed." : null, conflict: saved.base.revision !== page.revision };
     }
   } catch { /* A draft remains usable when browser storage is unavailable. */ }
   const entry: Entry = { state, listeners: new Set() };
@@ -69,6 +74,20 @@ export function acceptPageSave(current: PageDraft, submitted: PageDraft, saved: 
   };
 }
 
+/// A workspace Page takes in a teammate's newer version around this draft. Null where both changed the same part,
+/// and always for a Personal one, whose other writer is an agent the reader should hear about.
+export function joinDraft(draft: PageDraft, remote: LocatedPage<Page>): Partial<PageDraft> | null {
+  const { base } = draft;
+  if (!workspaceOf(remote.server) || remote.trashed) return null;
+  const title = pick(base.title, draft.title, remote.title);
+  const markdown = (remote.format === "opf" ? mergeDeck : mergeMarkdown)(base.markdown, draft.markdown, remote.markdown);
+  if (!title || markdown === null) return null;
+  return {
+    base: remote, title: title.value, markdown, projectPaths: remote.projectPaths,
+    favorite: draft.favorite === base.favorite ? remote.favorite : draft.favorite, error: null, conflict: false,
+  };
+}
+
 /// A live rich edit protects its draft before Markdown serialization has run.
 export function markPageDraftPending(target: PageTarget) {
   const entry = documents.get(pageKey(target));
@@ -84,6 +103,8 @@ export function editPageDraft(target: PageTarget, changes: Partial<Pick<PageDraf
   entry.timer = setTimeout(() => {
     persist(entry.state);
     if (!entry.state.conflict) void savePageDraft(target);
+    // An edit taken back leaves nothing to save, so the newer version it held off is read here.
+    if (!entry.state.dirty && entry.refreshAfterSave) { entry.refreshAfterSave = false; void refreshPageDraft(target); }
   }, 700);
 }
 
@@ -106,7 +127,11 @@ export async function savePageDraft(target: PageTarget): Promise<void> {
       publish(entry, acceptPageSave(entry.state, submitted, saved));
     } catch (reason) {
       const error = String(reason);
-      publish(entry, { saving: false, error, conflict: /conflict/i.test(error) });
+      const conflict = /conflict/i.test(error);
+      const remote = conflict && workspaceOf(target.server) ? await readPage(target).catch(() => null) : null;
+      // Keys still on their way to Markdown would be lost in a join, so their own save tries again.
+      if (remote && entry.state.pending) publish(entry, { saving: false });
+      else publish(entry, { saving: false, error, conflict, ...(remote && joinDraft(entry.state, remote)) });
     } finally {
       entry.flight = undefined;
       persist(entry.state);
@@ -125,10 +150,26 @@ export async function refreshPageDraft(target: PageTarget) {
   if (entry.flight) { entry.refreshAfterSave = true; return; }
   try {
     const remote = await readPage(target);
+    if (!entry.state.dirty && !entry.state.conflict && entry.state.error) publish(entry, { error: null });
     if (entry.flight || remote.revision <= entry.state.base.revision) return;
-    if (entry.state.dirty) publish(entry, { conflict: true, error: "This Page changed elsewhere. Your draft is kept." });
+    if (entry.state.pending && workspaceOf(target.server)) { entry.refreshAfterSave = true; return; }
+    const joined = entry.state.dirty && !entry.state.conflict ? joinDraft(entry.state, remote) : null;
+    if (joined) { publish(entry, joined); void savePageDraft(target); }
+    else if (entry.state.dirty) publish(entry, { conflict: true, error: "This Page changed elsewhere. Your draft is kept." });
     else publish(entry, clean(remote));
   } catch (reason) { publish(entry, { error: String(reason) }); }
+}
+
+/// Sends what was written while the workspace was out of reach, including by an earlier run of the app.
+export async function sendKeptDrafts(server: ServerId) {
+  const kept = Object.keys(localStorage).filter((key) => key.startsWith(`${STORAGE}${server}:`)).map((key) => key.slice(STORAGE.length + server.length + 1));
+  for (const id of kept) {
+    const target = { id, server };
+    try {
+      if (!documents.has(pageKey(target))) openPageDraft(await readPage(target));
+      await savePageDraft(target);
+    } catch { /* It stays kept, and the Page says why when it is opened. */ }
+  }
 }
 
 /// Resolution is explicit; saving the draft still compares against the freshly read revision.
@@ -173,8 +214,9 @@ export function usePageDocument(page: LocatedPage<Page>, active: boolean) {
   useEffect(() => {
     if (!active) return;
     void refreshPageDraft(page);
-    const off = listen<{ id: string }>("pages_changed", ({ payload, server }) => {
-      if (server === page.server && payload.id === page.id) void refreshPageDraft(page);
+    const off = listen<{ id?: string }>("pages_changed", ({ payload, server }) => {
+      // A workspace says only that something in it changed.
+      if (server === page.server && (!payload.id || payload.id === page.id)) void refreshPageDraft(page);
     });
     const reconnect = listen("live_state", ({ server }) => { if (server === page.server) void refreshPageDraft(page); });
     return () => { void off.then((fn) => fn()); void reconnect.then((fn) => fn()); };

@@ -208,22 +208,23 @@ static DRAWING: Mutex<()> = Mutex::const_new(());
 /// A small picture of a canvas as a `data:` address, or nothing for one that shows nothing. Kept
 /// until the file changes.
 pub(crate) async fn thumbnail(project_path: String, folder: String, name: String, archived: bool, sink: &Sink) -> Result<Option<String>, crate::Fail> {
-    Ok(draw(&project_path, &folder, &name, archived, sink).await?)
+    let _still = MOVING.read().await;
+    let path = library::document_path(&library::document_root(project_path).await?, &folder, &name, archived)?;
+    Ok(draw(&path, sink).await?)
 }
 
-async fn draw(project: &str, folder: &str, name: &str, archived: bool, sink: &Sink) -> Result<Option<String>> {
+/// The picture of the canvas in this file, the way `thumbnail` answers it.
+pub(crate) async fn draw(path: &Path, sink: &Sink) -> Result<Option<String>> {
     use base64::Engine;
     use sha2::{Digest, Sha256};
-    let _still = MOVING.read().await;
-    let path = library::document_path(&library::document_root(project.to_owned()).await?, folder, name, archived)?;
     let home = store::get_home_app_dir().await?.join("canvas/thumbnails");
     let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
     let own: String = digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
     let picture = {
         let _turn = DRAWING.lock().await;
         // An edit still on its way to the file is one the reader has seen on the board.
-        flush(&path, sink).await?;
-        let meta = tokio::fs::metadata(&path).await?;
+        flush(path, sink).await?;
+        let meta = tokio::fs::metadata(path).await?;
         let changed = meta.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
         let kept = home.join(format!("{own}-{changed}-{}.png", meta.len()));
         match tokio::fs::read(&kept).await {
@@ -231,7 +232,7 @@ async fn draw(project: &str, folder: &str, name: &str, archived: bool, sink: &Si
             Err(_) => {
                 tokio::fs::create_dir_all(&home).await?;
                 let fresh = home.join(format!("{own}.part"));
-                ask_of(&path, json!({ "do": "thumbnail", "to": fresh }), sink).await?;
+                ask_of(path, json!({ "do": "thumbnail", "to": fresh }), sink).await?;
                 let mut old = tokio::fs::read_dir(&home).await?;
                 while let Some(entry) = old.next_entry().await? {
                     if entry.file_name().to_string_lossy().starts_with(&format!("{own}-")) {
@@ -276,7 +277,7 @@ pub(crate) mod shared {
     }
 
     /// Any version of a canvas in Design's form.
-    async fn current(text: &str) -> Result<String> {
+    pub(crate) async fn current(text: &str) -> Result<String> {
         let old = serde_json::from_str::<Value>(text).is_ok_and(|v| v.get("document").is_none() && v["elements"].is_array());
         Ok(if old { convert(text.to_owned()).await?.to_string() } else { text.to_owned() })
     }

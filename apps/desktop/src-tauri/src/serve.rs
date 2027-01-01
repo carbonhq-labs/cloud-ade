@@ -1092,12 +1092,17 @@ async fn file(stream: TcpStream, token: &str) -> Result<()> {
         stream.write_all(refuse("401 Unauthorized").as_bytes()).await?;
         return Ok(());
     }
-    let Some(path) = servable(&given.1).await else {
+    let asked = |size| head.range.as_deref().and_then(|range| file_range(range, size));
+    let (path, mut body) = if let Some(body) = crate::pages::workspace::serve(&given.1, asked).await {
+        (PathBuf::from(&given.1), body)
+    } else if let Some(path) = servable(&given.1).await {
+        let body = tokio::fs::File::open(&path).await?;
+        (path, body)
+    } else {
         stream.write_all(refuse("404 Not Found").as_bytes()).await?;
         return Ok(());
     };
 
-    let mut body = tokio::fs::File::open(&path).await?;
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let size = body.metadata().await?.len();
     let (status, range_header, len) = if let Some(range) = &head.range {
@@ -1410,6 +1415,20 @@ async fn connection(
             let response = match result {
                 Ok(()) => json!({"id": call.id, "ok": null}),
                 Err(error) => json!({"id": call.id, "err": error.to_string()}),
+            };
+            replies.reply(call.id, response);
+            continue;
+        }
+        if call.cmd == "space_session" && host().as_ref().is_some_and(|h| h.connection == connection) {
+            let result = if call.args["forget"] == true {
+                crate::pages::workspace::forget().await;
+                Ok(())
+            } else {
+                crate::pages::workspace::select(call.args, crate::sink::Sink::clone(&sink)).await
+            };
+            let response = match result {
+                Ok(()) => json!({"id": call.id, "ok": null}),
+                Err(error) => json!({"id": call.id, "err": error}),
             };
             replies.reply(call.id, response);
             continue;
@@ -1919,6 +1938,7 @@ async fn dispatch_core(cmd: &str, args: Value, sink: Sink, canvas_watch: Option<
         read_doc(path: String) => crate::docs::read_doc(path).await;
         list_pages(query: Option<String>, project_path: Option<String>, trashed: Option<bool>) => crate::pages::list_pages(query, project_path, trashed).await;
         read_page(id: String) => crate::pages::read_page(id).await;
+        space_command(workspace: String, command: String, args: Value) => crate::pages::workspace::command(workspace, command, args, sink).await;
         list_linear_documents(query: Option<String>, after: Option<String>) => crate::pages_sync::list_linear_documents(query, after).await;
         read_linear_document(document_id: String) => crate::pages_sync::read_linear_document(document_id).await;
         import_linear_document(document_id: String, project_paths: Vec<String>) => crate::pages_sync::import_linear_document(sink.clone(), document_id, project_paths).await;

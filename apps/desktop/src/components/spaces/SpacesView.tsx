@@ -9,7 +9,7 @@ import ListTabBody from "./ListTabBody";
 import PageTabBody from "./PageTabBody";
 import { RichPageEditor } from "./PageDocument";
 import LinearImportDialog from "./LinearImportDialog";
-import { SECTIONS } from "./sections";
+import { sectionsOf } from "./sections";
 import { useHotkey } from "@/hooks/useHotkey";
 import { usePages } from "@/hooks/usePages";
 import { createDeck, createPage, locatePage, ownerProjects, pageKey, type PageTarget } from "@/lib/pages";
@@ -17,6 +17,7 @@ import {
   activeSpaceTab,
   closeSpaceTab,
   editSpaceTabs,
+  movePageTabs,
   navigateSpaceTab,
   newSpaceTabId,
   openPageTab,
@@ -25,7 +26,9 @@ import {
   setVideoTabTitle,
   updateSpaceView,
   useSpaceTabs,
+  type Level,
   type Section,
+  type SpaceTab,
   type SpaceView,
 } from "@/lib/spaceTabs";
 import { LOCAL, serverOfPath, type ServerId } from "@/lib/transport";
@@ -35,6 +38,15 @@ import type { Project } from "@/types/events";
 import ImagesGallery from "./ImagesGallery";
 import VideosGallery from "./VideosGallery";
 import VideoTabBody from "./VideoTabBody";
+import LevelSwitch from "./LevelSwitch";
+import WorkspaceMedia from "./WorkspaceMedia";
+import WorkspaceTrash from "./WorkspaceTrash";
+import WorkspaceVideo from "./WorkspaceVideo";
+import { sendKeptDrafts } from "@/hooks/usePageDocument";
+import { useWorkspaceState } from "@/hooks/useWorkspaceItems";
+import { formatBytes } from "@/lib/format";
+import { workspaceOf } from "@/lib/spaceSession";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import type { VideoTarget } from "@/lib/videos";
 import "./spaces.css";
 
@@ -71,6 +83,18 @@ export default function SpacesView({ active, projects, visibleProjects, request,
   const state = useSpaceTabs();
   const current = activeSpaceTab(state);
   const view = current.view;
+  const workspace = useSpacesWorkspace();
+  // An open document says which side it is on; a list says what was picked. Signed out, all is Personal.
+  const levelOf = (tab: SpaceTab): Level => {
+    if (!workspace) return "personal";
+    const server = tab.page?.server ?? tab.video?.server;
+    return server ? (workspaceOf(server) ? "workspace" : "personal") : tab.view.level;
+  };
+  const level = levelOf(current);
+  const shared = level === "workspace" ? workspace?.server : undefined;
+  const library = useWorkspaceState(workspace?.server, true);
+  const reachable = library?.online ? workspace?.server : undefined;
+  useEffect(() => { if (reachable) void sendKeptDrafts(reachable); }, [reachable]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -111,7 +135,7 @@ export default function SpacesView({ active, projects, visibleProjects, request,
   }, [active]);
 
   // Recents read every Page, whatever any tab is searching for.
-  const { pages } = usePages(active || peek, "");
+  const { pages } = usePages(active || peek, "", shared);
   const availableProjects = projects.filter((p) => visibleProjects === null || visibleProjects.includes(p.path));
   const recents = pages
     .filter((p) => !p.trashed && (visibleProjects === null || p.projectPaths.length === 0 || p.projectPaths.some((path) => visibleProjects.includes(path))))
@@ -141,7 +165,7 @@ export default function SpacesView({ active, projects, visibleProjects, request,
     editSpaceTabs((s) => closeSpaceTab(s, id));
   };
   if (closeTabRef) closeTabRef.current = closeTab;
-  const create = async (server: ServerId = view.project ? serverOfPath(view.project) : LOCAL, deck = false) => {
+  const create = async (server: ServerId = shared ?? (view.project ? serverOfPath(view.project) : LOCAL), deck = false) => {
     if (creating) return;
     setCreating(true);
     setCreateError(null);
@@ -152,7 +176,10 @@ export default function SpacesView({ active, projects, visibleProjects, request,
     finally { setCreating(false); }
   };
   const chooseSection = (section: Section, project: string | null = null) =>
-    navigate(current.id, { section, project, filter: "all" });
+    navigate(current.id, { level, section, project, filter: "all" });
+  const chooseLevel = (level: Level) => navigate(current.id, {
+    level, project: null, section: sectionsOf(level).some((s) => s.id === view.section) || view.section === "trash" ? view.section : "all",
+  });
   // A search belongs to the lit tab's list, so typing over a Page goes back to it.
   const changeQuery = (query: string) => {
     if (current.page || current.video) navigate(current.id, { query });
@@ -201,6 +228,7 @@ export default function SpacesView({ active, projects, visibleProjects, request,
   const listCurrent = (match: boolean) => (!current.page && !current.video && match ? "page" : undefined);
   const sidebar = (
       <aside className="spaces-sidebar" style={widthVar}>
+        {workspace && <LevelSwitch level={level} className="mx-1.5 mb-2" onPick={(next) => { onNavigate?.(); chooseLevel(next); }} />}
         <button className="spaces-nav" onClick={nav(() => void create(undefined, view.section === "slides"))} disabled={creating}>
           <Plus />{view.section === "slides" ? tr("New slide deck") : <>{tr("New Page")}<ShortcutKeys ids={["page.new"]} className="ml-auto" /></>}
         </button>
@@ -215,16 +243,20 @@ export default function SpacesView({ active, projects, visibleProjects, request,
               <ShortcutKeys ids={["search"]} className="ml-auto group-focus-within:hidden" />
             </div>
           : <button className="spaces-nav mb-3" onClick={openSearch}><Search />{tr("Search")}<ShortcutKeys ids={["search"]} className="ml-auto" /></button>}
-        {SECTIONS.map(({ id, label, Icon }) => <button key={id} className="spaces-nav" aria-current={listCurrent(view.section === id && !view.project)} onClick={nav(() => chooseSection(id))}><Icon />{label}</button>)}
+        {sectionsOf(level).map(({ id, label, Icon }) => <button key={id} className="spaces-nav" aria-current={listCurrent(view.section === id && !view.project)} onClick={nav(() => chooseSection(id))}><Icon />{label}</button>)}
         <div className="spaces-section-label">{tr("Recents")}</div>
         {recents.map((recent) => <button key={pageKey(recent)} className="spaces-nav" aria-current={current.page && current.page.revision === undefined && pageKey(current.page) === pageKey(recent) ? "page" : undefined} onClick={nav(() => openTab({ id: recent.id, server: recent.server }, recent.title))}>{recent.format === "opf" ? <Presentation /> : <FileText />}<span className="truncate">{recent.title}</span></button>)}
         {recents.length === 0 && <p className="px-2 text-xs text-muted-foreground">{tr("Your recent Pages appear here.")}</p>}
-        <div className="spaces-section-label">{tr("Projects")}</div>
+        {level === "workspace" ? <div className="flex-1" /> : <><div className="spaces-section-label">{tr("Projects")}</div>
         <div className="min-h-0 flex-1 overflow-auto">
           {availableProjects.map((p) => <button key={p.path} className="spaces-nav" aria-current={listCurrent(view.project === p.path)} onClick={nav(() => chooseSection("all", p.path))}><Folder /><span className="truncate">{projectLabel(p)}</span></button>)}
           {availableProjects.length === 0 && <p className="px-2 text-xs text-muted-foreground">{tr("Pages can stand on their own.")}</p>}
-        </div>
+        </div></>}
         <button className="spaces-nav mt-5" aria-current={listCurrent(view.section === "trash")} onClick={nav(() => chooseSection("trash"))}><Trash2 />{tr("Trash")}</button>
+        {shared && library && <p role="status" className="px-2 pt-2 text-xs text-muted-foreground">
+          {library.error ?? (!library.online ? tr("Offline. Edits are sent when you’re back.")
+            : library.used !== null && library.limit ? tr("{{0}} of {{1}} used", formatBytes(library.used), formatBytes(library.limit)) : workspace?.name)}
+        </p>}
       </aside>
   );
 
@@ -238,8 +270,13 @@ export default function SpacesView({ active, projects, visibleProjects, request,
           const shown = tab.id === state.active;
           const page = tab.page;
           const video = tab.video;
+          const home = workspace && levelOf(tab) === "workspace" ? workspace.server : undefined;
           return <div key={page ? `${tab.id}:${pageKey(page)}:${page.revision ?? ""}` : video ? `${tab.id}:video:${video.server}:${video.id}` : `${tab.id}:list`} className={cn("min-h-0 min-w-0 flex-1 flex-col", shown ? "flex" : "hidden")}>
-            {video
+            {video && workspaceOf(video.server)
+              ? <WorkspaceVideo video={video} shown={active && shown} onOpen={openVideo}
+                  onTitle={(title) => editSpaceTabs((s) => setVideoTabTitle(s, video, title))}
+                  onClosed={() => navigate(tab.id, { section: "videos" })} />
+              : video
               ? <VideoTabBody video={video}
                   onTitle={(title) => editSpaceTabs((s) => setVideoTabTitle(s, video, title))}
                   onClosed={() => navigate(tab.id, { section: "videos" })} />
@@ -248,13 +285,18 @@ export default function SpacesView({ active, projects, visibleProjects, request,
                   onTitle={(title, format) => editSpaceTabs((s) => setPageTabTitle(s, page, title, format))}
                   onFlushReady={(fn) => { flushers.current.set(tab.id, fn); }}
                   onTrashed={() => closeTab(tab.id)}
+                  onMoved={(server) => editSpaceTabs((s) => movePageTabs(s, page, server))}
                   onHidden={() => navigate(tab.id, {})}
                   onOpenCurrent={openTab} />
-              : tab.view.section === "videos" ? <VideosGallery active={active && shown} query={tab.view.query} onOpen={openVideo} />
-              : tab.view.section === "images" ? <ImagesGallery active={active && shown} query={tab.view.query} visibleProjects={visibleProjects}
+              : home && (tab.view.section === "videos" || tab.view.section === "images")
+              ? <WorkspaceMedia key={tab.view.section} kind={tab.view.section === "videos" ? "video" : "image"} server={home} active={active && shown} query={tab.view.query} onOpenVideo={openVideo} />
+              : home && tab.view.section === "trash" ? <WorkspaceTrash server={home} active={active && shown} query={tab.view.query} />
+              : tab.view.section === "videos" ? <VideosGallery active={active && shown} query={tab.view.query} workspace={workspace?.server} onOpen={openVideo} />
+              : tab.view.section === "images" ? <ImagesGallery active={active && shown} query={tab.view.query} workspace={workspace?.server} visibleProjects={visibleProjects}
                   onPage={openTab} onSession={onSession} />
-              : <ListTabBody tab={tab} shown={shown} active={active} projects={projects} visibleProjects={visibleProjects} creating={creating}
+              : <ListTabBody key={home ?? LOCAL} tab={tab} shared={home} shown={shown} active={active} projects={projects} visibleProjects={visibleProjects} creating={creating}
                   onView={(patch) => editSpaceTabs((s) => updateSpaceView(s, tab.id, patch))}
+                  onMoved={(page, server) => editSpaceTabs((s) => movePageTabs(s, page, server))}
                   onOpen={openTab} onCreate={(server, deck) => void create(server, deck)} onImport={() => setImportOpen(true)} />}
           </div>;
         })}

@@ -90,6 +90,8 @@ A file with an `elements` list is version 1. `carbon-canvas` answers `legacy`, a
 
 The service keeps the text. This machine edits a copy in `shared/<id>/`, beside the text both last agreed on, and `shared_canvas_sync` joins the two. The service takes the new form only from a version that knows it, so **deploy `apps/cloud` before an app that writes it**.
 
+Design's **Workspace** level lists them ([WorkspaceCanvases.tsx](../src/components/canvases/WorkspaceCanvases.tsx), [pages.md](pages.md#personal-and-workspace)). A card's picture is drawn here from the text, through `canvas_picture`. Moving one out asks for a project, since a Personal canvas is a file in one.
+
 ## Shipping it
 
 `carbon-canvas` travels with every server: `externalBin` on the Mac and Linux (`cli-sidecar.sh`, `linux-packaging/build-cli.sh`), `windows/bundle.json`, and the `cli-v*` archive beside `carbon-serve`. **A new way of packaging a server has to bring it**, or canvases answer "missing from this installation" there and nothing else breaks. `carbon-canvas --licenses` prints the licences of all that is inside it, which is how they ship.

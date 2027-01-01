@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke, listen, LOCAL } from "@/lib/transport";
+import { invoke, listen, LOCAL, type ServerId } from "@/lib/transport";
 import { useServers } from "@/lib/servers";
 import { locatePage, type LocatedPage, type PageSummary } from "@/lib/pages";
 
 /// Events invalidate the list; reconnects and navigation always read current durable state.
-export function usePages(active: boolean, query = "") {
+/// Given a workspace, the list is what it shares and nothing else.
+export function usePages(active: boolean, query = "", workspace?: ServerId) {
   const servers = useServers();
-  const owners = [LOCAL, ...servers.filter((server) => server.status === "connected").map((server) => server.id)];
+  const owners = workspace ? [workspace] : [LOCAL, ...servers.filter((server) => server.status === "connected").map((server) => server.id)];
   const ownerKey = owners.join(",");
   const [pages, setPages] = useState<LocatedPage[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +22,7 @@ export function usePages(active: boolean, query = "") {
     }));
     if (generation.current !== seq) return;
     setPages(results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
-    const failed = results.flatMap((result, i) => result.status === "rejected" ? [`${owners[i]}: ${String(result.reason)}`] : []);
+    const failed = results.flatMap((result, i) => result.status === "rejected" ? [workspace ? String(result.reason) : `${owners[i]}: ${String(result.reason)}`] : []);
     setError(failed.length ? failed.join(" · ") : null);
     setLoading(false);
   // The identity list is the dependency, rather than a new array every render.

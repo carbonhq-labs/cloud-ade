@@ -68,6 +68,10 @@ export function configurations(shared, { context, build }) {
         constraints: { jurisdiction: "eu" },
         observability: { enabled: false, logs: { enabled: false } },
       }],
+      ...role === "boat-api" ? {
+        r2_buckets: [{ binding: "FILES", bucket_name: `${prefix}-files`, jurisdiction: "eu" }],
+        services: [{ binding: "WORKSPACE_FILES", service: service(role), entrypoint: "WorkspaceFiles" }],
+      } : {},
       ...worker || role === "boat-billing" ? { triggers: { crons: ["* * * * *"] } } : {},
     };
   }

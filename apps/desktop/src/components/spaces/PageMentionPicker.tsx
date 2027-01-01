@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { usePages } from "@/hooks/usePages";
 import { readPage, type LocatedPage, type Page } from "@/lib/pages";
 import { serverName } from "@/lib/servers";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 
 /// References name a saved revision, so a later edit cannot change what a prompt cited.
 export default function PageMentionPicker({ open, visibleProjects, onOpenChange, onSelect, contextKey }: {
@@ -16,7 +17,11 @@ export default function PageMentionPicker({ open, visibleProjects, onOpenChange,
   latest.current = { open, visibleProjects, onSelect, onOpenChange };
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
-  const { pages, loading, error } = usePages(open, deferred);
+  const workspace = useSpacesWorkspace();
+  const personal = usePages(open, deferred);
+  const shared = usePages(open && !!workspace, deferred, workspace?.server);
+  const pages = workspace ? [...personal.pages, ...shared.pages] : personal.pages;
+  const { loading, error } = personal;
   const [picking, setPicking] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   useLayoutEffect(() => {

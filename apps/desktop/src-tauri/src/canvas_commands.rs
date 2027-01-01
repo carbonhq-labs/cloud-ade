@@ -71,6 +71,7 @@ pub(crate) async fn change_library(project: String, action: Action, sink: &Sink)
     }
     release(&project, &old.folder, &old.name, old.archived, sink).await?;
     let result = library::change(project, action).await?;
+    new.name.clone_from(&result);
     relink(|link| (*link == old).then(|| new.clone()), sink).await;
     Ok(result)
 }

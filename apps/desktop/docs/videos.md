@@ -21,6 +21,10 @@ The server hashes the file, stages a copy and manifest, checks the copy, then re
 
 Each project lives in `CARBON_HOME/videos/<id>/`. The directory holds `video.json`, the read-only `original.mp4`, the editable `studio/` workspace and `exports/<job-id>/`. The authenticated file route serves the original and finished exports. It excludes the editor workspace and daemon token.
 
+## In a workspace
+
+A workspace video is one MP4, kept by Carbon Cloud ([pages.md](pages.md#personal-and-workspace)). Teammates watch and download it; there is no Studio on it, so editing starts from Copy to Personal. Moving an edited video sends its newest export and is refused while edits are newer than that export. Its project stays in Personal, since the timeline cannot move; an unedited one leaves.
+
 ## OpenMotion Studio
 
 Carbon installs [OpenMotion 0.2.1 at its pinned revision](https://github.com/nexu-io/openmotion/tree/34df9b1aeae201c127ce2f7a1db3f42deed486aa) after the user chooses **Set up**. Setup needs Node.js 22.18 or later, installs the locked npm dependencies, builds Studio and fetches OpenMotion's checksum-verified render binaries. The installation lives under Carbon's configuration directory. Each video has its own loopback editor daemon and workspace. On first open Carbon seeds that workspace with one clip, a copy of the recording at its original dimensions and duration.

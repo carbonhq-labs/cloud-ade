@@ -4,6 +4,15 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use carbon_proto::{PageRequest, Request, Response};
 use clap::{Args, Subcommand};
 
+#[derive(Args)]
+pub struct PagesArgs {
+    /// Work on what the signed-in person's Cloud workspace shares, instead of their Personal Pages.
+    #[arg(long, global = true)]
+    workspace: bool,
+    #[command(subcommand)]
+    command: PagesCommand,
+}
+
 #[derive(Subcommand)]
 pub enum PagesCommand {
     /// List Pages, optionally narrowed to a project or Trash.
@@ -198,10 +207,10 @@ pub struct Revision {
 }
 
 /// Every operation prints JSON with the new revision, so an agent can make its next guarded edit.
-pub fn run(command: PagesCommand) -> Result<(), String> {
+pub fn run(PagesArgs { workspace, command }: PagesArgs) -> Result<(), String> {
     let mut markdown_only = false;
     let request = match command {
-        PagesCommand::Attach(args) => return attach(args),
+        PagesCommand::Attach(args) => return attach(args, workspace),
         PagesCommand::LinearList(args) => PageRequest::LinearList {
             query: args.query,
             after: args.after,
@@ -304,7 +313,7 @@ pub fn run(command: PagesCommand) -> Result<(), String> {
             trashed: false,
         },
     };
-    match super::send(Request::Pages(request))? {
+    match super::send(at(workspace, request))? {
         Response::Pages { data } => {
             if markdown_only {
                 print!(
@@ -324,6 +333,10 @@ pub fn run(command: PagesCommand) -> Result<(), String> {
         Response::Error { message } => Err(message),
         other => Err(super::unexpected(other)),
     }
+}
+
+fn at(workspace: bool, request: PageRequest) -> Request {
+    Request::Pages(if workspace { PageRequest::Workspace { request: Box::new(request) } } else { request })
 }
 
 fn read_markdown(path: PathBuf) -> Result<String, String> {
@@ -347,7 +360,7 @@ fn read_markdown(path: PathBuf) -> Result<String, String> {
 }
 
 /// One stable upload ID lets retries confirm a final chunk without replacing another attachment.
-fn attach(args: Attach) -> Result<(), String> {
+fn attach(args: Attach, workspace: bool) -> Result<(), String> {
     let mut file = std::fs::File::open(&args.file).map_err(|e| e.to_string())?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > 20 * 1024 * 1024 {
@@ -368,7 +381,7 @@ fn attach(args: Attach) -> Result<(), String> {
             .map_err(|e| format!("Attachment changed while reading it: {e}"))?;
         let end = offset + count as u64;
         let complete = end == meta.len();
-        match super::send(Request::Pages(PageRequest::WriteAsset {
+        match super::send(at(workspace, PageRequest::WriteAsset {
             id: args.id.clone(),
             name: name.clone(),
             asset_id: asset_id.clone(),
@@ -401,6 +414,14 @@ fn attach(args: Attach) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+
+    #[test]
+    fn the_workspace_is_named_before_or_after_the_command() {
+        for args in [["--workspace", "read", "id"], ["read", "id", "--workspace"]] {
+            let cli = crate::Cli::try_parse_from(["carbon", "pages"].into_iter().chain(args)).unwrap();
+            assert!(matches!(cli.command, crate::Command::Pages(pages) if pages.workspace));
+        }
+    }
 
     #[test]
     fn writes_require_a_revision_and_project_clearing_is_explicit() {

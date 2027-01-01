@@ -1,11 +1,12 @@
-import { translate, useTranslate } from "@/lib/i18n";
-import { SharedItems, ShareCopy } from "@/components/cloud/SharedItems";
+import { useTranslate } from "@/lib/i18n";
 import { canvasPath } from "@/lib/canvasFile";
 import { useCanvasActivity } from "@/lib/canvasActivity";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
+  CloudUpload,
   Ellipsis,
   Folder,
   FolderMinus,
@@ -14,13 +15,14 @@ import {
   List,
   Pencil,
   Plus,
+  Trash2,
 } from "lucide-react";
 
 import { useSidebarResize } from "@/components/ResizeHandle";
 import ShortcutKeys from "@/components/ShortcutKeys";
 import { SidebarFrame } from "@/components/layout/AppShell";
 import { SidebarSearch, sidebarRow } from "@/components/layout/SidebarSearch";
-import { ChevronDownOutline12, PenNib2Outline18 } from "@/components/icons/nucleo";
+import { PenNib2Outline18 } from "@/components/icons/nucleo";
 import { TabActivityBeam, TabActivityOrb } from "@/components/layout/TabActivity";
 import { ItemTab, TitleInput } from "@/components/layout/ViewTabs";
 import TabStrip from "@/components/layout/TabStrip";
@@ -30,9 +32,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -40,68 +39,25 @@ import Segmented from "@/components/Segmented";
 import { canvasKey, type CanvasAction, type CanvasFile, type useCanvasLibrary } from "@/hooks/useCanvasLibrary";
 import { useHotkey, useDigitHotkey } from "@/hooks/useHotkey";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
-import { relativeTime } from "@/lib/format";
 import { projectLabel } from "@/lib/servers";
+import type { Level } from "@/lib/spaceTabs";
+import { invoke, LOCAL, serverOfPath } from "@/lib/transport";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
+import { moveToWorkspace } from "@/lib/workspaceItems";
 import { cn } from "@/lib/utils";
-import type { Project } from "@/types/events";
+import type { Project, WorkspaceItem } from "@/types/events";
+import LevelSwitch from "@/components/spaces/LevelSwitch";
+import { SharedCanvas } from "@/components/cloud/SharedCanvas";
 import { CanvasEditor } from "./CanvasEditor";
+import CanvasPicker from "./CanvasPicker";
 import CanvasThumbnail, { thumbnailArrived } from "./CanvasThumbnail";
-
+import { editedAt, WorkspaceCanvases } from "./WorkspaceCanvases";
 
 type Library = ReturnType<typeof useCanvasLibrary>;
 type Location = { project: string; folder: string };
 type Creation = { kind: "create" | "folder"; project: string; name: string };
 const basename = (folder: string) => folder.split("/").at(-1) ?? "";
 const parent = (folder: string) => folder.split("/").slice(0, -1).join("/");
-
-function CanvasPicker({ label, options, value, onChange, filter = false, onAttach }: {
-  label: string;
-  options: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-  filter?: boolean;
-  onAttach?: () => void;
-}) {
-  const tr = useTranslate();
-  const selected = options.find((option) => option.value === value)?.label;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" variant={filter ? "ghost" : "secondary"} size="sm"
-          aria-label={`${label}: ${selected ?? ""}`}
-          className={filter
-            ? "min-w-0 max-w-full justify-start gap-1 px-1.5 text-ui font-normal text-muted-foreground"
-            : "w-full min-w-0 justify-between text-ui font-normal"}>
-          <span className="truncate">{selected}</span>
-          <ChevronDownOutline12 className="size-3 opacity-60" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent aria-label={label} className="min-w-52">
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          {options.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value} textValue={option.label} className="text-ui">
-              <span className="truncate">{option.label}</span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        {onAttach && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onAttach} className="text-ui">
-              <FolderPlus />{tr("Attach project…")}
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function editedAt(time: number) {
-  const age = relativeTime(new Date(time).toISOString());
-  if (age === translate("now")) return translate("Edited just now");
-  return /^\d+[mhd]$/.test(age) ? translate("Edited {{0}} ago", age) : translate("Edited {{0}}", age);
-}
 
 /** A card's preview slot. The picture is asked for once the card nears the screen; until then, nothing. */
 function CanvasPreview({ file, archived }: { file: CanvasFile & { modified: number }; archived: boolean }) {
@@ -243,6 +199,12 @@ export function CanvasLibrary({
   const [destination, setDestination] = useState("");
   const [error, setError] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const workspace = useSpacesWorkspace();
+  const [level, setLevel] = useLocalStorage<Level>("carbon.canvasLibrary.level", "personal");
+  const shared = workspace && level === "workspace" ? workspace.server : undefined;
+  const [trash, setTrash] = useState(false);
+  const [opened, setOpened] = useState<Pick<WorkspaceItem, "id" | "title"> | null>(null);
+  const sharedOpen = shared && !library.active ? opened : null;
   const kept = useKeptTabs(library);
   const [visited, setVisited] = useState(visit);
   if (visited !== visit) {
@@ -253,6 +215,8 @@ export function CanvasLibrary({
     setMoving(null);
     setRemoving(null);
     setRenaming(null);
+    setTrash(false);
+    setOpened(null);
     setError("");
   }
   const { style, handle } = useSidebarResize();
@@ -292,7 +256,21 @@ export function CanvasLibrary({
       return false;
     }
   };
+  const toWorkspace = async (file: CanvasFile) => {
+    if (!workspace) return;
+    setError("");
+    library.close(canvasKey(file));
+    try { await moveToWorkspace(workspace.server, { kind: "canvas", projectPath: file.project, folder: file.folder, name: file.name }); }
+    catch (reason) { setError(String(reason)); }
+    library.refresh();
+  };
   const create = (kind: Creation["kind"]) => {
+    if (shared) {
+      setError("");
+      library.select(null);
+      void invoke<WorkspaceItem>("create_canvas", { title: tr("Untitled") }, shared).then(setOpened, (reason) => setError(String(reason)));
+      return;
+    }
     if (kind === "create" && scope.project) {
       void mutate(scope.project, { kind, folder: scope.folder });
       return;
@@ -351,7 +329,15 @@ export function CanvasLibrary({
   );
   const collection =
     layout === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-3" : "grid gap-1";
-  const title = archived ? tr("Archive") : basename(scope.folder) || tr("Dashboard");
+  const levels = workspace && <LevelSwitch level={shared ? "workspace" : "personal"} onPick={(next) => {
+    onPeekNavigate?.();
+    library.select(null);
+    setLevel(next);
+    setOpened(null);
+    setTrash(false);
+    setError("");
+  }} />;
+  const title = shared ? trash ? tr("Trash") : tr("Dashboard") : archived ? tr("Archive") : basename(scope.folder) || tr("Dashboard");
   return (
     <main aria-label={tr("Design workspace")} className="relative flex min-h-0 min-w-0 flex-1">
       {(onPeekHover || (!library.active && !collapsed)) && (
@@ -362,6 +348,7 @@ export function CanvasLibrary({
             className="relative flex min-h-0 shrink-0 flex-col"
           >
             {!collapsed && handle}
+            {levels && <div className="px-2 pt-3">{levels}</div>}
             <div className="flex flex-col gap-px px-2 pt-3">
               <Button variant="ghost" size="sm" className={sidebarRow} disabled={library.busy} onClick={() => { onPeekNavigate?.(); create("create"); }}>
                 <Plus />{tr("New canvas")}
@@ -369,15 +356,19 @@ export function CanvasLibrary({
               </Button>
               {searchBox(!!onPeekHover)}
             </div>
-            <div className="mt-4 px-2 pb-1">{projectFilter}</div>
-            <nav className="flex min-h-0 flex-col gap-px overflow-y-auto px-2">
+            {!shared && <div className="mt-4 px-2 pb-1">{projectFilter}</div>}
+            <nav className={cn("flex min-h-0 flex-col gap-px overflow-y-auto px-2", shared && "mt-4")}>
               {[
                 { label: tr("Dashboard"), icon: LayoutGrid, archive: false },
-                { label: tr("Archive"), icon: Archive, archive: true },
+                shared ? { label: tr("Trash"), icon: Trash2, archive: true } : { label: tr("Archive"), icon: Archive, archive: true },
               ].map(({ label, icon: Icon, archive }) => (
                 <Button key={label} variant="ghost" size="sm"
-                  aria-current={archived === archive && !library.active ? "page" : undefined}
-                  onClick={() => { onPeekNavigate?.(); browse({ project: scope.project, folder: "" }, archive); }}
+                  aria-current={(shared ? trash : archived) === archive && !library.active ? "page" : undefined}
+                  onClick={() => {
+                    onPeekNavigate?.();
+                    if (shared) { library.select(null); setOpened(null); setTrash(archive); }
+                    else browse({ project: scope.project, folder: "" }, archive);
+                  }}
                   className={cn(sidebarRow, "aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-foreground")}
                 >
                   <Icon />{label}
@@ -399,36 +390,48 @@ export function CanvasLibrary({
           );
         })}
       </div>
+      {workspace && sharedOpen && (
+        <div className="absolute inset-0 z-10 flex flex-col bg-background">
+          <div className="flex shrink-0 items-center gap-2 border-b border-hairline px-3 py-1.5 text-ui">
+            <Button variant="ghost" size="sm" onClick={() => setOpened(null)}><ArrowLeft />{tr("Canvases")}</Button>
+            <span className="truncate font-medium">{sharedOpen.title}</span>
+            <span className="truncate text-xs text-muted-foreground">{workspace.name}</span>
+          </div>
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            <SharedCanvas key={sharedOpen.id} server={workspace.server} id={sharedOpen.id} />
+          </div>
+        </div>
+      )}
       {/* Hidden rather than taken down, so its pictures and its scroll are there on the way back. */}
       <section className={cn("content-backdrop library-pane min-w-0 flex-1 flex-col overflow-hidden pt-8", library.active ? "hidden" : "flex")}>
           <div className="shrink-0 px-(--library-header-inset)">
             {collapsed && (
               <div className="mb-4 flex flex-wrap items-center gap-2">
+                {levels}
                 <div className="w-48 max-w-full">{searchBox()}</div>
-                {projectFilter}
+                {!shared && projectFilter}
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => browse({ project: scope.project, folder: "" }, !archived)}
+                  onClick={() => shared ? setTrash(!trash) : browse({ project: scope.project, folder: "" }, !archived)}
                 >
-                  {archived ? tr("Dashboard") : tr("Archive")}
+                  {shared ? trash ? tr("Dashboard") : tr("Trash") : archived ? tr("Dashboard") : tr("Archive")}
                 </Button>
               </div>
             )}
             <header className="mb-8 flex flex-wrap items-center justify-between gap-3">
               <h1 className="truncate text-xl font-medium">{title}</h1>
               <div className="flex flex-wrap items-center gap-2">
-                <SharedItems collection="folder" />
-                {!archived && (
+                {!(shared ? trash : archived) && (
                   <>
                     <Button size="sm" disabled={library.busy} onClick={() => create("create")}>
                       <Plus />
                       {tr("New canvas")}
                     </Button>
-                    <Button variant="secondary" size="sm" disabled={library.busy} onClick={() => create("folder")}>
+                    {!shared && <Button variant="secondary" size="sm" disabled={library.busy} onClick={() => create("folder")}>
                       <FolderPlus />
                       {tr("New folder")}
-                    </Button>
+                    </Button>}
                   </>
                 )}
                 <Segmented
@@ -444,6 +447,12 @@ export function CanvasLibrary({
             </header>
           </div>
           <div className="min-h-0 flex-1 overflow-auto px-(--library-content-inset) pb-8">
+            {shared && workspace && (
+              <WorkspaceCanvases workspace={workspace} active={visible && !library.active && !sharedOpen} query={needle} trash={trash}
+                layout={layout} collection={collection} projects={projects.filter((project) => serverOfPath(project.path) === LOCAL)}
+                failure={error} onFailure={setError} onOpen={setOpened} onMoved={library.refresh} onAttach={() => onAttach()} />
+            )}
+            {!shared && <>
             {library.errors.length > 0 && (
               <div role="alert" className="mb-3 text-ui text-destructive">
                 {library.errors.join(" · ")}{" "}
@@ -558,7 +567,12 @@ export function CanvasLibrary({
                         setRenaming(pendingRename.current);
                         pendingRename.current = null;
                       }}>
-                      {!archived && <ShareCopy file={file} />}
+                      {!archived && workspace && serverOfPath(file.project) === LOCAL && (
+                        <DropdownMenuItem className="text-ui" onSelect={() => void toWorkspace(file)}>
+                          <CloudUpload />
+                          {tr("Move to workspace")}
+                        </DropdownMenuItem>
+                      )}
                       {!archived && (
                         <DropdownMenuItem
                           className="text-ui"
@@ -623,6 +637,7 @@ export function CanvasLibrary({
                 )}
               </div>
             )}
+            </>}
           </div>
       </section>
       <Dialog

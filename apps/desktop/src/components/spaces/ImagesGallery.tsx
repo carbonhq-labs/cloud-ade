@@ -6,15 +6,19 @@ import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hooks/useHotkey";
 import { uploadSpaceAsset } from "@/hooks/usePageAssets";
 import type { PageTarget } from "@/lib/pages";
+import ItemMenu from "./ItemMenu";
+import { personalActions } from "./workspaceActions";
 import { useServers } from "@/lib/servers";
 import { fileSrc, invoke, listen, LOCAL, noteSession, qualify, type ServerId } from "@/lib/transport";
 import type { AgentEvent, ImageListing, SpaceImage } from "@/types/events";
 
 type LocatedImage = SpaceImage & { server: ServerId };
 
-export default function ImagesGallery({ active, query, visibleProjects, onPage, onSession }: {
+export default function ImagesGallery({ active, query, workspace, visibleProjects, onPage, onSession }: {
   active: boolean;
   query: string;
+  /// Where an image can be moved, while a workspace is open.
+  workspace?: ServerId;
   visibleProjects: string[] | null;
   onPage: (target: PageTarget, title: string) => void;
   onSession: (id: string) => void;
@@ -110,7 +114,7 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
         {listed.map((row, i) => {
           const key = qualify(row.path, row.server);
           const source = row.pageId || row.sessionId;
-          return <article key={key} className="min-w-0">
+          return <article key={key} className="relative min-w-0">
             <button type="button" className="block w-full cursor-zoom-in text-left" onClick={() => setSelected(key)} aria-label={tr("Preview {{0}}", row.name)}>
               <Thumb item={previews[i]} className="aspect-[4/3] w-full rounded-lg border border-border bg-muted" />
               <span className="mt-2 block truncate text-ui font-medium" title={row.name}>{row.name}</span>
@@ -122,6 +126,8 @@ export default function ImagesGallery({ active, query, visibleProjects, onPage, 
               {row.pageId ? <FileText className="size-3 shrink-0" /> : <MessageSquare className="size-3 shrink-0" />}
               <span className="truncate">{row.sourceTitle || (row.pageId ? tr("Open Page") : tr("Open session"))}</span>
             </button> : <span className="mt-1 block text-xs text-muted-foreground">{tr("Uploaded to Spaces")}</span>}
+            {row.server === LOCAL && <ItemMenu name={row.name} onError={setUploadError}
+              actions={personalActions(workspace, { kind: "image", path: row.path, name: row.name }, !!source, () => void refresh())} />}
           </article>;
         })}
       </div>}

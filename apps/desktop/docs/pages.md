@@ -18,6 +18,19 @@ The table selects with a checkbox gutter, ⌘-click or shift-click. The selectio
 
 **A Page can also open as a tab in a session's or an Atom's own row** (#325). A New tab's Page and Slides cards create the document in Spaces — linked to the session's project — and open it in that row with the same editor (`DocTabBodies`, which mounts `PageTabBody`). The row keeps only which documents it shows, by session id, in `carbon.docTabs` ([docTabs.ts](../src/lib/docTabs.ts)), so the tab survives a restart and its label follows the title. The document stays in Spaces, reachable there as any other. On the Atoms page + opens a New tab of the page's own ([atoms.md](atoms.md)), whose Page and Slides cards open the document in the row of the Atom it was opened for. One Page open in Spaces and in a row shares one draft queue (`usePageDocument`); only the editor on screen is active, and leaving or closing the row's tab flushes it first.
 
+## Personal and Workspace
+
+**One switch at the top of the Spaces sidebar, and of Design's, says which level is on screen**, and sections, Recents, Trash and New follow it. Personal is the files described below. Workspace is what the signed-in person's Cloud workspace shares, drawn only for somebody in a paid workspace. Google Drive, Linear and Projects belong to Personal alone.
+
+**A level is a server id.** The workspace is `workspace-<id>` ([spaceSession.ts](../src/lib/spaceSession.ts)), so `PageTarget`, tabs, drafts and links carry it with no second field. `transport.ts` sends its commands to the local server as `space_command`, answered by [pages_workspace.rs](../src-tauri/src/pages_workspace.rs) in the same shapes `pages.rs` uses. A command it lacks is refused as "works on Personal items only".
+
+- **Moving is a send, then a removal.** The item goes up hidden (`pending`), its files follow, it is published, and only then does the Personal copy go, at the revision that was sent. An edit made meanwhile keeps the Personal page and takes the workspace one back. A failure at any step leaves the original. A canvas moves to its project's archive, under a numbered name where the first is taken, since the file belongs to a repository.
+- **Edits are joined in the app** ([mergeDocument.ts](../src/lib/mergeDocument.ts)), from the revision both started from: by block in a page, by slide in a deck. A clash returns nothing and the draft asks, as for a Personal page. Nothing is joined while keystrokes wait to become Markdown, or they would be lost. The caret is kept by its place in the text.
+- **Offline is a state, not an error.** What was opened is read from `workspace-library/`, an edit waits as a draft in `localStorage`, and `sendKeptDrafts` sends it on reconnect, including one left by an earlier run.
+- **Losing access clears this machine's copies**: `workspace-library/`, `attachments/workspace/` and the canvases' working copies. Signing out clears them for every workspace.
+- **Files are fetched when looked at.** `/file` recognises a path under `attachments/workspace/` and downloads the pieces a player asks for first. Up to 5 GB is kept, oldest out first.
+- **Agents use `carbon pages --workspace`** and act as the signed-in person. Deleting, restoring from Trash and moving are refused there, whoever created the item.
+
 ## One document and one owner
 
 `pages.rs` owns identity, metadata, exact Markdown, revisions, project links, search, favorites and Trash. Documents live under the owning server's `CARBON_HOME/pages`, outside repositories and session directories. Project links do not copy content. Frontend project paths carry their server; core paths remain owner-local.

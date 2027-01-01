@@ -79,6 +79,20 @@ To publish pull requests, add `CARBON_BOAT_APP_ID`, `CARBON_BOAT_APP_SLUG`, `CAR
 
 For approved activation only, add `CARBON_BOAT_HOSTED_APPROVE` equal to the deployment name inside the API, setup and billing objects. The worker instead requires `CARBON_BOAT_APPROVE` equal to the deployment name. A scheduled worker can start even if the edge is closed. Leave all GitHub App and publishing settings absent. A catalog-management token is not a runtime billing token.
 
+### Workspace files
+
+What a workspace shares in Spaces needs a private R2 bucket in the EU. Create it once, before the API is deployed with this config:
+
+```sh
+npx wrangler r2 bucket create "$deployment-files" --jurisdiction eu
+```
+
+`configure.mjs` names the same bucket, binds it to the API Worker alone as `FILES`, and points `WORKSPACE_FILES` at that Worker's own `WorkspaceFiles` entrypoint. The container then reaches the bucket at `http://carbon-files.invalid`, which Cloudflare answers privately, so no storage key exists. Add no public route, custom domain or `r2.dev` address. Every download goes through the API, which checks membership first.
+
+Order of a rollout: back up, create the bucket, run `migrate` (it adds the `space_*` tables), deploy the API, then the edge, which lets `/spaces` and `/spaces/files` through. Migrate right before you deploy the API: an API from before this refuses to start on the migrated database, since it does not know the new grants. Going back to one means removing the API login's rights on the `space_*` tables first. Release the app last; an app from before this keeps working. Without the bucket the API has no workspace level at all, pages included. The API itself deletes the pieces of removed files and of deleted workspaces, at most once an hour, as it answers requests.
+
+A database backup does not hold the bucket. Restoring an older database can leave items whose files were since deleted, and it clears the files of any workspace that database does not know. Keep the API stopped until you are sure of the restore.
+
 ## Supervised Boat check
 
 Use a dedicated organization, not a personal wallet. In [Boat's extra-start settings](https://docs.boat.dev/limits), `off` only disables invoicing. Require `fail`, an empty wallet, no packs and auto top-up off. Changing these settings affects the whole organization and needs its owner's approval. Keep the operator and runtime credentials separate. Never use the operator's home in the container.

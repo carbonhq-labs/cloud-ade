@@ -118,8 +118,8 @@ enum Command {
     /// Design on a project's canvases. Start with `carbon canvas guide`.
     Canvas(canvas::CanvasArgs),
     /// Create and edit Pages and slide decks in Spaces.
-    #[command(subcommand, arg_required_else_help = true)]
-    Pages(pages::PagesCommand),
+    #[command(arg_required_else_help = true)]
+    Pages(pages::PagesArgs),
     /// Request a one-use secret hand-off through Carbon's private card.
     #[command(subcommand, arg_required_else_help = true)]
     Secret(secret::SecretCommand),
@@ -616,7 +616,7 @@ fn run() -> Result<(), String> {
         Command::Routine(args) => routine::run(args),
         Command::Board(command) => board::run(command),
         Command::Canvas(args) => canvas::run(args),
-        Command::Pages(command) => pages::run(command),
+        Command::Pages(args) => pages::run(args),
         Command::Secret(command) => secret::run(command),
         Command::Video(command) => video::run(command),
         Command::Artifact(command) => artifact::run(command),

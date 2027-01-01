@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { selectBoard } from "@/lib/board/session";
+import { selectSpaces, workspaceServer } from "@/lib/spaceSession";
 import { invoke, listen, LOCAL } from "@/lib/transport";
 import { IS_MAC } from "@/lib/platform";
 import { readLocalStorage, writeLocalStorage } from "@/hooks/useLocalStorage";
@@ -68,6 +69,8 @@ export type Catalog = {
   /// `usage` takes `since` and answers earlier billing periods.
   usageHistory?: boolean;
   organizationBoard?: boolean;
+  /// The workspace keeps Pages, slides, images, videos and canvases for everyone in it.
+  spaces?: boolean;
   boardHandle?: string;
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;
@@ -168,6 +171,7 @@ function publish(overview?: Overview, selected = "", signup = account.signup) {
   }
   account = { overview, selected, hasSession: signedIn(), signup };
   syncBoard();
+  syncSpaces();
   changed.emit();
   clearTimeout(expiry);
   if (!overview) return;
@@ -203,6 +207,7 @@ export function selectWorkspace(id: string) {
   if (overview && id) writeLocalStorage(preference(overview.user.id), id);
   account = { ...account, selected: id };
   syncBoard();
+  syncSpaces();
   changed.emit();
 }
 
@@ -219,13 +224,6 @@ export function hasWorkspace(user: string, workspace: string) {
 
 export function activeCloudWorkspace(user: string) {
   return account.overview?.user.id === user ? currentWorkspace(account) : undefined;
-}
-
-export function requireCanvasAccess(user: string, workspace: string) {
-  const active = currentWorkspace(account);
-  if (account.overview?.user.id !== user || active?.id !== workspace || !active.plan) {
-    throw new Error("Return to the original workspace to sync this canvas.");
-  }
 }
 
 /// The workspace project a local checkout belongs to, matched on its GitHub remote (`github.com/owner/repo`), or
@@ -283,6 +281,39 @@ function syncBoard(force = false) {
   selectBoard(scope, () => invoke<void>("board_session", args, LOCAL), force);
 }
 
+type SpacesWorkspace = { id: string; name: string; member: string };
+/// The workspace Spaces last opened, so its copies here still open while Cloud can't be reached.
+const spacesKey = "carbon.spaces." + endpoint;
+let spaces: SpacesWorkspace | null = null;
+
+function syncSpaces(force = false) {
+  const { overview, hasSession } = account;
+  const before = readLocalStorage<SpacesWorkspace | null>(spacesKey, null);
+  const w = currentWorkspace(account, true);
+  const next = !hasSession ? null : !overview ? before
+    : overview.spaces && w?.plan ? { id: w.id, name: w.name, member: overview.user.id } : null;
+  if (next?.id !== spaces?.id || next?.name !== spaces?.name || next?.member !== spaces?.member) spaces = next;
+  if (next && overview) {
+    // Edits waiting to be sent belong to the person who made them.
+    if (before && before.member !== next.member) dropWorkspaceDrafts();
+    writeLocalStorage(spacesKey, next);
+  }
+  if (!managedCloud || !("__TAURI_INTERNALS__" in window)) return;
+  const args = next ? { workspace: next.id, member: next.member, token } : { workspace: null };
+  selectSpaces(next ? next.id + ":" + next.member + ":" + token : "", () => invoke<void>("space_session", args, LOCAL), force);
+}
+
+function dropWorkspaceDrafts() {
+  const drafts = Object.keys(localStorage).filter(key => key.startsWith("ade.pageDraft." + workspaceServer("")));
+  for (const key of drafts) localStorage.removeItem(key);
+}
+
+/// The workspace whose shared items Spaces can show, or null while there is none.
+export function useSpacesWorkspace() {
+  const found = useSyncExternalStore(changed.subscribe, () => spaces);
+  return found && { ...found, server: workspaceServer(found.id) };
+}
+
 export function useCloudSync() {
   useEffect(() => {
     if (!managedCloud) return;
@@ -291,7 +322,9 @@ export function useCloudSync() {
     }
     refresh();
     const connected = "__TAURI_INTERNALS__" in window && listen("live_state", ({ server }) => {
-      if (server === LOCAL) syncBoard(true);
+      if (server !== LOCAL) return;
+      syncBoard(true);
+      syncSpaces(true);
     });
     const timer = setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
@@ -310,6 +343,8 @@ async function setSession(value: string, source: "login" | "restore" | "signup" 
   revision++;
   active = "";
   publish(undefined, "", value && source === "signup" ? "plans" : null);
+  // What the workspace shared leaves this computer with the login.
+  if (!value && managedCloud && nativeDesktop) void invoke("space_session", { forget: true }, LOCAL).catch(() => {});
   if (source !== "restore" && nativeDesktop && endpoint) await saveLogin(value);
 }
 

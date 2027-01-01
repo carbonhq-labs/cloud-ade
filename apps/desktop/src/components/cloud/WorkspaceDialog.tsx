@@ -9,7 +9,6 @@ import {
   openCloudTask, openCloudSettings, cloudDialog, managedCloud, useCloudSync, useCloudAccount, request, type Launch,
 } from "@/lib/workspaceCloud";
 
-import { CopyDialog } from "./SharedItems";
 import Workspace from "./Workspace";
 import { useCloud } from "./useCloud";
 export type { Run } from "./useCloud";
@@ -19,7 +18,7 @@ export default function WorkspaceDialog() {
   useActivitySync();
   const { w, ready } = useCloudAccount();
   if (!managedCloud || !w?.plan) return null;
-  return <><CopyDialog /><WorkspaceActions key={String(ready)} /></>;
+  return <WorkspaceActions key={String(ready)} />;
 }
 
 function WorkspaceActions() {

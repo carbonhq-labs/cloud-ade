@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { connections } from "./connections.mjs";
 import { desktopFixture } from "./fixture-desktop.mjs";
 import { privateWorker } from "./splitWorker.mjs";
 import { hostedApi } from "./splitApi.mjs";
 import { deployment } from "./splitDeployment.mjs";
+import { memoryFiles } from "./spaceFiles.mjs";
 import { secret } from "./store.mjs";
 
 test("desktop registration and checkout require a signed event, and cancellation blocks queued and new tasks",
   { skip: !process.env.CARBON_TEST_PG_SOCKET }, async t => {
     const origin = "http://127.0.0.1:1585";
     const mail = [];
-    const f = await desktopFixture({ desktopOrigin: origin, mail: value => mail.push(value) });
+    const f = await desktopFixture({ desktopOrigin: origin, files: memoryFiles(), mail: value => mail.push(value) });
     let worker, session;
     t.after(async () => {
       try { await worker?.close(); }
@@ -84,6 +85,19 @@ test("desktop registration and checkout require a signed event, and cancellation
     assert(paid.period < paid.expires);
     assert.deepEqual(paid.capacity, { running: 0, starts: 0 });
     assert.deepEqual(await call("usage", { workspace }), []);
+    const bytes = Buffer.from("png"), file = randomUUID();
+    const library = (command, data, expected, token) => call("spaces", { workspace, command, ...data }, expected, token);
+    const piece = (body, token = session) => fetch(`${f.url}/spaces/files/${workspace}/${file}/0`, { method: body ? "POST" : "GET", body,
+      headers: { origin, authorization: "Bearer " + token, ...body && { "content-type": "application/octet-stream" } } });
+    assert.equal(catalog.spaces, true);
+    const { item } = await library("create", { kind: "page", title: "Plan", body: "Ship it" });
+    await library("attach", { item: item.id, id: file, name: "a.png", size: 3, sha256: createHash("sha256").update(bytes).digest("hex") });
+    assert.equal((await piece(bytes)).status, 200);
+    assert.equal(await (await piece()).text(), "png");
+    assert.equal((await piece(undefined, "other")).status, 401);
+    assert.equal((await library("list")).items[0].files[0].id, file);
+    await library("list", {}, 401, "");
+    await library("remove", { id: item.id, revision: 1 });
     await call("usage", { workspace }, 401, "");
     assert(paid.verifiedUntil > Date.now() / 1000 && paid.verifiedUntil < paid.expires);
     const member = (await overview()).user.id, project = randomUUID();
@@ -104,6 +118,7 @@ test("desktop registration and checkout require a signed event, and cancellation
     assert.equal((await current()).plan, null);
     await call("api/v1/tasks", task(), 402, token);
     await call("activityReport", { workspace }, 402);
+    await library("list", {}, 402);
     await call("syncActivity", { workspace, device, groups }, 402);
     let started = 0;
     worker = await privateWorker({ ...f.workerConfig, manual: true }, {

@@ -1,6 +1,5 @@
 import { useTranslate, displayLocale, translate } from "@/lib/i18n";
 import { useMarkdownView } from "@/lib/viewPreferences";
-import { ShareCopy } from "@/components/cloud/SharedItems";
 import { folderNameOf } from "@/lib/projectFolders";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Code2, Eye, FileText, Folder, History, Loader2, Link2, ListTree, MessageSquarePlus, MoreHorizontal, PanelTop, Presentation, Paperclip, SlidersHorizontal, Star, Trash2, Undo2, type LucideIcon } from "lucide-react";
@@ -10,15 +9,19 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useHotkey } from "@/hooks/useHotkey";
 import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument } from "@/hooks/usePageDocument";
-import { openPage, pageUrl, referencePageInTask, startChatWithPages, readPage, type LocatedPage, type Page } from "@/lib/pages";
+import { isOffline, openPage, pageUrl, referencePageInTask, startChatWithPages, readPage, type LocatedPage, type Page } from "@/lib/pages";
+import { movedCaret } from "@/lib/mergeDocument";
 import { artifactPageSource, richMarkdownReason } from "@/lib/pageMarkdown";
-import { invoke, serverOfPath } from "@/lib/transport";
+import { invoke, serverOfPath, type ServerId } from "@/lib/transport";
+import { workspaceOf } from "@/lib/spaceSession";
+import { useSpacesWorkspace } from "@/lib/workspaceCloud";
 import { serverName } from "@/lib/servers";
 import { cn } from "@/lib/utils";
 import { preloadable } from "@/lib/preloadable";
 import type { Project } from "@/types/events";
 import type { PageEditorHandle } from "./RichPageEditor";
 import PageHistory from "./PageHistory";
+import { documentActions } from "./workspaceActions";
 import PageBacklinks from "./PageBacklinks";
 import PageMentionPicker from "./PageMentionPicker";
 import PagePreview, { resolvePageImage } from "./PagePreview";
@@ -31,10 +34,10 @@ export const RichPageEditor = preloadable(() => import("./RichPageEditor"));
 type Mode = "rich" | "source" | "preview";
 
 /// Document state survives its view; the editor is only one way of editing that state.
-export default function PageDocument({ page, active, projects, visibleProjects, onSaved, onTrashed, onFlushReady }: {
+export default function PageDocument({ page, active, projects, visibleProjects, onSaved, onTrashed, onMoved, onFlushReady }: {
   page: LocatedPage<Page>; active: boolean; projects: Project[]; visibleProjects: string[] | null;
   onSaved: (page: LocatedPage<Page>) => void;
-  onTrashed: () => void; onFlushReady: (flush: () => void) => void;
+  onTrashed: () => void; onMoved: (server: ServerId) => void; onFlushReady: (flush: () => void) => void;
 }) {
   const tr = useTranslate();
   const draft = usePageDocument(page, active);
@@ -82,6 +85,8 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const editor = useRef<PageEditorHandle>(null);
   const richEdited = useRef(false);
   const source = useRef<HTMLTextAreaElement>(null);
+  /// The last text typed in the source field, so a body from elsewhere can be told apart from it.
+  const typed = useRef<string | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const isDirty = draft.dirty || editorPending;
@@ -113,16 +118,24 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   useEffect(() => {
     if (draft.base.revision !== page.revision) onSaved(draft.base);
   }, [draft.base, page.revision, onSaved]);
-  // Only a clean external body replacement rebuilds the rich editor; autosave echoes do not.
+  // A body the editor didn't write came from someone else. It goes in around the caret, before another key can land.
   const previousBody = useRef(draft.markdown);
-  useEffect(() => {
-    if (!draft.dirty && !editorPending && draft.markdown !== previousBody.current && editor.current && editor.current.getMarkdown() !== draft.markdown) {
-      bodyGeneration.current++;
-      setEditorGeneration(bodyGeneration.current);
-      if (richMarkdownReason(draft.markdown)) setMode("source");
-    }
+  const caret = useRef<[number, number]>([0, 0]);
+  useLayoutEffect(() => {
+    const before = previousBody.current;
     previousBody.current = draft.markdown;
-  }, [draft.markdown, draft.dirty, editorPending]);
+    if (draft.markdown === before) return;
+    const field = source.current;
+    if (field && typed.current !== draft.markdown) {
+      const [from, to] = caret.current;
+      if (document.activeElement === field) field.setSelectionRange(movedCaret(before, draft.markdown, from), movedCaret(before, draft.markdown, to));
+    }
+    const rich = editor.current;
+    if (!rich || draft.pending || editorPending || rich.getMarkdown() === draft.markdown) return;
+    const unsafe = richMarkdownReason(draft.markdown);
+    if (unsafe) setMode("source");
+    else if (!rich.applyMarkdown(draft.markdown)) setEditorGeneration(++bodyGeneration.current);
+  }, [draft.markdown, draft.pending, editorPending]);
   useHotkey("doc.save", () => void save(), { enabled: active && !draft.base.trashed, page: true });
 
   const insert = (text: string) => {
@@ -188,7 +201,17 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       copiedTimer.current = setTimeout(() => setCopied(false), 2000);
     } catch { setActionError(translate("The link could not be copied. Try again.")); }
   };
-  const status = draft.saving ? "Saving…" : draft.conflict ? "Draft kept" : isDirty ? "Unsaved changes" : "Saved";
+  const workspace = useSpacesWorkspace();
+  const shared = workspaceOf(page.server) !== null;
+  /// Everything typed is saved before the document leaves, or the move would take an older one.
+  const settle = async () => {
+    await save();
+    const current = pageDraft(page);
+    if (!current || current.dirty || current.error) throw new Error(translate("Save or resolve this Page before moving it."));
+  };
+  const moves = documentActions({ ...draft.base, shared: draft.base.shared ?? page.shared }, workspace?.server, settle, onMoved);
+  const offline = !draft.conflict && isOffline(draft.error);
+  const status = offline ? (isDirty ? "Offline. Draft kept" : "Offline") : draft.saving ? "Saving…" : draft.conflict ? "Draft kept" : isDirty ? "Unsaved changes" : "Saved";
   const projectOptions = [...new Map([
     ...draft.projectPaths.flatMap((path) => {
       const name = folderNameOf(path);
@@ -203,7 +226,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
       <DocumentTool label={draft.favorite ? tr("Remove from favorites") : tr("Add to favorites")} Icon={Star} selected={draft.favorite} disabled={draft.base.trashed} onClick={() => editPageDraft(page, { favorite: !draft.favorite })} />
       <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={tr("Document options")}><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent className="w-56">
         <DropdownMenuLabel>{tr("Document")}</DropdownMenuLabel>
-        {!draft.base.trashed && <ShareCopy page={() => ({ title: draft.title || tr("Untitled"), body: editor.current?.getMarkdown() ?? draft.markdown })} />}
+        {moves.map((move) => <DropdownMenuItem key={move.label} onSelect={() => { setActionError(null); void Promise.resolve(move.run()).catch((reason) => setActionError(String(reason))); }}>{move.icon}{move.label}</DropdownMenuItem>)}
         <DropdownMenuItem onSelect={() => void copyLink()}><Link2 />{tr("Copy document link")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => { flush(); setOutlineOpen(false); setHistoryOpen((v) => !v); }}><History />{tr("Version history")}</DropdownMenuItem>
         <DropdownMenuItem disabled={draft.base.trashed} onSelect={() => setLinkPickerOpen(true)}><Link2 />{tr("Link another Page")}</DropdownMenuItem>
@@ -215,7 +238,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         <DropdownMenuCheckboxItem checked={mode === "source"} onCheckedChange={() => switchMode("source")}><Code2 />{tr("Markdown source")}</DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={mode === "preview"} onCheckedChange={() => switchMode("preview")}><Eye />{tr("Preview")}</DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant={draft.base.trashed ? "default" : "destructive"} onSelect={() => void trash()}>{draft.base.trashed ? <Undo2 /> : <Trash2 />}{draft.base.trashed ? tr("Restore document") : tr("Move to trash")}</DropdownMenuItem>
+        <DropdownMenuItem disabled={draft.base.shared?.removable === false} variant={draft.base.trashed ? "default" : "destructive"} onSelect={() => void trash()}>{draft.base.trashed ? <Undo2 /> : <Trash2 />}{draft.base.trashed ? tr("Restore document") : tr("Move to trash")}</DropdownMenuItem>
       </DropdownMenuContent></DropdownMenu>
       <div className="spaces-document-meta">
         <span role="status" className="spaces-document-status">{status}</span>
@@ -228,16 +251,17 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
           <DropdownMenuCheckboxItem checked={wide} onCheckedChange={setWide}>{tr("Full width")}</DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem checked={formatting} disabled={mode !== "rich" || draft.base.trashed} onCheckedChange={setFormatting}><PanelTop />{tr("Formatting toolbar")}</DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>{tr("Linked projects")}</DropdownMenuLabel>
+          {!shared && <><DropdownMenuLabel>{tr("Linked projects")}</DropdownMenuLabel>
           {projectOptions.map((p) => <DropdownMenuCheckboxItem key={p.path} checked={draft.projectPaths.includes(p.path)} disabled={draft.base.trashed} onSelect={(e) => e.preventDefault()} onCheckedChange={(checked) => editPageDraft(page, { projectPaths: checked ? [...draft.projectPaths, p.path] : draft.projectPaths.filter((path) => path !== p.path) })}><Folder />{p.name}</DropdownMenuCheckboxItem>)}
-          {!projectOptions.length && <DropdownMenuItem disabled>{tr("No projects on this server")}</DropdownMenuItem>}
+          {!projectOptions.length && <DropdownMenuItem disabled>{tr("No projects on this server")}</DropdownMenuItem>}</>}
+          {draft.base.shared && <DropdownMenuLabel>{tr("Created by {{0}}", draft.base.shared.creatorName ?? "—")}<br />{tr("Edited by {{0}}", draft.base.shared.editorName ?? "—")}</DropdownMenuLabel>}
           <DropdownMenuSeparator /><DropdownMenuLabel>{serverName(page.server)} {tr("· Revision")} {draft.base.revision}</DropdownMenuLabel>
         </DropdownMenuContent></DropdownMenu>
         <DocumentTool label={copied ? tr("Link copied") : tr("Copy document link")} Icon={copied ? Check : Link2} onClick={() => void copyLink()} />
         <DocumentTool label={outlineOpen ? tr("Close outline") : tr("Open outline")} Icon={ListTree} selected={outlineOpen} disabled={mode === "source"} onClick={() => { setHistoryOpen(false); setOutlineOpen((v) => !v); }} />
       </div>
     </div>
-    {(draft.error || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<button onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? tr("Review changes") : tr("Retry")}</button></div>}
+    {((!offline && draft.error) || actionError || assetError) && <div className="spaces-error" role="alert">{actionError || draft.error || assetError}<button onClick={() => draft.conflict ? void compare() : void save()}>{draft.conflict ? tr("Review changes") : tr("Retry")}</button></div>}
     <input ref={fileInput} type="file" multiple className="hidden" aria-label={tr("Attach files to Page")} onChange={(event) => void upload(event.target.files)} />
     {uploading !== null && <div className="px-[5.5%] py-2 text-xs text-muted-foreground" role="status">{tr("Uploading attachment…")} {Math.round(uploading * 100)}%</div>}
     <div className="spaces-document-body">
@@ -246,9 +270,9 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder={tr("Untitled")} aria-label={tr("Page title")} readOnly={draft.base.trashed} />
         {mode === "source" && reason && <p className="mb-5 text-xs text-muted-foreground">{reason}</p>}
         {mode === "preview" || draft.base.trashed ? <PagePreview title={draft.title} markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
-          <textarea ref={source} className="spaces-source" value={draft.markdown} onChange={(e) => editPageDraft(page, { markdown: e.target.value })} aria-label={tr("Page Markdown")} placeholder={tr("Start writing in Markdown…")} spellCheck={false} /> :
+          <textarea ref={source} className="spaces-source" value={draft.markdown} onSelect={(e) => { caret.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd]; }} onChange={(e) => { typed.current = e.target.value; editPageDraft(page, { markdown: e.target.value }); }} aria-label={tr("Page Markdown")} placeholder={tr("Start writing in Markdown…")} spellCheck={false} /> :
           <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{tr("Opening editor…")}</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
-        <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />
+        {!shared && <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />}
         <PageBacklinks page={page} active={active} visibleProjects={visibleProjects} />
       </article></div>
       <DocumentOutline containerRef={scroll} contentKey={page.server + ":" + page.id + ":" + mode} open={outlineOpen && mode !== "source"} onOpenChange={setOutlineOpen} />

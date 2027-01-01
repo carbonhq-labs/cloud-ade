@@ -3,6 +3,7 @@ import { LOCAL_MACHINE } from "@/lib/platform";
 import { useSyncExternalStore } from "react";
 
 import { channel } from "@/lib/channel";
+import { workspaceOf } from "@/lib/spaceSession";
 import { invoke, listen, LOCAL, serverOfPath, type ServerId } from "@/lib/transport";
 import type { ServerInfo } from "@/types/events";
 
@@ -99,6 +100,7 @@ export function useLocalServer(): ServerInfo | null {
 /// What the reader calls a server: its name, or "This Mac" — the machine the app runs on.
 export function serverName(id: ServerId): string {
   if (id === LOCAL) return translate(LOCAL_MACHINE);
+  if (workspaceOf(id)) return translate("Workspace");
   return servers.find((s) => s.id === id)?.name ?? id;
 }
 

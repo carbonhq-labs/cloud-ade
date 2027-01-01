@@ -26,6 +26,8 @@ import "./rich-editor.css";
 export type PageEditorHandle = {
   getMarkdown(): string;
   insertMarkdown(text: string): void;
+  /// Takes in someone else's changes, leaving the caret and Undo alone. False when it can't yet.
+  applyMarkdown(markdown: string): boolean;
   focus(): void;
 };
 
@@ -358,6 +360,24 @@ const RichPageEditor = memo(forwardRef<PageEditorHandle, Props>(function RichPag
       const reason = (editorRef.current?.isActive("table") ? pageTablePasteReason(text) : null) ?? richMarkdownReason(text);
       if (reason) throw new Error(reason);
       editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).run();
+    },
+    applyMarkdown: (markdown) => {
+      const current = editorRef.current;
+      if (!current?.markdown || current.isDestroyed) return false;
+      try {
+        const { state, view } = current;
+        const next = state.schema.nodeFromJSON(current.markdown.parse(markdown));
+        const from = state.doc.content.findDiffStart(next.content);
+        if (from !== null) {
+          let { a: to, b: end } = state.doc.content.findDiffEnd(next.content)!;
+          // Repeated text can make both ends meet past each other.
+          const overlap = from - Math.min(to, end);
+          if (overlap > 0) { to += overlap; end += overlap; }
+          view.dispatch(state.tr.replace(from, to, next.slice(from, end)).setMeta("addToHistory", false).setMeta("preventUpdate", true));
+        }
+        serialized.current = { version: version.current, markdown };
+        return true;
+      } catch { return false; }
     },
     focus: () => { editorRef.current?.commands.focus(); },
   }), [getMarkdown]);

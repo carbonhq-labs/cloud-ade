@@ -1,5 +1,6 @@
 import { organizationBoard, person as boardPerson } from "./board.mjs";
 import { appearance, uploadLimit } from "./appearance.mjs";
+import { handleSpaceFile, spaceFile, spaces, spacesLimit } from "./spaces.mjs";
 import { createServer } from "node:http";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
@@ -69,7 +70,8 @@ export async function hostedApi(config) {
   const { access } = machines(store, { disabled: true }, models, {}, { authSecret: config.identitySecret });
   const members = hosted && config.organizationId && !loginOnly && config.mail && hostedMembers(app, config.mail, invites);
   const enrollment = { enrollment: !!config.mail, checkout: !loginOnly && !!app.checkout };
-  const catalog = { activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
+  const library = !loginOnly && config.files ? spaces(store, config.files, billing.verifiedAccess) : null;
+  const catalog = { spaces: !!library, activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
     ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true, agentLogins: config.agentLogins ?? [] } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
@@ -119,6 +121,13 @@ export async function hostedApi(config) {
         return json({ workerOnline }, workerOnline ? 200 : 503);
       }
       if (path.startsWith("/api/v1/")) return await api.handle(req, res, path, read, json);
+      const piece = library && spaceFile(path);
+      if (piece) {
+        const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
+        requireThat(session?.user && (!invites || invites.includes(session.user.email?.toLowerCase())), "Sign in again.", 401);
+        await verified(session.user.id);
+        return await handleSpaceFile(library, session.user, req, res, piece, read);
+      }
       requireThat(req.method === "POST", "Unknown route.", 404);
       const event = catalog.automationEvents && /^\/automation-events\/([a-f0-9-]{36})$/.exec(path);
       if (event) {
@@ -152,7 +161,7 @@ export async function hostedApi(config) {
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
       const membership = members && /^members\/(inspect|join|invite|revoke|role|remove)$/.exec(action);
-      requireThat((!loginOnly && action === "board") || membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
+      requireThat((!loginOnly && action === "board") || (library && action === "spaces") || membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
         task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
         (action === "usage" && !limitedBeta) || ["appearance","wallpaper","overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
@@ -198,8 +207,9 @@ export async function hostedApi(config) {
           ...hosted && privateTasks ? { privateModels: true, privateCheckouts: true, skillSync: true } : {},
           user: { id, name, email }, workspaces, versions, connections: Object.keys(versions), providers: [] });
       }
-      const body = await data(action === "syncActivity" ? 2 * 1024 * 1024 : task || workflow || action === "board" ? 100 * 1024 : undefined);
+      const body = await data(action === "spaces" ? spacesLimit : action === "syncActivity" ? 2 * 1024 * 1024 : task || workflow || action === "board" ? 100 * 1024 : undefined);
       const workspace = field(body?.workspace, "workspace");
+      if (action === "spaces") return json(await library.dispatch(session.user, body));
       if (action === "board") return json(await organizationBoard(store, session.user, body, billing.verifiedAccess));
       if (action === "usage") {
         const w = await store.access(workspace, id);

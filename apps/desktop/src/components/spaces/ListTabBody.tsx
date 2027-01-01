@@ -1,5 +1,4 @@
 import { useTranslate } from "@/lib/i18n";
-import { SharedItems } from "@/components/cloud/SharedItems";
 import { useDeferredValue, useMemo, useState } from "react";
 import { ChevronDown, FileText, LayoutGrid, List, Loader2, Plus, Presentation } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,8 +22,10 @@ const FILTER_LABELS: Record<Filter, string> = { all: "All", favorites: "Favorite
 /// One list tab's page: its heading and Create menu, then the section it
 /// points at. Each tab reads Pages for its own search, so two tabs never share
 /// a query, a filter or a selection.
-export default function ListTabBody({ tab, shown, active, projects, visibleProjects, creating, onView, onOpen, onCreate, onImport }: {
+export default function ListTabBody({ tab, shared, shown, active, projects, visibleProjects, creating, onView, onOpen, onMoved, onCreate, onImport }: {
   tab: SpaceTab;
+  /// The workspace this tab lists, where it shows one.
+  shared?: ServerId;
   shown: boolean;
   active: boolean;
   projects: Project[];
@@ -32,6 +33,7 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
   creating: boolean;
   onView: (patch: Partial<SpaceView>) => void;
   onOpen: (target: PageTarget, title: string) => void;
+  onMoved: (page: PageTarget, server: ServerId) => void;
   onCreate: (server?: ServerId, deck?: boolean) => void;
   onImport: () => void;
 }) {
@@ -39,7 +41,7 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
   const { section, filter, project, query, grid } = tab.view;
   const live = active && shown;
   const deferredQuery = useDeferredValue(query);
-  const { pages, error, loading, refresh } = usePages(live, deferredQuery);
+  const { pages, error, loading, refresh } = usePages(live, deferredQuery, shared);
   const [actionError, setActionError] = useState<string | null>(null);
   const servers = useServers();
   useHotkey("panel.refresh", () => { void refresh(); }, { enabled: live, page: true });
@@ -69,14 +71,13 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
     <header className="spaces-header">
       <h2 className="text-xl font-semibold tracking-tight">{spaceTabTitle(tab, projects)}</h2>
       <div className="ml-auto flex items-center gap-3">
-        <SharedItems collection="space" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button size="sm" disabled={creating}><Plus />{tr("Create")}<ChevronDown /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => onCreate()}><FileText />{tr("New Page")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onCreate(undefined, true)}><Presentation />{tr("New slide deck")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onImport}><LinearIcon />{tr("Import from Linear")}</DropdownMenuItem>
-            {servers.filter((s) => s.status === "connected").map((s) => <DropdownMenuItem key={s.id} onSelect={() => onCreate(s.id, slides)}>{slides ? tr("New slide deck") : tr("New Page")} {tr("on")} {s.name}</DropdownMenuItem>)}
+            {!shared && <DropdownMenuItem onSelect={onImport}><LinearIcon />{tr("Import from Linear")}</DropdownMenuItem>}
+            {!shared && servers.filter((s) => s.status === "connected").map((s) => <DropdownMenuItem key={s.id} onSelect={() => onCreate(s.id, slides)}>{slides ? tr("New slide deck") : tr("New Page")} {tr("on")} {s.name}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -97,9 +98,9 @@ export default function ListTabBody({ tab, shown, active, projects, visibleProje
         <Segmented value={grid ? "grid" : "list"} label={tr("Layout")} className="ml-auto" onPick={(layout) => onView({ grid: layout === "grid" })}
           options={[{ value: "list", label: tr("List view"), content: <List className="size-3.5" /> }, { value: "grid", label: tr("Grid view"), content: <LayoutGrid className="size-3.5" /> }]} />
       </div>
-      {loading ? <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Loading documents…")}</p></div> : listed.length === 0 ? <div className="spaces-empty"><EmptyIcon className="size-8 text-muted-foreground/60" /><h3>{emptyTitle}</h3><p>{query ? tr("Try another title or a phrase from the document.") : slides ? tr("Create a deck here or ask an agent to make one from a Page.") : tr("Write a Page, link it to your projects, and work on it with your agents.")}</p>{!query && !trash && <Button size="sm" onClick={() => onCreate(undefined, slides)}><Plus />{slides ? tr("Create a deck") : tr("Create a Page")}</Button>}</div>
-        : <PageTable key={`${section}:${filter}:${project ?? ""}`} pages={listed} projects={projects} grid={grid} trash={trash} active={live} covers={slides}
-            onOpen={open} onChanged={() => void refresh()} onError={setActionError} />}
+      {loading ? <div className="spaces-empty"><Loader2 className="size-5 animate-spin" /><p>{tr("Loading documents…")}</p></div> : listed.length === 0 ? <div className="spaces-empty"><EmptyIcon className="size-8 text-muted-foreground/60" /><h3>{emptyTitle}</h3><p>{query ? tr("Try another title or a phrase from the document.") : slides ? tr("Create a deck here or ask an agent to make one from a Page.") : shared ? tr("Write a Page here, or move one from Personal. Everyone in the workspace can open and edit it.") : tr("Write a Page, link it to your projects, and work on it with your agents.")}</p>{!query && !trash && <Button size="sm" onClick={() => onCreate(undefined, slides)}><Plus />{slides ? tr("Create a deck") : tr("Create a Page")}</Button>}</div>
+        : <PageTable key={`${section}:${filter}:${project ?? ""}`} pages={listed} projects={projects} grid={grid} shared={!!shared} trash={trash} active={live} covers={slides}
+            onOpen={open} onChanged={() => void refresh()} onMoved={onMoved} onError={setActionError} />}
     </>}
   </>;
 }

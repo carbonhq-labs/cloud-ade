@@ -18,7 +18,11 @@ export type Section = (typeof SECTION_IDS)[number];
 const FILTER_IDS = ["all", "favorites", "recent"] as const;
 export type Filter = (typeof FILTER_IDS)[number];
 
+/// Whose items a view shows: this person's own, or what their Cloud workspace shares.
+export type Level = "personal" | "workspace";
+
 export type SpaceView = {
+  level: Level;
   section: Section;
   filter: Filter;
   /// A project path narrowing the list, `null` for every Page.
@@ -41,7 +45,7 @@ export type SpaceTabsState = { tabs: SpaceTab[]; active: string };
 
 const KEY = "ade.spaceTabs";
 
-export const FRESH_VIEW: SpaceView = { section: "all", filter: "all", project: null, query: "", grid: false };
+export const FRESH_VIEW: SpaceView = { level: "personal", section: "all", filter: "all", project: null, query: "", grid: false };
 
 let counter = 0;
 /// Unique within a run and across restarts, since restored ids sit beside new ones.
@@ -60,7 +64,8 @@ export function activeSpaceTab(state: SpaceTabsState): SpaceTab {
 }
 
 export function addSpaceTab(state: SpaceTabsState, id: string): SpaceTabsState {
-  return { tabs: [...state.tabs, { id, view: FRESH_VIEW, page: null }], active: id };
+  const view = { ...FRESH_VIEW, level: activeSpaceTab(state).view.level };
+  return { tabs: [...state.tabs, { id, view, page: null }], active: id };
 }
 
 /// Opens a Page in its own tab beside the lit one, or moves to the tab already
@@ -121,6 +126,13 @@ export function setPageTabTitle(state: SpaceTabsState, page: Omit<TabPage, "titl
   return changed ? { ...state, tabs } : state;
 }
 
+/// Points every tab on this Page at where it lives now, after a move between Personal and the workspace.
+export function movePageTabs(state: SpaceTabsState, page: Omit<TabPage, "title" | "revision">, server: ServerId): SpaceTabsState {
+  const here = (t: SpaceTab) => t.page?.id === page.id && t.page.server === page.server;
+  if (!state.tabs.some(here)) return state;
+  return { ...state, tabs: state.tabs.map((t) => (here(t) ? { ...t, page: { ...t.page!, server } } : t)) };
+}
+
 /// Renames every tab editing this video, once its record has been read.
 export function setVideoTabTitle(state: SpaceTabsState, video: Omit<TabVideo, "title">, title: string): SpaceTabsState {
   let changed = false;
@@ -160,6 +172,7 @@ function coerceView(raw: unknown): SpaceView {
   if (!raw || typeof raw !== "object") return FRESH_VIEW;
   const v = raw as Record<string, unknown>;
   return {
+    level: v.level === "workspace" ? "workspace" : "personal",
     section: SECTION_IDS.includes(v.section as Section) ? (v.section as Section) : "all",
     filter: FILTER_IDS.includes(v.filter as Filter) ? (v.filter as Filter) : "all",
     project: typeof v.project === "string" ? v.project : null,

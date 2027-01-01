@@ -2,6 +2,8 @@ use super::*;
 use anyhow::{bail, ensure, Context};
 use std::sync::RwLock;
 
+use crate::cloud_link::{endpoint, Link};
+
 #[derive(Clone)]
 pub(crate) struct Organization {
     session: Arc<Session>,
@@ -9,10 +11,7 @@ pub(crate) struct Organization {
 }
 
 struct Session {
-    client: reqwest::Client,
-    ipv4: RwLock<Option<reqwest::Client>>,
-    endpoint: String,
-    token: String,
+    link: Link,
     workspace: String,
     member: String,
     handle: String,
@@ -44,32 +43,25 @@ fn changed() {
 
 /// Only the desktop host can select a Board. The sign-in stays in memory in this server.
 pub(crate) fn select(args: Value) -> Result<()> {
-    select_at(args, option_env!("VITE_CARBON_CLOUD_URL").unwrap_or_default().trim_end_matches('/'))
+    select_at(args, endpoint())
 }
 
 fn select_at(args: Value, endpoint: &str) -> Result<()> {
     let next = if args["workspace"].is_null() {
         None
     } else {
-        ensure!(
-            endpoint.starts_with("https://") || endpoint.starts_with("http://127.0.0.1:") || endpoint.starts_with("http://localhost:"),
-            "Cloud is not configured."
-        );
         let workspace = args["workspace"].as_str().context("Choose an organization.")?;
         let token = args["token"].as_str().context("Sign in again.")?;
         if active().is_some_and(|b| {
             b.session.workspace == workspace
-                && b.session.token == token
+                && b.session.link.token == token
                 && args["member"] == b.session.member
                 && args["handle"] == b.session.handle
         }) {
             return Ok(());
         }
         let session = Session {
-            client: crate::http().clone(),
-            ipv4: RwLock::new(None),
-            endpoint: format!("{endpoint}/board"),
-            token: token.into(),
+            link: Link::new(endpoint, token)?,
             workspace: workspace.into(),
             member: args["member"].as_str().context("Missing member.")?.into(),
             handle: args["handle"].as_str().context("Missing Board handle.")?.into(),
@@ -103,40 +95,14 @@ fn select_at(args: Value, endpoint: &str) -> Result<()> {
 }
 
 impl Session {
-    /// Keep a working route with this Board login, leaving the shared HTTP pool alone.
     async fn request(&self, command: &str, mut data: Value) -> Result<Value> {
         data["workspace"] = json!(self.workspace);
         data["expectedMember"] = json!(self.member);
         data["command"] = json!(command);
-        let send = async |client: &reqwest::Client| -> reqwest::Result<_> {
-            let response = client.post(&self.endpoint).bearer_auth(&self.token).timeout(Duration::from_secs(20)).json(&data).send().await?;
-            let ipv6 = response.remote_addr().is_some_and(|peer| peer.is_ipv6());
-            Ok((response.status(), response.json::<Value>().await?, ipv6))
-        };
-        let pinned = self.ipv4.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let remember = |client| *self.ipv4.write().unwrap_or_else(|e| e.into_inner()) = client;
-        let (mut status, mut body, ipv6) = send(pinned.as_ref().unwrap_or(&self.client)).await.inspect_err(|_| {
-            if pinned.is_some() {
-                remember(None);
-            }
-        })?;
-        // The Cloud edge refuses an unlisted IP before dispatch. Other failures may follow a committed write.
-        let refused_route = status == reqwest::StatusCode::FORBIDDEN && body["message"] == "Cloud request unavailable.";
-        if refused_route && pinned.is_some() {
-            remember(None);
-            (status, body, _) = send(&self.client).await?;
-        } else if refused_route && ipv6 {
-            let ipv4 = reqwest::Client::builder()
-                .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
-                .user_agent(concat!("Carbon/", env!("CARGO_PKG_VERSION")))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?;
-            (status, body, _) = send(&ipv4).await?;
-            if status.is_success() {
-                remember(Some(ipv4));
-            }
-        }
+        let answer = self.link.send("/board", |client, url| client.post(url).timeout(Duration::from_secs(20)).json(&data)).await?;
+        let status = answer.status;
         if !status.is_success() {
+            let body = answer.json();
             let message = body["message"].as_str().unwrap_or("Board unavailable.");
             let code = match (status.as_u16(), message) {
                 (409, "Claim lost.") => "claim_lost",
@@ -145,7 +111,7 @@ impl Session {
             };
             return Err(refused(BoardError::new(status.as_u16(), code, message)));
         }
-        Ok(body)
+        Ok(serde_json::from_slice(&answer.bytes)?)
     }
 }
 
@@ -517,11 +483,10 @@ mod tests {
         tokio::spawn(async move { axum::serve(v4, fallback).await });
 
         crate::http();
+        let mut link = Link::new(&format!("http://localhost:{}", addr.port()), "test")?;
+        link.client = reqwest::Client::builder().resolve("localhost", addr).build()?;
         let session = Session {
-            client: reqwest::Client::builder().resolve("localhost", addr).build()?,
-            ipv4: RwLock::new(None),
-            endpoint: format!("http://localhost:{}/board", addr.port()),
-            token: "test".into(),
+            link,
             workspace: "workspace".into(),
             member: "member".into(),
             handle: String::new(),
@@ -568,10 +533,7 @@ mod tests {
         select_at(args, endpoint)?;
         let board = active().unwrap();
         let owner = Session {
-            client: crate::http().clone(),
-            ipv4: RwLock::new(None),
-            endpoint: format!("{endpoint}/board"),
-            token: data["owner"]["token"].as_str().unwrap().into(),
+            link: Link::new(endpoint, data["owner"]["token"].as_str().unwrap())?,
             workspace: board.session.workspace.clone(),
             member: data["owner"]["member"].as_str().unwrap().into(),
             handle: String::new(),

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import FirstLaunch from "@/components/onboarding/FirstLaunch";
 import WorkspaceDialog from "@/components/cloud/WorkspaceDialog";
 import { SharedAutomations } from "@/components/cloud/SharedAutomations";
-import { SharedItems } from "@/components/cloud/SharedItems";
+import { SharedIssues } from "@/components/cloud/SharedIssues";
 import ProfileMenu from "@/components/profile/ProfileMenu";
 import { AccountSettings } from "@/components/settings/CloudPreferences";
 import { ProviderSettings } from "@/components/cloud/Connections";
@@ -33,7 +33,7 @@ function Demo() {
         {overview && !plan && <Button onClick={() => setSection("Billing")}>Billing</Button>}
         {plan && <Button onClick={() => setSection("Models")}>Models</Button>}
         {plan && <Button onClick={() => ready ? cloudDialog.emit({}) : setSection("Models")}>Open Carbon Cloud</Button>}
-        <SharedItems collection="folder" /><SharedItems collection="space" /><SharedItems collection="issue" /><SharedAutomations />
+        <SharedIssues /><SharedAutomations />
       </div>
       {w && plan && <>
         <nav className="mb-6 flex flex-wrap gap-1">

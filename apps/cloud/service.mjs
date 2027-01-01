@@ -21,6 +21,8 @@ import { artifacts } from "./artifacts.mjs";
 import { syncActivity, activityReport, taskActivity } from "./taskActivity.mjs";
 import { taskApi } from "./taskApi.mjs";
 import { shared } from "./shared.mjs";
+import { handleSpaceFile, spaceFile, spaces, spacesLimit } from "./spaces.mjs";
+import { bucketFiles, diskFiles, memoryFiles } from "./spaceFiles.mjs";
 import { machines } from "./machines.mjs";
 import { deliveries, deliverySchema } from "./delivery.mjs";
 import { leaseSchema } from "./leases.mjs";
@@ -66,7 +68,8 @@ export function deleteWorkspaceData(store, builds, id) {
 }
 
 export async function service({ url, origins, file, databaseUrl, authSecret, polar, driver, social = {}, previewCode, stateless = false,
-  publisher, webhookSecret, previewGateway, resolveTxt, codeReviews = false }) {
+  publisher, webhookSecret, previewGateway, resolveTxt, codeReviews = false,
+  files = stateless ? bucketFiles() : !file || file === ":memory:" ? memoryFiles() : diskFiles(`${file}-files`) }) {
   if (stateless && (!databaseUrl || !driver.disabled)) throw new Error("Workers require Postgres and disabled compute.");
   const store = open(file, databaseUrl);
   const config = {
@@ -120,8 +123,9 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   const ports = setupEnabled && driver.previewPort && previewGateway
     ? previewGateway({ url, store, fleet, driver, environment }) : null;
   const collaborate = await shared(store, fleet);
+  const library = spaces(store, files);
   const catalog = { preview: !!previewCode, compute: !driver.disabled, publishing, lifecycle: !driver.disabled, jobs: fleet.jobEnabled,
-    artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, usageHistory: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
+    spaces: !stateless, artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, usageHistory: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
     codeReviews, checkoutReviews: setupEnabled && !!driver.reviewCheckout, automationEvents: setupEnabled && !!driver.requiresModel, delegation,
     inspection: setupEnabled && !!driver.inspect, handoff: setupEnabled && !!driver.capture && !!driver.restore, portPreviews: !!ports,
     projectSetup: true, setupBuilds: setupEnabled && driver.savedSnapshots !== false,
@@ -179,6 +183,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     if (action === "join") return store.join(field(data.code, "invitation"), uid, user.email);
     const id = field(data.workspace, "workspace");
     if (action === "board") return organizationBoard(store, user, data);
+    if (action === "spaces") return library.dispatch(user, data);
     const w = await store.access(id, uid, ["checkout", "portal", "sync", "role", "rename", "sharingDefault", "deleteWorkspace", "issueSource", "workflow"].includes(action));
     w.admin = w.owner === uid || await store.admin(id, uid);
     if (["apiKeyList","apiKeyCreate","apiKeyRevoke"].includes(action)) return api.manage(action, id, uid, data);
@@ -381,6 +386,12 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
       if (path === "/return") return res.end("Return to Carbon to see your plan.");
       if (path === "/plans") return json(catalog);
       if (polar.demo && path.startsWith("/fixture/")) return await polar.demo(req, res, deliver);
+      const piece = spaceFile(path);
+      if (piece) {
+        const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
+        requireThat(session?.user, "Sign in again.", 401);
+        return await handleSpaceFile(library, session.user, req, res, piece, read);
+      }
       requireThat(req.method === "POST", "Use POST.", 405);
       const event = /^\/automation-events\/([a-f0-9-]{36})$/.exec(path);
       if (event) {
@@ -393,7 +404,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
         await delivery.webhook(await read(req, 5 * 1024 * 1024), req.headers);
         return json({});
       }
-      const body = (await read(req, path === "/wallpaper" ? uploadLimit : path === "/syncActivity" ? 2 * 1024 * 1024 : path === "/handoffRestore" ? 3 * 1024 * 1024 :
+      const body = (await read(req, path === "/spaces" ? spacesLimit : path === "/wallpaper" ? uploadLimit : path === "/syncActivity" ? 2 * 1024 * 1024 : path === "/handoffRestore" ? 3 * 1024 * 1024 :
         ["/artifactCreate", "/artifactReplace"].includes(path) ? 12 * 1024 * 1024 :
         ["/projectFiles", "/canvasSave", "/sharedWrite", "/transcriptSync"].includes(path) ? 24 * 1024 * 1024 : undefined)).toString("utf8");
       if (path === "/polar") {
