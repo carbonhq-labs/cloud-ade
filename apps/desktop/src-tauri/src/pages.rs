@@ -817,11 +817,12 @@ fn patched(markdown: &str, old: &str, new: &str) -> Result<String, String> {
 /// Agent operations use the same guarded writes and change events as the editor.
 pub async fn request(
     request: carbon_proto::PageRequest,
+    agent: Option<&str>,
     sink: &Sink,
 ) -> Result<serde_json::Value, String> {
     use carbon_proto::PageRequest;
     let value = match request {
-        PageRequest::Workspace { request } => Ok(workspace::request(*request).await?),
+        PageRequest::Workspace { request } => Ok(workspace::request(*request, agent).await?),
         PageRequest::List {
             query,
             project_path,

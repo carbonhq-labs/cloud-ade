@@ -22,6 +22,7 @@ import { syncActivity, activityReport, taskActivity } from "./taskActivity.mjs";
 import { taskApi } from "./taskApi.mjs";
 import { shared } from "./shared.mjs";
 import { handleSpaceFile, spaceFile, spaces, spacesLimit } from "./spaces.mjs";
+import { liveRooms } from "./liveRooms.mjs";
 import { bucketFiles, diskFiles, memoryFiles } from "./spaceFiles.mjs";
 import { machines } from "./machines.mjs";
 import { deliveries, deliverySchema } from "./delivery.mjs";
@@ -68,7 +69,7 @@ export function deleteWorkspaceData(store, builds, id) {
 }
 
 export async function service({ url, origins, file, databaseUrl, authSecret, polar, driver, social = {}, previewCode, stateless = false,
-  publisher, webhookSecret, previewGateway, resolveTxt, codeReviews = false,
+  publisher, webhookSecret, previewGateway, resolveTxt, codeReviews = false, liveTiming,
   files = stateless ? bucketFiles() : !file || file === ":memory:" ? memoryFiles() : diskFiles(`${file}-files`) }) {
   if (stateless && (!databaseUrl || !driver.disabled)) throw new Error("Workers require Postgres and disabled compute.");
   const store = open(file, databaseUrl);
@@ -135,11 +136,15 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   const scheduler = await automations(store, fleet, catalog, { models, authSecret, url });
   const crew = crews(store, fleet, models, catalog, authSecret, activity);
   const artifact = artifacts(store, fleet, authSecret, catalog.artifactCapture, activity);
-  const removeMember = (workspace, member) => store.atomic(async () => {
-    await store.one("SELECT id FROM workspaces WHERE id=?" + store.lock, workspace);
-    await store.removeMember(workspace, member);
-    await crew.revoke(workspace);
-  });
+  let live = null;
+  const removeMember = async (workspace, member) => {
+    await store.atomic(async () => {
+      await store.one("SELECT id FROM workspaces WHERE id=?" + store.lock, workspace);
+      await store.removeMember(workspace, member);
+      await crew.revoke(workspace);
+    });
+    void live?.recheck(workspace);
+  };
   const reviewer = reviews(store, fleet, models, catalog, driver.github ?? (driver.simulated ? async () => {
     throw new Refusal(409, "GitHub publishing needs a connected Cloud worker.");
   } : undefined), authSecret);
@@ -210,6 +215,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
       return billingApi.remove(id, async () => {
         await fleet.discardStopped(id);
         await deleteWorkspaceData(store, builds, id);
+        void live?.recheck(id);
       });
     }
     store.paid(w);
@@ -352,6 +358,11 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     await billingApi.webhook(body, headers);
     await fleet.sweep(false, true);
   }
+  const identify = async ({ authorization = "" }) => {
+    const session = await auth.api.getSession({ headers: new Headers({ authorization }) });
+    requireThat(session?.user, "Sign in again.", 401);
+    return session;
+  };
   const handle = async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -382,7 +393,11 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
         if (path === "/api/auth/sign-up/email") requireThat(req.headers["x-carbon-preview"] === previewCode, "Check your preview code.", 403);
       }
       if (path.startsWith("/login/")) return await login(req, res, path);
-      if (path.startsWith("/api/auth/")) return await handleAuth(req, res);
+      if (path.startsWith("/api/auth/")) {
+        await handleAuth(req, res);
+        if (path !== "/api/auth/sign-in/email") void live?.recheck();
+        return;
+      }
       if (path === "/return") return res.end("Return to Carbon to see your plan.");
       if (path === "/plans") return json(catalog);
       if (polar.demo && path.startsWith("/fixture/")) return await polar.demo(req, res, deliver);
@@ -424,6 +439,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
           const target = sessions.find(s => s.id === data.revoke && s.id !== session.session.id);
           requireThat(target, "Select another session.");
           await auth.api.revokeSession({ headers, body: { token: target.token } });
+          void live?.recheck();
         }
         return json({
           providers: accounts.map(a => a.providerId),
@@ -445,6 +461,9 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   };
   if (stateless) return { handle, close: store.close };
   const server = createServer(handle);
+  live = liveRooms(library, identify, liveTiming);
+  library.attachRooms(live);
+  live.attach(server);
   await builds.recover();
   await fleet.sweep();
   await reviewer.recover();
@@ -487,6 +506,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   let closing;
   async function shutdown() {
     clearInterval(timer);
+    await live.close();
     await api.close();
     if (ports?.server.listening) await new Promise(resolve => ports.server.close(resolve));
     await new Promise(resolve => server.close(resolve));
@@ -495,7 +515,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     await driver.close?.();
     await store.close();
   }
-  return { server, previewServer: ports?.server, store, fleet, scheduler, crew, activity, reviewer, delivery, builds, close: () => closing ??= shutdown() };
+  return { server, previewServer: ports?.server, store, library, live, fleet, scheduler, crew, activity, reviewer, delivery, builds, close: () => closing ??= shutdown() };
 }
 
 export async function listen(app, port, host = "127.0.0.1") {

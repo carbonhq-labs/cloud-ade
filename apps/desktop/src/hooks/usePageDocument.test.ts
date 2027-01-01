@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ update: vi.fn(), read: vi.fn() }));
-vi.mock("@/lib/pages", async (original) => ({ ...(await original<typeof import("@/lib/pages")>()), updatePage: calls.update, readPage: calls.read }));
+const calls = vi.hoisted(() => ({ update: vi.fn(), read: vi.fn(), catchUp: vi.fn(), favorite: vi.fn() }));
+vi.mock("@/lib/pages", async (original) => ({ ...(await original<typeof import("@/lib/pages")>()), updatePage: calls.update, readPage: calls.read, catchUpPage: calls.catchUp, setPageFavorite: calls.favorite }));
 vi.mock("@/lib/transport", () => ({ listen: vi.fn(async () => () => {}), LOCAL: "local", qualify: (p: string) => p }));
 import { closeWorkspaceDocuments, editPageDraft, markPageDraftPending, openPageDraft, pageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, sendKeptDrafts, settlePageDraft } from "./usePageDocument";
 import type { LocatedPage, Page } from "@/lib/pages";
@@ -9,7 +9,7 @@ import type { LocatedPage, Page } from "@/lib/pages";
 let id = 0;
 const page = (): LocatedPage<Page> => ({ id: `test-${++id}`, server: "local", title: "Original", markdown: "# Original\n", projectPaths: ["/a"], revision: 1, favorite: false, trashed: false, created: "2026-11-08", modified: "2026-11-08" });
 
-beforeEach(() => { vi.useFakeTimers(); calls.update.mockReset(); calls.read.mockReset(); });
+beforeEach(() => { vi.useFakeTimers(); calls.update.mockReset(); calls.read.mockReset(); calls.catchUp.mockReset(); calls.favorite.mockReset(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
 describe("managed Page drafts", () => {
@@ -101,28 +101,44 @@ describe("workspace Page drafts", () => {
   const body = "One.\n\nTwo.\n";
   const shared = () => ({ ...page(), server: "workspace-w1", markdown: body, projectPaths: [] });
 
-  it("joins a teammate's paragraph into the draft and saves again", async () => {
+  it("sends what was written with when, and takes in the answer around later keys", async () => {
     const original = shared();
     openPageDraft(original);
     editPageDraft(original, { markdown: body.replace("One", "Mine") });
-    calls.update.mockRejectedValueOnce("Revision conflict");
-    calls.read.mockResolvedValue({ ...original, markdown: body.replace("Two", "Theirs"), revision: 2 });
-    calls.update.mockImplementationOnce(async (base: LocatedPage<Page>, changes: Partial<Page>) => ({ ...base, ...changes, revision: 3 }));
-    await savePageDraft(original);
-    expect(pageDraft(original)).toMatchObject({ markdown: "Mine.\n\nTheirs.\n", conflict: false, error: null, base: { revision: 2 } });
-    await vi.advanceTimersByTimeAsync(200);
-    expect(calls.update.mock.calls[1][1]).toMatchObject({ markdown: "Mine.\n\nTheirs.\n" });
-    expect(pageDraft(original)).toMatchObject({ dirty: false, base: { revision: 3 } });
+    let answer!: (saved: LocatedPage<Page>) => void;
+    calls.catchUp.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const saving = savePageDraft(original);
+    expect(calls.catchUp.mock.calls[0][1]).toMatchObject({ markdown: "Mine.\n\nTwo.\n", base: { revision: 1, markdown: body }, written: expect.arrayContaining([["Mine.", expect.any(Number)]]) });
+    editPageDraft(original, { markdown: "Mine now.\n\nTwo.\n" });
+    answer({ ...original, markdown: "Mine.\n\nTheirs.\n", revision: 3 });
+    await saving;
+    expect(pageDraft(original)).toMatchObject({ markdown: "Mine now.\n\nTheirs.\n", dirty: true, conflict: false, base: { revision: 3 } });
   });
 
-  it("asks when both changed the same paragraph", async () => {
+  it("never asks which version to keep", async () => {
     const original = shared();
     openPageDraft(original);
     editPageDraft(original, { markdown: body.replace("One", "Mine") });
-    calls.update.mockRejectedValueOnce("Revision conflict");
     calls.read.mockResolvedValue({ ...original, markdown: body.replace("One", "Theirs"), revision: 2 });
-    await savePageDraft(original);
-    expect(pageDraft(original)).toMatchObject({ markdown: "Mine.\n\nTwo.\n", conflict: true, base: { revision: 1 } });
+    calls.catchUp.mockResolvedValueOnce({ ...original, markdown: "Mine.\n\nTwo.\n", revision: 3 });
+    await refreshPageDraft(original);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(calls.update).not.toHaveBeenCalled();
+    expect(pageDraft(original)).toMatchObject({ markdown: "Mine.\n\nTwo.\n", dirty: false, conflict: false, base: { revision: 3 } });
+  });
+
+  it("stars a shared Page without saving its text", async () => {
+    const original = shared();
+    openPageDraft(original);
+    calls.favorite.mockResolvedValueOnce(undefined);
+    editPageDraft(original, { favorite: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pageDraft(original)).toMatchObject({ favorite: true, dirty: false });
+    expect(calls.catchUp).not.toHaveBeenCalled();
+    calls.favorite.mockRejectedValueOnce("Offline");
+    editPageDraft(original, { favorite: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pageDraft(original)).toMatchObject({ favorite: true, error: "Offline" });
   });
 
   it("waits for live typing before taking in a newer version", async () => {
@@ -141,11 +157,11 @@ describe("workspace Page drafts", () => {
     const original = shared();
     openPageDraft(original);
     editPageDraft(original, { title: "Offline" });
-    calls.update.mockRejectedValueOnce("Carbon can’t reach the workspace.");
+    calls.catchUp.mockRejectedValueOnce("Carbon can’t reach the workspace.");
     await savePageDraft(original);
     expect(pageDraft(original)).toMatchObject({ dirty: true, conflict: false });
     vi.stubGlobal("localStorage", { [`ade.pageDraft.workspace-w1:${original.id}`]: "", setItem: () => {}, removeItem: () => {}, getItem: () => null });
-    calls.update.mockResolvedValueOnce({ ...original, title: "Offline", revision: 2 });
+    calls.catchUp.mockResolvedValueOnce({ ...original, title: "Offline", revision: 2 });
     await sendKeptDrafts("workspace-w1");
     vi.unstubAllGlobals();
     expect(pageDraft(original)).toMatchObject({ dirty: false, error: null, base: { revision: 2 } });

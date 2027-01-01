@@ -131,6 +131,34 @@ test("the hosted desktop and task API use exact methods, the original URL and pe
   }
 });
 
+test("a live connection opens on its own address alone, and only as a WebSocket", async () => {
+  const { env, calls, limits } = fixture(() => ({ status: 101, webSocket: "socket" }));
+  const made = globalThis.Response;
+  const open = (path, headers = {}, method = "GET") => {
+    const request = new Request(api + path, { method });
+    // A browser's Request refuses to name these, and a Worker's does not.
+    const all = new Headers({ "cf-connecting-ip": ip, authorization: "Bearer native", ...headers });
+    return edge.fetch(new Proxy(request, { get: (target, key) => key === "headers" ? all : Reflect.get(target, key, target) }), env);
+  };
+  // Node's Response refuses a 101, and a Worker's takes one.
+  globalThis.Response = new Proxy(made, {
+    construct: (target, [body, init]) => init?.status === 101 ? { status: 101, webSocket: init.webSocket } : new target(body, init),
+  });
+  try {
+    assert.deepEqual(await open("/spaces/live", { upgrade: "websocket" }), { status: 101, webSocket: "socket" });
+    const { service, request } = calls.at(-1);
+    assert.deepEqual([service, request.headers.get("authorization"), request.headers.get("x-carbon-host")], ["API", "Bearer native", new URL(api).host]);
+    assert.deepEqual(limits, [["API_LIMIT", { key: ip }]]);
+    for (const [path, headers, method, status] of [["/spaces/live", {}, "GET", 415], ["/spaces/live", { upgrade: "h2c" }, "GET", 415],
+      ["/spaces/live", { upgrade: "websocket" }, "POST", 405], ["/plans", { upgrade: "websocket" }, "GET", 415],
+      ["/spaces/live/x", { upgrade: "websocket" }, "GET", 404], ["/spaces/live", { upgrade: "websocket", "cf-connecting-ip": other }, "GET", 403],
+      ["/spaces/live", { upgrade: "websocket", origin: "https://attacker.test" }, "GET", 403]]) {
+      assert.equal((await open(path, headers, method)).status, status, path + JSON.stringify(headers));
+    }
+    assert.equal(calls.length, 1);
+  } finally { globalThis.Response = made; }
+});
+
 test("a shared file's pieces pass as bytes in both directions, and nothing else does", async () => {
   const { send, calls } = fixture(() => new Response("png", { headers: { "content-type": "application/octet-stream" } }));
   const path = `/spaces/files/${id}/${id}/0`, bytes = { "content-type": "application/octet-stream" };

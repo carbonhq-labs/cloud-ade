@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MarkdownManager } from "@tiptap/markdown";
-import StarterKit from "@tiptap/starter-kit";
-import Paragraph from "@tiptap/extension-paragraph";
-import { TableKit, TableCell, TableHeader } from "@tiptap/extension-table";
-import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
-import Image from "@tiptap/extension-image";
-import { Mathematics } from "@tiptap/extension-mathematics";
 import { getSchema } from "@tiptap/core";
-import { artifactPageMarkdown, artifactPageSource, PAGE_TABLE_CELL_CONTENT, pageTablePasteReason, parsePageParagraph, richMarkdownReason } from "./pageMarkdown";
+import { pageExtensions } from "../../../cloud/pageFormat.mjs";
+import { artifactPageMarkdown, artifactPageSource, pageTablePasteReason, richMarkdownReason } from "./pageMarkdown";
 
-const extensions = [StarterKit.configure({ paragraph: false, underline: false }), Paragraph.extend({ parseMarkdown: parsePageParagraph }), TableKit.configure({ tableCell: false, tableHeader: false }), TableCell.extend({ content: PAGE_TABLE_CELL_CONTENT }), TableHeader.extend({ content: PAGE_TABLE_CELL_CONTENT }), TaskList, TaskItem.configure({ nested: true }), Image.configure({ inline: true }), Mathematics];
+const extensions = pageExtensions();
 const manager = new MarkdownManager({
   extensions,
   markedOptions: { gfm: true },
@@ -42,6 +36,14 @@ describe("rich Page Markdown", () => {
     const parsed = manager.parse(markdown);
     expect(() => getSchema(extensions).nodeFromJSON(parsed).check()).not.toThrow();
     expect(manager.parse(manager.serialize(parsed))).toEqual(parsed);
+  });
+
+  it.each(["- ```\n  code\n  ```", "1. > A quote", "- [ ] | a | b |\n      | - | - |", "- - Nested at once", "-\n\n  Words below an empty line"])("keeps a list item that opens with no words in the source: %s", (markdown) => {
+    expect(richMarkdownReason(`Steps\n\n${markdown}\n\nEnd`)).not.toBeNull();
+  });
+
+  it.each(["- One\n  - Two", "- One\n\n  ```\n  code\n  ```", "- [ ] Task\n- [x] Done", "-\n- After an empty one", "```\n- ```"])("leaves an ordinary list to the rich editor: %s", (markdown) => {
+    expect(richMarkdownReason(markdown)).toBeNull();
   });
 
   it.each([

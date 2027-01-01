@@ -40,6 +40,16 @@ impl Link {
         Ok(Self { client: crate::http().clone(), ipv4: RwLock::new(None), endpoint: endpoint.into(), token: token.into() })
     }
 
+    /// Whether only this computer's IPv4 address gets through.
+    pub(crate) fn pinned(&self) -> bool {
+        self.ipv4.read().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// The address of a WebSocket route.
+    pub(crate) fn socket(&self, path: &str) -> String {
+        format!("{}{path}", self.endpoint.replacen("http", "ws", 1))
+    }
+
     /// Keep a working route with this login, leaving the shared HTTP pool alone.
     pub(crate) async fn send(&self, path: &str, build: impl Fn(&Client, String) -> RequestBuilder) -> reqwest::Result<Answer> {
         let send = async |client: &Client| -> reqwest::Result<(Answer, bool)> {

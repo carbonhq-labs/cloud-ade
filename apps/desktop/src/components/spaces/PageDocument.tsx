@@ -1,17 +1,18 @@
 import { useTranslate, displayLocale, translate } from "@/lib/i18n";
 import { useMarkdownView } from "@/lib/viewPreferences";
 import { folderNameOf } from "@/lib/projectFolders";
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Check, Code2, Eye, FileText, Folder, History, Loader2, Link2, ListTree, MessageSquarePlus, MoreHorizontal, PanelTop, Presentation, Paperclip, SlidersHorizontal, Star, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useHotkey } from "@/hooks/useHotkey";
-import { editPageDraft, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument } from "@/hooks/usePageDocument";
+import { editPageDraft, isSharedPage, livePageOf, markPageDraftPending, pageDraft, persistPageDraft, refreshPageDraft, resolvePageDraft, savePageDraft, usePageDocument } from "@/hooks/usePageDocument";
 import { isOffline, openPage, pageUrl, referencePageInTask, startChatWithPages, readPage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 import { movedCaret } from "@/lib/mergeDocument";
 import { artifactPageSource, richMarkdownReason } from "@/lib/pageMarkdown";
+import { formOf } from "../../../../cloud/pageForm.mjs";
 import { invoke, serverOfPath } from "@/lib/transport";
 import { workspaceOf } from "@/lib/spaceSession";
 import { useSpacesWorkspace } from "@/lib/workspaceCloud";
@@ -28,10 +29,27 @@ import PagePreview, { resolvePageImage } from "./PagePreview";
 import { uploadSpaceAsset, usePageAssets } from "@/hooks/usePageAssets";
 import LinearSyncPanel from "./LinearSyncPanel";
 import DocumentOutline from "./DocumentOutline";
+import { FollowFrame, peopleOf, PeopleHere, SourceCarets, useFollowing, useLive } from "./LivePeople";
 
 /// Spaces preloads it soon after it opens, so the first Page opened doesn't wait on it (#400).
 export const RichPageEditor = preloadable(() => import("./RichPageEditor"));
 type Mode = "rich" | "source" | "preview";
+
+/// Keeps the caret on its words when a field's text changes without a key typed in it.
+function useSteadyCaret(field: RefObject<HTMLTextAreaElement | null>, value: string) {
+  const caret = useRef<[number, number]>([0, 0]);
+  const typed = useRef<string | null>(null);
+  const before = useRef(value);
+  useLayoutEffect(() => {
+    const [was, by, element] = [before.current, typed.current, field.current];
+    before.current = value;
+    typed.current = null;
+    if (!element || was === value || by === value || document.activeElement !== element) return;
+    element.setSelectionRange(movedCaret(was, value, caret.current[0]), movedCaret(was, value, caret.current[1]));
+  }, [field, value]);
+  const at = ({ selectionStart, selectionEnd }: HTMLTextAreaElement) => { caret.current = [selectionStart, selectionEnd]; };
+  return { at, typing: (element: HTMLTextAreaElement) => { typed.current = element.value; at(element); } };
+}
 
 /// Document state survives its view; the editor is only one way of editing that state.
 export default function PageDocument({ page, active, projects, visibleProjects, onSaved, onTrashed, onMoved, onFlushReady }: {
@@ -46,9 +64,17 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const [uploading, setUploading] = useState<number | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
   const artifact = artifactPageSource(draft.markdown) !== null;
-  const reason = richMarkdownReason(draft.markdown);
+  const together = isSharedPage(page);
+  const live = livePageOf(page);
+  useLive(live);
+  const sourceForm = together && (live?.form ?? formOf(draft.markdown)) === "source";
+  const reason = richMarkdownReason(draft.markdown) ?? (sourceForm ? tr("This Page is too long to edit together as a document. Edit its source instead.") : null);
+  const body = live ? live.source : draft.markdown;
   const [preferred] = useMarkdownView();
-  const [mode, setMode] = useState<Mode>(() => artifact ? "preview" : reason && preferred === "rich" ? "source" : preferred);
+  const [chosen, setMode] = useState<Mode>(() => artifact ? "preview" : reason && preferred === "rich" ? "source" : preferred);
+  // Someone else can turn the document into one only its source shows.
+  const mode = chosen === "rich" && sourceForm ? "source" : chosen;
+  useEffect(() => { if (mode !== chosen) setMode(mode); }, [mode, chosen]);
   const [editorPending, setEditorPending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -85,8 +111,12 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const editor = useRef<PageEditorHandle>(null);
   const richEdited = useRef(false);
   const source = useRef<HTMLTextAreaElement>(null);
-  /// The last text typed in the source field, so a body from elsewhere can be told apart from it.
-  const typed = useRef<string | null>(null);
+  const titleCaret = useSteadyCaret(title, draft.title);
+  const sourceCaret = useSteadyCaret(source, body);
+  const people = live ? peopleOf(live) : [];
+  const [followed, setFollowed] = useState<string | null>(null);
+  const leader = people.find(({ key }) => key === followed);
+  useFollowing(live, scroll, source, mode, leader, () => setFollowed(null));
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const isDirty = draft.dirty || editorPending;
@@ -106,7 +136,7 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const switchMode = (next: Mode) => {
     flush();
     const current = pageDraft(page);
-    if (next === "rich" && current && richMarkdownReason(current.markdown)) return;
+    if (next === "rich" && current && (richMarkdownReason(current.markdown) || (live && live.form === "source"))) return;
     setMode(next);
   };
   useEffect(() => {
@@ -120,28 +150,22 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   }, [draft.base, page.revision, onSaved]);
   // A body the editor didn't write came from someone else. It goes in around the caret, before another key can land.
   const previousBody = useRef(draft.markdown);
-  const caret = useRef<[number, number]>([0, 0]);
   useLayoutEffect(() => {
     const before = previousBody.current;
     previousBody.current = draft.markdown;
-    if (draft.markdown === before) return;
-    const field = source.current;
-    if (field && typed.current !== draft.markdown) {
-      const [from, to] = caret.current;
-      if (document.activeElement === field) field.setSelectionRange(movedCaret(before, draft.markdown, from), movedCaret(before, draft.markdown, to));
-    }
+    if (live || draft.markdown === before) return;
     const rich = editor.current;
     if (!rich || draft.pending || editorPending || rich.getMarkdown() === draft.markdown) return;
     const unsafe = richMarkdownReason(draft.markdown);
     if (unsafe) setMode("source");
     else if (!rich.applyMarkdown(draft.markdown)) setEditorGeneration(++bodyGeneration.current);
-  }, [draft.markdown, draft.pending, editorPending]);
+  }, [live, draft.markdown, draft.pending, editorPending]);
   useHotkey("doc.save", () => void save(), { enabled: active && !draft.base.trashed, page: true });
 
   const insert = (text: string) => {
     if (mode === "rich" && editor.current) editor.current.insertMarkdown(text);
     else {
-      const current = pageDraft(page)?.markdown ?? draftRef.current.markdown;
+      const current = live?.source ?? pageDraft(page)?.markdown ?? draftRef.current.markdown;
       const from = source.current?.selectionStart ?? current.length;
       const to = source.current?.selectionEnd ?? from;
       editPageDraft(page, { markdown: `${current.slice(0, from)}${text}${current.slice(to)}` });
@@ -220,6 +244,8 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
     ...projects.filter((project) => serverOfPath(project.path) === page.server),
   ].map((project) => [project.path, project])).values()];
 
+  const opening = <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{tr("Opening editor…")}</div>;
+
   return <div className="spaces-document" data-wide={wide}>
     <div className="spaces-document-tools">
       <div className="spaces-document-crumb"><FileText aria-hidden="true" /><span>{draft.title || tr("Untitled")}</span></div>
@@ -245,7 +271,8 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
         {artifact && !draft.base.trashed && <Button size="sm" variant="ghost" onClick={() => switchMode(mode === "source" ? "preview" : "source")}>
           {mode === "source" ? <><Eye />{tr("Preview")}</> : <><Code2 />{tr("Edit source")}</>}
         </Button>}
-        {isDirty && <Button size="sm" variant="ghost" onClick={() => void save()} disabled={draft.saving || draft.conflict}>{tr("Save")}</Button>}
+        <PeopleHere people={people} following={leader?.key ?? null} onFollow={setFollowed} />
+        {isDirty && !live?.online && <Button size="sm" variant="ghost" onClick={() => void save()} disabled={draft.saving || draft.conflict}>{tr("Save")}</Button>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" aria-label={tr("Document display options and metadata")}><SlidersHorizontal /><span className="spaces-document-edited">{tr("Edited")} {new Date(draft.base.modified).toLocaleDateString(displayLocale(), { month: "short", day: "numeric" })}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60">
           <DropdownMenuLabel>{tr("Display options")}</DropdownMenuLabel>
           <DropdownMenuCheckboxItem checked={wide} onCheckedChange={setWide}>{tr("Full width")}</DropdownMenuCheckboxItem>
@@ -267,14 +294,18 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
     <div className="spaces-document-body">
       <div ref={scroll} className="spaces-document-scroll"><article className="spaces-document-content">
         <div className="spaces-document-icon"><FileText aria-hidden="true" /></div>
-        <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onChange={(e) => editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") })} placeholder={tr("Untitled")} aria-label={tr("Page title")} readOnly={draft.base.trashed} />
+        <textarea ref={title} rows={1} className="spaces-document-title" value={draft.title} onSelect={(e) => titleCaret.at(e.currentTarget)} onChange={(e) => { titleCaret.typing(e.target); editPageDraft(page, { title: e.target.value.replace(/\n/g, " ") }); }} placeholder={tr("Untitled")} aria-label={tr("Page title")} readOnly={draft.base.trashed} />
         {mode === "source" && reason && <p className="mb-5 text-xs text-muted-foreground">{reason}</p>}
         {mode === "preview" || draft.base.trashed ? <PagePreview title={draft.title} markdown={draft.markdown || "*This Page is empty.*"} server={page.server} assets={assets} onOpenPage={openPage} /> : mode === "source" ?
-          <textarea ref={source} className="spaces-source" value={draft.markdown} onSelect={(e) => { caret.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd]; }} onChange={(e) => { typed.current = e.target.value; editPageDraft(page, { markdown: e.target.value }); }} aria-label={tr("Page Markdown")} placeholder={tr("Start writing in Markdown…")} spellCheck={false} /> :
-          <Suspense fallback={<div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{tr("Opening editor…")}</div>}><RichPageEditor key={editorGeneration} ref={editor} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
+          <div className="relative">
+            <textarea ref={source} className="spaces-source" value={body} onSelect={(e) => { sourceCaret.at(e.currentTarget); live?.showCaret([e.currentTarget.selectionStart, e.currentTarget.selectionEnd]); }} onBlur={() => live?.showCaret(null)} onCompositionStart={() => live?.compose(true)} onCompositionEnd={() => live?.compose(false)} onChange={(e) => { sourceCaret.typing(e.target); editPageDraft(page, { markdown: e.target.value }); live?.showCaret([e.target.selectionStart, e.target.selectionEnd]); }} aria-label={tr("Page Markdown")} placeholder={tr("Start writing in Markdown…")} spellCheck={false} />
+            {live && <SourceCarets live={live} field={source} />}
+          </div> : together && !live ? opening :
+          <Suspense fallback={opening}><RichPageEditor key={live?.seat ?? editorGeneration} ref={editor} live={live} showToolbar={formatting} markdown={draft.markdown} resolveImage={(src) => resolvePageImage(src, page.server, assets)} onAttach={() => fileInput.current?.click()} onOpenPage={(target) => openPage({ ...target, server: target.relative ? page.server : target.server })} onEdit={() => { richEdited.current = true; markPageDraftPending(page); setEditorPending(true); }} onChange={(markdown) => { editPageDraft(page, { markdown }); persistPageDraft(page); richEdited.current = false; setEditorPending(false); }} /></Suspense>}
         {!shared && <LinearSyncPanel page={draft.base} dirty={isDirty} active={active} onPageUpdated={() => { void refreshPageDraft(page); }} />}
         <PageBacklinks page={page} active={active} visibleProjects={visibleProjects} />
       </article></div>
+      {leader && <FollowFrame person={leader} onStop={() => setFollowed(null)} />}
       <DocumentOutline containerRef={scroll} contentKey={page.server + ":" + page.id + ":" + mode} open={outlineOpen && mode !== "source"} onOpenChange={setOutlineOpen} />
       {historyOpen && <PageHistory page={draft.base} assets={assets} dirty={isDirty} onClose={() => setHistoryOpen(false)} onRestored={() => { void resolvePageDraft(page, "saved"); bodyGeneration.current++; setEditorGeneration(bodyGeneration.current); }} />}
     </div>
