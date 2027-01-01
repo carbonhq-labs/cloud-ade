@@ -3894,6 +3894,7 @@
   "This Page contains footnotes. Edit its source to preserve them.": "Esta página contiene notas de pie de página. Editar su fuente para preservarlas.",
   "This Page contains frontmatter. Edit its source to preserve it.": "Esta página contiene la primera. Edite su fuente para preservarla.",
   "This Page contains reference links. Edit its source to preserve them.": "Esta página contiene enlaces de referencia. Editar su fuente para preservarlos.",
+  "This Page has list items that start with code, a quote or a table. Edit its source to preserve them.": "Esta página tiene elementos de lista que empiezan con código, una cita o una tabla. Edite su fuente para conservarlos.",
   "This Page is outside the selected projects.": "Esta página está fuera de los proyectos seleccionados.",
   "This Page is too long to edit together as a document. Edit its source instead.": "Esta página es demasiado larga para editarla juntos como documento. Edita su código fuente.",
   "This adds a new version and keeps the current one. {{0}}": "Esto añade una nueva versión y mantiene la actual. {{0}}",

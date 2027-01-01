@@ -67,6 +67,8 @@ function content(kind, value) {
   return value;
 }
 
+export const titled = value => String(value ?? "").replaceAll("\0", "").trim().slice(0, 240).trim() || "Untitled";
+
 function summarize(kind, body) {
   if (kind === "page") return [...body.slice(0, 2000).split(/\s+/).filter(Boolean).join(" ")].slice(0, 180).join("");
   if (kind !== "slides") return "";
@@ -133,11 +135,12 @@ export function spaces(store, blobs, verify = store.paid) {
     await run(`DELETE FROM space_files WHERE workspace=? AND ${where}`, workspace, ...args);
   }
 
+  /** Keeps the newest hundred. A revision counts saves, of which one version holds many. */
   async function snapshot(c, id) {
     await run(`INSERT INTO space_versions SELECT workspace,id,revision,editor,title,body,excerpt,modified FROM space_items
       WHERE workspace=? AND id=?`, c.workspace, id);
-    await run("DELETE FROM space_versions WHERE workspace=? AND item=? AND revision<=(SELECT revision FROM space_items WHERE workspace=? AND id=?)-100",
-      c.workspace, id, c.workspace, id);
+    await run(`DELETE FROM space_versions WHERE workspace=? AND item=? AND revision<(SELECT MIN(revision) FROM
+      (SELECT revision FROM space_versions WHERE workspace=? AND item=? ORDER BY revision DESC LIMIT 100) newest)`, c.workspace, id, c.workspace, id);
   }
 
   /** `sitting` is the version a room wrote earlier in the same sitting, which this one takes the place of. */
@@ -170,7 +173,8 @@ export function spaces(store, blobs, verify = store.paid) {
     requireThat(base && typeof base.title === "string" && typeof base.body === "string" && base.body.length <= limits.page &&
       Number.isSafeInteger(data.revision) && Number.isFinite(data.now) && Array.isArray(written) && written.length <= 20000 &&
       written.every(entry => Array.isArray(entry) && typeof entry[0] === "string" && Number.isFinite(entry[1])), "Check the saved draft.");
-    const title = field(data.title, "title", 240);
+    // Cut like a room cuts it, or a long title would hold the whole page back.
+    const title = titled(data.title);
     const body = content(row.kind, data.body);
     const ahead = Date.now() - data.now;
     const at = time => Math.min(Date.now(), time + ahead);
@@ -188,6 +192,8 @@ export function spaces(store, blobs, verify = store.paid) {
     const name = pick(base.title, title, row.title)?.value ?? (at(titleAt ?? 0) >= Date.parse(row.modified) ? title : row.title);
     if (whole === null) {
       await change(c, row, { title, body });
+      // Two versions in one write, and the workspace's count stays ahead of each item's.
+      await run("UPDATE space_state SET revision=revision+1 WHERE workspace=?", c.workspace);
       row = await item(c, row.id);
     }
     await change(c, row, { title: name, body: whole ?? mergeLatest(base.body, body, theirBody, { mine, theirs }) });
@@ -361,6 +367,12 @@ export function spaces(store, blobs, verify = store.paid) {
     const by = data.agent === undefined ? null : { user: user.id, name: user.name, agent: field(data.agent, "agent", 40) };
     // What is typed this moment is part of what an agent reads, and of what it writes over.
     if (live && typeof data.id === "string" && command !== "create") await live.flush(workspace, data.id);
+    const editor = command === "catchUp" && typeof data.seat === "string" && uuid.test(data.seat) && Number.isSafeInteger(data.count) && Number.isSafeInteger(data.held) ? data.seat : null;
+    if (editor) {
+      // Words the room took but never confirmed would be added again beside themselves. The draft starts past them.
+      const held = live?.reached(workspace, data.id, editor) ?? 0;
+      if (held > data.held) return { held };
+    }
     if (queries.has(command)) return query(await enter(workspace, user.id, false), command, data);
     const answer = await atomic(async () => {
       const c = await enter(workspace, user.id, true);
@@ -371,6 +383,7 @@ export function spaces(store, blobs, verify = store.paid) {
       const { revision } = await one("SELECT revision FROM space_state WHERE workspace=?", workspace);
       return { revision, item: id && shape(await item(c, id), c) };
     });
+    if (editor) live?.reach(workspace, data.id, editor, data.count);
     if (answer.revision !== undefined) live?.changed(workspace, answer.revision, data.id, by);
     return answer;
   }

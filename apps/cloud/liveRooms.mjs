@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
 import * as Y from "yjs";
-import { mergeLatest, noteWritten } from "./documentMerge.mjs";
-import { formOf, pageVersion, readPage, writePage } from "./pageFormat.mjs";
+import { mergeLatest, noteWritten, trimWritten } from "./documentMerge.mjs";
+import { formOf, pageVersion, readPage, tooLong, writePage } from "./pageFormat.mjs";
 import { Refusal, requireThat } from "./plans.mjs";
+import { titled } from "./spaces.mjs";
 
 export const livePath = "/spaces/live";
 const second = 1000;
@@ -11,7 +12,10 @@ const defaults = {
   pause: 1.5 * second, longest: 8 * second, sitting: 5 * 60 * second, linger: 60 * second,
   busyCheck: 20 * second, idleCheck: 15 * 60 * second, seat: 60 * second, ping: 30 * second, agent: 60 * second,
 };
-const limits = { message: 2 * 1024 * 1024, here: 4096, connections: 500, perPerson: 12, seats: 40, room: 100, recent: 200 };
+const MB = 1024 * 1024;
+const limits = { message: 2 * MB, here: 4096, connections: 500, perPerson: 12, seats: 40, room: 100,
+  recent: 4 * MB, written: 2 * MB, waiting: 16 * MB, unread: 32 * MB, document: 16 * MB, kept: 2000 };
+const day = 24 * 60 * 60 * second;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const merge = (base, mine, theirs, written) => mergeLatest(base, mine, theirs, {
   mine: written, theirs: noteWritten(new Map(), base, theirs, Date.now() + second) });
@@ -26,14 +30,32 @@ export function liveRooms(library, identify, timing = {}) {
   const connections = new Set();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: limits.message });
   const place = (workspace, id) => `${workspace}/${id}`;
-  const send = (connection, message) => {
-    if (connection.ws.readyState === connection.ws.OPEN) connection.ws.send(JSON.stringify(message));
+  let closing = false;
+  const deliver = (ws, text) => {
+    if (ws.readyState !== ws.OPEN) return;
+    // Somebody who stopped listening. They come back to what they missed.
+    if (ws.bufferedAmount > limits.unread) return ws.terminate();
+    ws.send(text);
   };
+  const send = (connection, message) => deliver(connection.ws, JSON.stringify(message));
+  /** What outlives a room and a seat for a while: when its paragraphs were written, and how many edits arrived. */
+  const remembered = () => {
+    const kept = new Map();
+    return {
+      get(key) { const found = kept.get(key); return found && Date.now() - found.at < day ? found.value : undefined; },
+      set(key, value) {
+        kept.delete(key);
+        kept.set(key, { value, at: Date.now() });
+        if (kept.size > limits.kept) kept.delete(kept.keys().next().value);
+      },
+    };
+  };
+  const [times, arrived] = [remembered(), remembered()];
   const inside = workspace => [...connections].filter(c => c.workspace === workspace);
 
   class Room {
     constructor(workspace, id, item) {
-      Object.assign(this, { workspace, id, seats: new Map(), agents: new Map(), written: new Map(), recent: new Map(), saving: Promise.resolve() });
+      Object.assign(this, { workspace, id, seats: new Map(), agents: new Map(), written: times.get(place(workspace, id)) ?? new Map(), recent: new Map(), saving: Promise.resolve() });
       this.keep(item);
       this.begin(item.title, item.body);
     }
@@ -42,6 +64,7 @@ export function liveRooms(library, identify, timing = {}) {
     begin(title, body) {
       this.doc?.destroy();
       this.epoch = randomUUID();
+      this.size = 0;
       this.form = formOf(body);
       this.doc = new Y.Doc();
       writePage(this.doc, this.form, body);
@@ -61,22 +84,29 @@ export function liveRooms(library, identify, timing = {}) {
     keep({ revision, title, body }) {
       this.known = { revision, title, body };
       this.recent.set(revision, { title, body });
-      if (this.recent.size > limits.recent) this.recent.delete(this.recent.keys().next().value);
+      let size = 0;
+      for (const past of this.recent.values()) size += past.body.length;
+      for (const [old, past] of this.recent) {
+        if (size <= limits.recent || old === revision) break;
+        size -= past.body.length;
+        this.recent.delete(old);
+      }
     }
 
-    title() { return String(this.doc.getMap("meta").get("title") ?? "").trim().slice(0, 240) || "Untitled"; }
+    title() { return titled(this.doc.getMap("meta").get("title")); }
     /** The text as it stands. What nobody touched is answered in the spelling it was saved in. */
     text() {
       const text = readPage(this.doc, this.form);
-      return text === this.respelled.text ? this.respelled.as : text;
+      // No document may hold this letter, and one person's must not keep everybody's from being saved.
+      return text === this.respelled.text ? this.respelled.as : text.replaceAll("\0", "");
     }
 
     tell(message, except) {
       const text = JSON.stringify(message);
       for (const seat of this.seats.values()) {
-        if (seat === except || seat.connection.ws.readyState !== seat.connection.ws.OPEN) continue;
+        if (seat === except) continue;
         // One text for everyone but for who it is addressed to.
-        seat.connection.ws.send(`{"to":${JSON.stringify(seat.seat)},${text.slice(1)}`);
+        deliver(seat.connection.ws, `{"to":${JSON.stringify(seat.seat)},${text.slice(1)}`);
       }
     }
 
@@ -96,16 +126,18 @@ export function liveRooms(library, identify, timing = {}) {
         try { [title, body] = [this.title(), this.text()]; } catch {
           // Something no editor here can hold. Everyone starts over from what is saved and brings their own words back.
           console.error("A live page couldn’t be read");
-          return this.turn(this.known.title, this.known.body);
+          return this.turn(this.known.title, this.known.body, seat => seat.saved);
         }
+        if (this.size > limits.document || (this.form === "rich" && tooLong(body))) this.turn(title, body);
         const acks = new Map([...this.seats.values()].map(seat => [seat, seat.count]));
         if (title !== this.known.title || body !== this.known.body || force) {
           noteWritten(this.written, this.known.body, body, Date.now());
-          if (this.written.size > 20000) this.written.clear();
+          trimWritten(this.written, limits.written);
           try {
             const { head, wrote, moved, ...item } = await library.settle(this.workspace, this.id, {
               known: this.known, title, body, editor: this.editor, written: this.written,
               sitting: this.sitting && Date.now() - this.sitting.since < wait.sitting ? this.sitting.revision : undefined });
+            this.refused = false;
             this.take({ title, body }, item);
             if (moved) this.sitting = null;
             if (wrote) {
@@ -114,7 +146,8 @@ export function liveRooms(library, identify, timing = {}) {
             }
           } catch (error) {
             if (error instanceof Refusal && error.status === 404) return this.close("This item is no longer in the workspace.", 404);
-            if (error instanceof Refusal) return this.tell({ t: "unsaved", item: this.id, message: error.message });
+            this.refused = error instanceof Refusal;
+            if (this.refused) return this.tell({ t: "unsaved", item: this.id, message: error.message });
             this.tell({ t: "unsaved", item: this.id });
             // The database was away. What is here is tried again until it is back.
             this.timer = setTimeout(() => void this.save(), wait.longest);
@@ -122,7 +155,8 @@ export function liveRooms(library, identify, timing = {}) {
           }
         }
         for (const [seat, count] of acks) {
-          if (this.seats.has(seat.seat)) send(seat.connection, { t: "saved", to: seat.seat, item: this.id, epoch: this.epoch, count, revision: this.known.revision });
+          seat.saved = count;
+          if (this.seats.get(seat.seat) === seat) send(seat.connection, { t: "saved", to: seat.seat, item: this.id, epoch: this.epoch, count, revision: this.known.revision });
         }
       }).catch(() => console.error("Couldn’t save a live page"));
     }
@@ -141,10 +175,10 @@ export function liveRooms(library, identify, timing = {}) {
       this.spelled(next);
     }
 
-    /** Opens the page anew in the form its text needs. */
-    turn(title, body) {
+    /** Opens the page anew in the form its text needs. Each is told how many of their edits that text has. */
+    turn(title, body, held = seat => seat.count, turned) {
       this.begin(title, body);
-      this.tell({ t: "reset", item: this.id });
+      for (const seat of this.seats.values()) send(seat.connection, { t: "reset", to: seat.seat, item: this.id, count: held(seat), ...(seat === turned && { turned: true }) });
       if (body !== this.known.body || title !== this.known.title) this.schedule();
     }
 
@@ -154,19 +188,24 @@ export function liveRooms(library, identify, timing = {}) {
       if (this.seats.get(seat.seat) !== seat) return;
       this.seats.delete(seat.seat);
       seat.connection.seats.delete(seat.seat);
+      if (seat.count) arrived.set(seat.seat, { id: this.id, count: seat.count });
       this.tell({ t: "gone", item: this.id, seat: seat.seat });
       if (this.seats.size) return;
-      // Somebody whose connection dropped for a moment finds the same document.
-      clearTimeout(this.ending);
-      this.ending = setTimeout(() => void this.end(), wait.linger);
+      this.idle();
       void this.save();
+    }
+
+    /** Somebody whose connection dropped for a moment finds the same document. */
+    idle() {
+      clearTimeout(this.ending);
+      if (!this.seats.size && !this.gone) this.ending = setTimeout(() => void this.end(), wait.linger);
     }
 
     async end() {
       await this.save();
       if (this.seats.size || this.gone) return;
-      // Kept while it holds anything the database has not taken.
-      if (this.title() !== this.known.title || this.text() !== this.known.body) { this.ending = setTimeout(() => void this.end(), wait.linger); return; }
+      // Kept while it holds anything the database has not taken, unless it never will.
+      if (!this.refused && (this.title() !== this.known.title || this.text() !== this.known.body)) return this.idle();
       this.stop();
     }
 
@@ -179,6 +218,7 @@ export function liveRooms(library, identify, timing = {}) {
 
     stop() {
       this.gone = true;
+      times.set(place(this.workspace, this.id), this.written);
       for (const timer of [this.timer, this.ending, ...[...this.agents.values()].map(a => a.timer)]) clearTimeout(timer);
       if (rooms.get(place(this.workspace, this.id)) === this) rooms.delete(place(this.workspace, this.id));
       this.doc.destroy();
@@ -242,25 +282,35 @@ export function liveRooms(library, identify, timing = {}) {
       requireThat(!connection.workspace && typeof workspace === "string" && uuid.test(workspace), "Check workspace.");
       requireThat(member === connection.user.id, "Account changed.", 403);
       requireThat(version === pageVersion, "Update Carbon to edit this workspace live.", 426);
+      const asked = Date.now();
       await library.admit(workspace, connection.user);
-      Object.assign(connection, { workspace, checked: Date.now() });
+      // Removed from the workspace while that was being asked, perhaps.
+      Object.assign(connection, { workspace, checked: connection.doubted >= asked ? 0 : asked });
+      await check(connection, wait.idleCheck);
       send(connection, { t: "hello", now: Date.now() });
     },
     async enter(connection, { item, seat: name, epoch, vector }) {
       requireThat(typeof item === "string" && uuid.test(item) && typeof name === "string" && uuid.test(name), "Check item.");
       requireThat(connection.seats.size < limits.seats || connection.seats.has(name), "Too much is open at once.", 429);
       const room = await roomOf(connection.workspace, connection.user, item);
+      // Whatever comes of this, a room nobody is in ends.
+      room.idle();
       if (connection.gone) return;
+      const since = typeof vector === "string" ? Buffer.from(vector, "base64") : undefined;
+      if (since) Y.decodeStateVector(since);
+      for (const before of [connection.seats.get(name), room.seats.get(name)]) {
+        if (!before) continue;
+        // Back before the service noticed that the old connection died.
+        requireThat(before.person.user === connection.user.id, "Check item.");
+        before.room.leave(before);
+      }
       requireThat(room.seats.size < limits.room, "Too many people are editing this.", 429);
-      const before = connection.seats.get(name);
-      before?.room.leave(before);
-      requireThat(!room.seats.has(name), "Check item.");
-      const seat = { seat: name, connection, room, count: 0, heard: Date.now(), state: null,
+      const seat = { seat: name, connection, room, count: 0, saved: 0, heard: Date.now(), state: null,
         person: { seat: name, user: connection.user.id, name: connection.user.name } };
       clearTimeout(room.ending);
       room.tell({ t: "here", item, ...seat.person, state: null });
-      const same = epoch === room.epoch && typeof vector === "string";
-      const state = Y.encodeStateAsUpdate(room.doc, same ? Buffer.from(vector, "base64") : undefined);
+      const same = epoch === room.epoch && since !== undefined;
+      const state = Y.encodeStateAsUpdate(room.doc, same ? since : undefined);
       send(connection, { t: "room", to: name, item, epoch: room.epoch, form: room.form, same, state: Buffer.from(state).toString("base64"),
         vector: Buffer.from(Y.encodeStateVector(room.doc)).toString("base64"), revision: room.known.revision, you: seat.person, people: room.people() });
       room.seats.set(name, seat);
@@ -272,14 +322,25 @@ export function liveRooms(library, identify, timing = {}) {
     },
     async edit(connection, { seat: name, epoch, update, count }) {
       const seat = seated(connection, name);
+      if (!seat) return send(connection, { t: "left", to: name });
       await check(connection, wait.busyCheck);
       // Its document is another one by now, and it has been told to enter again.
-      if (!seat || seat.room.gone || epoch !== seat.room.epoch) return;
+      if (seat.room.gone || epoch !== seat.room.epoch) return;
       requireThat(typeof update === "string" && Number.isSafeInteger(count), "Check the edit.");
-      seat.room.editor = connection.user.id;
-      Y.applyUpdate(seat.room.doc, Buffer.from(update, "base64"), seat);
+      const { room } = seat;
+      const bytes = Buffer.from(update, "base64");
+      room.editor = connection.user.id;
+      room.size += bytes.length;
+      Y.applyUpdate(room.doc, bytes, seat);
+      const { store } = room.doc;
+      if (store.pendingStructs || store.pendingDs) {
+        // It builds on an edit that never got here. Confirming it would leave both on that one screen for good.
+        store.pendingStructs = store.pendingDs = null;
+        room.leave(seat);
+        return send(connection, { t: "left", to: name });
+      }
       seat.count = count;
-      seat.room.schedule();
+      room.schedule();
     },
     here(connection, { seat: name, state }) {
       const seat = seated(connection, name);
@@ -289,21 +350,22 @@ export function liveRooms(library, identify, timing = {}) {
       seat.room.tell({ t: "here", item: seat.room.id, ...seat.person, state }, seat);
     },
     alive(connection, { seats }) {
-      if (Array.isArray(seats)) for (const name of seats.slice(0, limits.seats)) seated(connection, name);
+      if (Array.isArray(seats)) for (const name of seats.slice(0, limits.seats)) if (typeof name === "string" && !seated(connection, name)) send(connection, { t: "left", to: name });
     },
     /** A page's source rewritten past what its form can hold, or back to what the rich editor can. */
     async turn(connection, { seat: name, epoch, before, after }) {
       const seat = seated(connection, name);
+      if (!seat) return send(connection, { t: "left", to: name });
       await check(connection, wait.busyCheck);
-      if (!seat || seat.room.gone || epoch !== seat.room.epoch) return;
+      if (seat.room.gone || epoch !== seat.room.epoch) return;
       requireThat(typeof before === "string" && typeof after === "string", "Check the page.");
       const { room } = seat;
       const text = room.text();
       const next = mergeLatest(before, after, text, { mine: noteWritten(new Map(), before, after, Date.now()), theirs: new Map() });
       room.editor = connection.user.id;
-      if (formOf(next) !== room.form) return room.turn(room.title(), next);
+      if (formOf(next) !== room.form) return room.turn(room.title(), next, undefined, seat);
       writePage(room.doc, room.form, next);
-      send(connection, { t: "reset", to: name, item: room.id });
+      send(connection, { t: "reset", to: name, item: room.id, count: seat.count, turned: true });
     },
   };
   const seated = (connection, name) => {
@@ -320,7 +382,7 @@ export function liveRooms(library, identify, timing = {}) {
   }
 
   function join(ws, headers, user) {
-    const connection = { ws, headers, user, seats: new Map(), checked: 0, alive: true, turn: Promise.resolve(), waiting: 0 };
+    const connection = { ws, headers, user, seats: new Map(), checked: 0, alive: true, turn: Promise.resolve(), waiting: 0, bytes: 0 };
     connections.add(connection);
     connection.greeting = setTimeout(() => { if (!connection.workspace) ws.close(4408); }, 10 * second);
     ws.on("pong", () => { connection.alive = true; });
@@ -328,10 +390,12 @@ export function liveRooms(library, identify, timing = {}) {
     ws.on("close", () => drop(connection));
     ws.on("message", (bytes, binary) => {
       connection.alive = true;
-      if (binary || ++connection.waiting > 2000) return ws.close(4400);
+      connection.bytes += bytes.length;
+      if (binary || ++connection.waiting > 2000 || connection.bytes > limits.waiting) { ws.close(4400); return drop(connection); }
       // In the order they came: an edit must not pass the entry before it.
       connection.turn = connection.turn.then(async () => {
         connection.waiting--;
+        connection.bytes -= bytes.length;
         if (connection.gone) return;
         let message;
         try {
@@ -341,6 +405,9 @@ export function liveRooms(library, identify, timing = {}) {
           await handlers[t](connection, message);
         } catch (error) {
           if (connection.gone) return;
+          // The edits after one that was lost build on it, so none is taken until this seat enters again.
+          const seat = ["edit", "turn"].includes(message?.t) && connection.seats.get(message.seat);
+          if (seat) seat.room.leave(seat);
           const refused = error instanceof Refusal;
           if (!refused) console.error("A live message failed", error.name);
           send(connection, { t: "refused", to: message?.seat, item: message?.item, message: refused ? error.message : "Cloud couldn’t complete the request. Try again.", status: refused ? error.status : 503 });
@@ -356,9 +423,11 @@ export function liveRooms(library, identify, timing = {}) {
     if (req.url !== livePath || req.method !== "GET") return refuse(404);
     // Only the app's own server connects, and it sends no origin. A web page always does.
     if (req.headers.origin !== undefined) return refuse(403);
+    if (closing) return refuse(503);
     const headers = { authorization: req.headers.authorization ?? "" };
     try {
       const { user } = await identify(headers);
+      if (closing) return refuse(503);
       if (connections.size >= limits.connections || [...connections].filter(c => c.user.id === user.id).length >= limits.perPerson) return refuse(429);
       sockets.handleUpgrade(req, socket, head, ws => join(ws, headers, { id: user.id, name: user.name }));
     } catch (error) { refuse(error instanceof Refusal ? error.status : 503); }
@@ -381,7 +450,13 @@ export function liveRooms(library, identify, timing = {}) {
     /** Saves what is typed this moment, before somebody reads or writes the item elsewhere. */
     async flush(workspace, id) { await rooms.get(place(workspace, id))?.save(); },
     past: (workspace, id, revision) => rooms.get(place(workspace, id))?.recent.get(revision) ?? null,
-    written: (workspace, id) => rooms.get(place(workspace, id))?.written ?? null,
+    written: (workspace, id) => rooms.get(place(workspace, id))?.written ?? times.get(place(workspace, id)) ?? null,
+    /** How many of an editor's edits got here, whether or not it was ever told. */
+    reached(workspace, id, seat) {
+      const kept = arrived.get(seat);
+      return Math.max(rooms.get(place(workspace, id))?.seats.get(seat)?.count ?? 0, kept?.id === id ? kept.count : 0);
+    },
+    reach(workspace, id, seat, count) { arrived.set(seat, { id, count }); },
     /** Something in the workspace was written outside a room. */
     changed(workspace, revision, id, by) {
       headOf(workspace, revision);
@@ -395,9 +470,11 @@ export function liveRooms(library, identify, timing = {}) {
     },
     /** Asks again at once whether everyone in the workspace, or everywhere, may still be there. */
     async recheck(workspace) {
+      for (const connection of connections) if (!connection.workspace) connection.doubted = Date.now();
       await Promise.allSettled([...connections].filter(c => c.workspace && (!workspace || c.workspace === workspace)).map(c => check(c, 0)));
     },
     async close() {
+      closing = true;
       clearInterval(beat);
       await Promise.all([...rooms.values()].map(room => room.save()));
       for (const connection of [...connections]) { connection.ws.close(1012); drop(connection); }

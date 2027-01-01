@@ -35,6 +35,7 @@ export function richMarkdownReason(markdown: string): string | null {
     case "references": return translate("This Page contains reference links. Edit its source to preserve them.");
     case "callouts": return translate("This Page contains callouts. Edit its source to preserve them.");
     case "directives": return translate("This Page contains Markdown directives. Edit its source to preserve them.");
+    case "lists": return translate("This Page has list items that start with code, a quote or a table. Edit its source to preserve them.");
     default: return null;
   }
 }

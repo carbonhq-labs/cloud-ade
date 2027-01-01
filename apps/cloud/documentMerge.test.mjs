@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeTyped, mergeLatest, mergeMarkdown, noteWritten } from "./documentMerge.mjs";
+import { keepWritten, mergeTyped, mergeLatest, mergeMarkdown, noteWritten, trimWritten } from "./documentMerge.mjs";
 
 const page = (...blocks) => blocks.join("\n\n") + "\n";
 const join = (base, mine, theirs, [mineAt, theirsAt]) => mergeLatest(base, mine, theirs, {
@@ -60,4 +60,27 @@ test("two people typing at once keep every word of both", () => {
   assert.equal(mergeTyped("Say", "Say hello you", "Say hello me"), "Say hello me you");
   assert.equal(mergeTyped("a b c", "a c", "a b d c"), "a d c");
   assert.equal(mergeTyped("x", "mine x", "theirs x"), "theirs mine x");
+  assert.equal(mergeTyped("One", "One more", "One\n\nTwo"), "One more\n\nTwo");
+  assert.equal(mergeTyped("One", "One\n\nTwo", "One more"), "One more\n\nTwo");
+});
+
+test("a long page rewritten on both sides is joined in moments, and keeps what stayed", () => {
+  const long = (word) => page(...Array.from({ length: 4000 }, (_, i) => (i % 500 === 0 ? `Heading ${i}` : `${word} ${i}`)));
+  const started = performance.now();
+  const joined = join(long("one"), long("mine"), long("theirs"), [2, 1]);
+  assert.ok(performance.now() - started < 3000);
+  assert.equal(joined, long("mine"));
+});
+
+test("times are kept for what a draft still changes, the newest first to stay", () => {
+  const times = new Map();
+  let text = "One";
+  for (let i = 0; i < 50; i++) {
+    const next = `One ${i}`;
+    noteWritten(times, text, next, i);
+    text = next;
+  }
+  assert.deepEqual([...keepWritten(times, "One", text)], [["-One", 0], ["One 49", 49]]);
+  noteWritten(times, "x", "xx", 60);
+  assert.deepEqual([...trimWritten(times, 10).keys()], ["One 49", "-x", "xx"]);
 });

@@ -13,7 +13,11 @@ Items at the Workspace level of Spaces are edited together (#450). Pages come fi
 
 **The service reads and writes a page with the editor's own extensions** ([pageFormat.mjs](../../cloud/pageFormat.mjs)), which both import. Yjs drops a node its schema lacks, for everyone in the room. So **a change to those extensions raises `pageVersion`**, and the service turns away an app on another version instead of letting it in.
 
-**A page has one of two forms.** `rich` shares the editor's tree. `source` shares the Markdown text, for a page the rich editor cannot keep whole and for one too large to convert at each save. A page that stops fitting its form is opened anew in the other.
+**A page has one of two forms.** `rich` shares the editor's tree. `source` shares the Markdown text, for a page the rich editor cannot keep whole and for one too large to convert at each save. A page that stops fitting its form is opened anew in the other. A list item that opens with code, a quote, a table or another list is `source` too: the editor's Markdown loses it on the way back.
+
+**An edit is confirmed by its number, and only once it is saved.** `saved` carries the last one the database holds. The service must never confirm an edit it did not keep: one that failed, or that builds on one it never got, costs the seat its place (`left`), and the editor enters again and sends what the room lacks. A `reset` starts a room's document over and says in `count` how many of that editor's edits the new one has.
+
+**One person must not fill the service's memory.** A message, the queue behind a slow one, what a stopped reader has not read, and the document itself each have a limit at the top of the file. Past the document's, it starts over from its text.
 
 ## The connection
 
@@ -26,9 +30,11 @@ Items at the Workspace level of Spaces are edited together (#450). Pages come fi
 **One `LivePage` per open page holds the shared document** ([livePage.ts](../src/lib/livePage.ts)), and the rich editor, the source field, the title and the offline draft all go through it. `usePageDocument` makes it, by a dynamic import, since Yjs and the extensions belong in no first paint.
 
 - **It may hold another document after a reconnect, and the editor must follow.** `generation` rises and [liveEditor.ts](../src/components/spaces/liveEditor.ts) swaps its plugins in one step, asking the editor itself which document it is bound to. Left on the old one it looks fine and sends nothing. The old plugins leave before the new ones come, since ProseMirror hands a plugin the state of the one it replaces. Never keep that in the extension's storage: React can make two editors from one extension, and they share it.
+- **It keeps a second document of what the room has confirmed**, beside the edits it has not. The draft's base is read from that one. Read from the page on screen instead, a base holds words that are still only here, and the next join takes them for ones somebody deleted.
 - **Undo belongs to the document, not the editor.** Every start of the editor's plugins destroys theirs, which leaves Undo silently empty, so its history is kept beside the document.
 - **Typing in the source of a `rich` page is read as Markdown once it pauses.** Others' words join it word by word (`mergeTyped`), never by paragraph, which would drop a teammate's word typed in the same second.
 - **Text nobody touched keeps the spelling it was saved in.** Read back from the document it is respelled, which is not an edit, and must never open a page in its other form.
+- **Every key has to be in the text before its number is used.** The page is read a moment after typing, so whatever sends or closes calls `flush` first. An input method still choosing a letter holds others' words back until it is done.
 
 ## Who is here
 
@@ -38,4 +44,4 @@ Everyone on the page is drawn in its bar, the reader first. The room tells each 
 
 After a break of more than ten seconds, or in a room with another epoch, the two sides are joined by paragraph. Where both changed the same one, **the version written last is shown and nobody is asked**. The other goes into the page's history first. When a paragraph was written is kept beside the draft, and by the service from its versions, with the two clocks compared.
 
-A room that cannot be reached is gone round: after 12 seconds the same text goes to `catchUp` over HTTP.
+A room that cannot be reached is gone round: after 12 seconds the same text goes to `catchUp` over HTTP. It carries the seat and how many of its edits the base holds. Where the room took more than that, the service only answers how many (`held`), and the app asks again from there. Without it, the start of a sentence that did arrive is added beside the whole of it.

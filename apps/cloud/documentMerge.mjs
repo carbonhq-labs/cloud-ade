@@ -1,4 +1,5 @@
-const MAX_CELLS = 4_000_000;
+/** More pairs than this are not compared one by one: what both sides hold once divides them first. */
+const MAX_CELLS = 1_000_000;
 const LINE_BLOCK = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||>)/;
 
 /** The rich editor respells Markdown as it saves, which is not an edit anyone made. */
@@ -38,32 +39,65 @@ function blocksOf(markdown) {
   return { blocks, tail };
 }
 
-/** What `next` did to `base`, as stretches replaced. Null when they are too long to compare. */
+/** What `next` did to `base`, as stretches replaced. */
 function hunksOf(base, next) {
-  let head = 0;
-  while (head < base.length && head < next.length && base[head] === next[head]) head++;
-  let end = 0;
-  while (end < base.length - head && end < next.length - head && base[base.length - 1 - end] === next[next.length - 1 - end]) end++;
-  const rows = base.length - head - end;
-  const columns = next.length - head - end;
-  if (rows * columns > MAX_CELLS) return null;
+  const hunks = [];
+  compare(base, next, 0, base.length, 0, next.length, hunks);
+  return hunks;
+}
+function compare(base, next, from, to, start, stop, hunks) {
+  while (from < to && start < stop && base[from] === next[start]) { from++; start++; }
+  while (from < to && start < stop && base[to - 1] === next[stop - 1]) { to--; stop--; }
+  const [rows, columns] = [to - from, stop - start];
+  if (!rows && !columns) return;
+  if (rows * columns > MAX_CELLS) {
+    const marks = landmarks(base, next, from, to, start, stop);
+    if (!marks.length) { hunks.push({ from, to, put: Array.from({ length: columns }, (_, i) => start + i) }); return; }
+    for (const [i, j] of marks) { compare(base, next, from, i, start, j, hunks); [from, start] = [i + 1, j + 1]; }
+    return compare(base, next, from, to, start, stop, hunks);
+  }
   const width = columns + 1;
   const common = new Uint32Array((rows + 1) * width);
   for (let i = rows - 1; i >= 0; i--) for (let j = columns - 1; j >= 0; j--) {
-    common[i * width + j] = base[head + i] === next[head + j] ? common[(i + 1) * width + j + 1] + 1
+    common[i * width + j] = base[from + i] === next[start + j] ? common[(i + 1) * width + j + 1] + 1
       : Math.max(common[(i + 1) * width + j], common[i * width + j + 1]);
   }
-  const hunks = [];
   let current = null;
   let i = 0;
   let j = 0;
   while (i < rows || j < columns) {
-    if (i < rows && j < columns && base[head + i] === next[head + j]) { current = null; i++; j++; continue; }
-    if (!current) { current = { from: head + i, to: head + i, put: [] }; hunks.push(current); }
-    if (j >= columns || (i < rows && common[(i + 1) * width + j] >= common[i * width + j + 1])) current.to = head + ++i;
-    else current.put.push(head + j++);
+    if (i < rows && j < columns && base[from + i] === next[start + j]) { current = null; i++; j++; continue; }
+    if (!current) { current = { from: from + i, to: from + i, put: [] }; hunks.push(current); }
+    if (j >= columns || (i < rows && common[(i + 1) * width + j] >= common[i * width + j + 1])) current.to = from + ++i;
+    else current.put.push(start + j++);
   }
-  return hunks;
+}
+/** What each side holds exactly once, where it kept its order. */
+function landmarks(base, next, from, to, start, stop) {
+  const once = (list, low, high) => {
+    const found = new Map();
+    for (let i = low; i < high; i++) found.set(list[i], found.has(list[i]) ? -1 : i);
+    return found;
+  };
+  const other = once(next, start, stop);
+  const pairs = [...once(base, from, to)].flatMap(([key, i]) => (i >= 0 && (other.get(key) ?? -1) >= 0 ? [[i, other.get(key)]] : []));
+  const kept = growing(pairs.map(([, j]) => j));
+  return pairs.filter((_, index) => kept.has(index));
+}
+
+/** The places in a run of numbers to keep so that they only grow, as many as can be. */
+export function growing(list) {
+  const ends = [];
+  const before = new Array(list.length);
+  list.forEach((number, at) => {
+    let [low, high] = [0, ends.length];
+    while (low < high) { const mid = (low + high) >> 1; if (list[ends[mid]] < number) low = mid + 1; else high = mid; }
+    before[at] = ends[low - 1];
+    ends[low] = at;
+  });
+  const found = new Set();
+  for (let at = ends.at(-1); at !== undefined; at = before[at]) found.add(at);
+  return found;
 }
 
 /**
@@ -73,9 +107,9 @@ function hunksOf(base, next) {
 function mergeOrder(base, mine, theirs, later) {
   let a = hunksOf(base, mine);
   let b = hunksOf(base, theirs);
-  if (!a || !b) return null;
   if (later) [a, b] = [a, b].map((hunks) => hunks.flatMap(apart));
   const steps = [];
+  const stays = {};
   let at = 0;
   const keep = (to) => { while (at < to) steps.push({ side: "base", at: at++ }); };
   const put = (side, hunk) => { keep(hunk.from); steps.push(...hunk.put.map((index) => ({ side, at: index }))); at = Math.max(at, hunk.to); };
@@ -97,13 +131,13 @@ function mergeOrder(base, mine, theirs, later) {
       keep(clash.from);
       const side = later(clash.mine, clash.theirs);
       const next = { mine, theirs }[side];
-      const stays = unchanged(base, next);
+      stays[side] ??= unchanged(base, next);
       const put = new Map(clash[side].map((hunk) => [hunk.from, hunk]));
       while (at <= clash.to) {
         const hunk = put.get(at);
         if (hunk) { steps.push(...hunk.put.map((index) => ({ side, at: index }))); put.delete(at); at = hunk.to; if (hunk.to > hunk.from) continue; }
         if (at === clash.to) break;
-        steps.push({ side, at: stays.get(at++) });
+        steps.push({ side, at: stays[side].get(at++) });
       }
       continue;
     }
@@ -159,7 +193,6 @@ export function mergeTyped(base, mine, theirs) {
   const words = (text) => text.match(/\s|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? [];
   const [before, ours, other] = [base, mine, theirs].map(words);
   const sides = [[hunksOf(before, other), other], [hunksOf(before, ours), ours]];
-  if (!sides[0][0] || !sides[1][0]) return null;
   const gone = new Set();
   const puts = sides.map(([hunks, text]) => new Map(hunks.map(({ from, to, put }) => {
     for (let i = from; i < to; i++) gone.add(i);
@@ -171,7 +204,9 @@ export function mergeTyped(base, mine, theirs) {
     // One side often holds the start of what the other has since typed on.
     let same = 0;
     while (same < a.length && same < b.length && a[same] === b[same]) same++;
-    const [first, second] = [a, b].map((put) => put.slice(same).join(""));
+    let [first, second] = [a, b].map((put) => put.slice(same).join(""));
+    // Who goes on with the line comes before who starts another below it.
+    if (/^\s*\n/.test(first) && second && !/^\s*\n/.test(second)) [first, second] = [second, first];
     const shared = a.slice(0, same).join("");
     joined += shared + (second.startsWith(first) ? second : first.startsWith(second) ? first : first + /\s*$/.exec(shared)[0] + second);
     if (at < before.length && !gone.has(at)) joined += before[at];
@@ -221,19 +256,40 @@ const removed = (text) => `-${text}`;
 export function noteWritten(times, before, after, at) {
   if (before === after) return times;
   const [old, next] = [before, after].map((markdown) => blocksOf(markdown).blocks.map((block) => block.text));
-  for (const { from, to, put } of hunksOf(old, next) ?? [{ from: 0, to: old.length, put: next.map((_, i) => i) }]) {
-    for (let i = from; i < to; i++) times.set(removed(old[i]), at);
-    for (const index of put) times.set(next[index], at);
+  // Set anew each time, so that the oldest come first.
+  const note = (key) => { times.delete(key); times.set(key, at); };
+  for (const { from, to, put } of hunksOf(old, next)) {
+    for (let i = from; i < to; i++) note(removed(old[i]));
+    for (const index of put) note(next[index]);
   }
+  return times;
+}
+
+/** Lets go of the oldest times, once their paragraphs hold this many letters. */
+export function trimWritten(times, most) {
+  let size = 0;
+  for (const key of times.keys()) size += key.length;
+  for (const key of times.keys()) {
+    if (size <= most) break;
+    size -= key.length;
+    times.delete(key);
+  }
+  return times;
+}
+
+/** Lets go of the times of paragraphs that are neither in the text now nor taken out of `base`. */
+export function keepWritten(times, base, text) {
+  const kept = new Set([...blocksOf(text).blocks.map((block) => block.text), ...blocksOf(base).blocks.map((block) => removed(block.text))]);
+  for (const key of times.keys()) if (!kept.has(key)) times.delete(key);
   return times;
 }
 
 /** Where each block nobody touched sits in `next`. */
 function unchanged(base, next) {
-  const found = new Map ();
+  const found = new Map();
   let shift = 0;
   let at = 0;
-  for (const hunk of [...(hunksOf(base, next) ?? []), { from: base.length, to: base.length, put: [] }]) {
+  for (const hunk of [...hunksOf(base, next), { from: base.length, to: base.length, put: [] }]) {
     while (at < hunk.from) { found.set(at, at + shift); at++; }
     at = hunk.to;
     shift += hunk.put.length - (hunk.to - hunk.from);

@@ -233,6 +233,10 @@ fn valid(id: &str) -> Result<(), String> {
     uuid::Uuid::parse_str(id).ok().filter(|found| found.to_string() == id).map(|_| ()).ok_or_else(|| "Invalid item ID.".into())
 }
 
+fn confirmed(item: Option<WorkspaceItem>) -> Answer<WorkspaceItem> {
+    item.ok_or_else(|| Failure::Refused(0, "The workspace did not confirm this.".into()))
+}
+
 fn read<T: serde::de::DeserializeOwned>(value: Value) -> Answer<T> {
     serde_json::from_value(value).map_err(|e| Failure::Refused(0, format!("The workspace sent an unexpected answer: {e}")))
 }
@@ -355,7 +359,11 @@ impl Library {
 
     /// A write answers with the library's new revision, and the item as it stands.
     async fn write(&self, command: &str, data: Value) -> Answer<Option<WorkspaceItem>> {
-        let mut answer = self.ask(command, data).await?;
+        let answer = self.ask(command, data).await?;
+        self.take(answer).await
+    }
+
+    async fn take(&self, mut answer: Value) -> Answer<Option<WorkspaceItem>> {
         self.held().revision = answer["revision"].as_u64();
         let item: Option<WorkspaceItem> = read(answer["item"].take())?;
         if let Some(item) = item.as_ref().filter(|item| !item.pending) {
@@ -366,7 +374,7 @@ impl Library {
     }
 
     async fn saved(&self, command: &str, data: Value) -> Answer<WorkspaceItem> {
-        self.write(command, data).await?.ok_or_else(|| Failure::Refused(0, "The workspace did not confirm this.".into()))
+        confirmed(self.write(command, data).await?)
     }
 
     /// One look at whether anything changed, which is also how losing access is noticed.
@@ -944,7 +952,12 @@ async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink, age
         "catch_up_page" => {
             let mut data = args.clone();
             data["body"] = data["markdown"].take();
-            page(&library.saved("catchUp", data).await?)
+            let answer = library.ask("catchUp", data).await?;
+            // It got more of these edits than the page said it had, and waits for the draft to start past them.
+            if answer.get("held").is_some() {
+                return Ok(answer);
+            }
+            page(&confirmed(library.take(answer).await?)?)
         }
         "set_page_trashed" => page(&library.saved("trash", json!({ "id": need("id")?, "trashed": args["trashed"] == true })).await?),
         "page_history" => library.ask("history", json!({ "id": need("id")? })).await?["versions"].take(),

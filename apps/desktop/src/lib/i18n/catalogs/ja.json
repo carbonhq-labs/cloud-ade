@@ -3894,6 +3894,7 @@
   "This Page contains footnotes. Edit its source to preserve them.": "このページにはフットノートが含まれています。 ソースを編集して保存します。",
   "This Page contains frontmatter. Edit its source to preserve it.": "このページには、フロントマッターが含まれています。 ソースを編集して保存します。",
   "This Page contains reference links. Edit its source to preserve them.": "このページには参照リンクが含まれています。 ソースを編集して保存します。",
+  "This Page has list items that start with code, a quote or a table. Edit its source to preserve them.": "このページには、コード、引用、または表で始まるリスト項目があります。保持するにはソースを編集してください。",
   "This Page is outside the selected projects.": "このページは、選択したプロジェクト以外のプロジェクトです。",
   "This Page is too long to edit together as a document. Edit its source instead.": "このページは長すぎるため、ドキュメントとして共同編集できません。代わりにソースを編集してください。",
   "This adds a new version and keeps the current one. {{0}}": "これは、新しいバージョンを追加し、現在のバージョンを維持します。 {{0}}",

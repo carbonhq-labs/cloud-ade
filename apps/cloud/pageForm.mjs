@@ -2,6 +2,12 @@
 export const pageVersion = 1;
 /** Converting a longer page at every save would hold up the whole service. */
 export const richLimit = 60_000;
+const richLines = 2000;
+/** A list item that opens with something else than words, and one whose first line is empty. The rich form loses what is in them. */
+const opensBlock = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?:`{3}|~{3}|>|\||\$\$|(?:[-*+]|\d+[.)])\s+\S)/;
+const opensEmpty = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?[ \t]*(?:&nbsp;)?[ \t]*\n(?:[ \t]*\n)*[ \t]+\S/m;
+/** Whether the rich editor would be slow with this much. */
+export const tooLong = markdown => markdown.length > richLimit || markdown.split("\n").filter(line => line.trim()).length > richLines;
 
 /** Why the rich editor cannot keep this Markdown whole, or null where it can. */
 export function sourceOnly(markdown) {
@@ -19,9 +25,11 @@ export function sourceOnly(markdown) {
       fence = marker;
       continue;
     }
+    if (opensBlock.test(line)) return "lists";
     prose.push(line.replace(/(`+)[\s\S]*?\1/g, ""));
   }
   const text = prose.join("\n");
+  if (opensEmpty.test(markdown.replace(/\r\n/g, "\n"))) return "lists";
   if (/<\/?[A-Za-z][\w:-]*(?:\s[^>]*|\/?)>/.test(text) || /<!--/.test(text)) return "html";
   if (/\[\^[^\]]+\]/.test(text)) return "footnotes";
   if (/\[[^\]\n]+\]:\s*\S/.test(text) || /!?\[[^\]\n]+\]\[[^\]\n]*\]/.test(text)) return "references";
@@ -30,4 +38,4 @@ export function sourceOnly(markdown) {
   return null;
 }
 
-export const formOf = markdown => markdown.length > richLimit || sourceOnly(markdown) ? "source" : "rich";
+export const formOf = markdown => tooLong(markdown) || sourceOnly(markdown) ? "source" : "rich";

@@ -16,7 +16,8 @@ export type Said =
   | { t: "gone"; seat: string }
   | { t: "saved"; epoch: string; count: number; revision: number }
   | { t: "unsaved"; message?: string }
-  | { t: "reset" }
+  | { t: "reset"; count: number; turned?: boolean }
+  | { t: "left" }
   | { t: "closed"; message: string; status: number }
   | { t: "refused"; message: string; status: number };
 export type Seat = { heard(message: Said): void; up(): void; down(reason?: string): void };

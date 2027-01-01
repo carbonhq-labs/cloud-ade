@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { colorOf, nameOf, type Line, type Present, type Rec, type Said } from "@/lib/liveSpaces";
-import { mergeLatest, mergeTyped, noteWritten, pick, type Written } from "@/lib/mergeDocument";
+import { keepWritten, mergeLatest, mergeTyped, noteWritten, pick, type Written } from "@/lib/mergeDocument";
 import { formOf, readPage, writePage, writeText, type PageForm } from "../../../cloud/pageFormat.mjs";
 
 export type PageText = { title: string; markdown: string };
@@ -9,11 +9,14 @@ export type PageText = { title: string; markdown: string };
 export type PageBase = PageText & { revision: number };
 /// What was typed here and not yet confirmed, with when each paragraph was.
 export type Unsent = PageText & { base: PageBase; written: [string, number][]; titleAt: number };
+/// How many of one window's edits a draft's base has, and how many the draft has.
+export type Edits = { seat: string; held: number; count: number };
 export type LiveHost = {
   /// The page as it stands. `unsent` is there while something of it is only here.
   changed(page: PageText, base: PageBase, unsent: Unsent | null): void;
-  /// Sends what was typed out of reach, for the service to settle against what others wrote meanwhile.
-  catchUp(unsent: Unsent): Promise<PageBase>;
+  /// Sends what was typed out of reach, for the service to settle against what others wrote meanwhile. Where
+  /// it got more of these edits than the base has, it only says how many.
+  catchUp(unsent: Unsent, edits: Edits): Promise<PageBase | { held: number }>;
   failed(message: string | null, status?: number): void;
   /// The item left the workspace, or this person did.
   closed(message: string): void;
@@ -27,6 +30,8 @@ const KNOWN = "known";
 export const TYPED = "typed";
 /// A break longer than this is settled by paragraph, the latest staying, rather than letter by letter.
 const BRIEF = 10_000;
+/// The longest a draft waits to be kept while somebody types without a pause.
+const LONGEST = 2000;
 
 const encode = (bytes: Uint8Array) => { let text = ""; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text); };
 const decode = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
@@ -39,6 +44,14 @@ function respell(markdown: string, form: PageForm) {
   const text = readPage(doc, form);
   doc.destroy();
   return text;
+}
+
+const isId = (id: unknown) => { const at = id as { client?: unknown; clock?: unknown } | null; return !!at && Number.isSafeInteger(at.client) && Number.isSafeInteger(at.clock); };
+/// A caret another window sent. One that is no place in a document would stop the editor from drawing at all.
+function cursorOf(person: Present) {
+  const cursor = person.state?.cursor as { anchor?: unknown; head?: unknown } | null | undefined;
+  const place = (at: unknown) => { const { type, tname, item } = (at ?? {}) as Rec; return (type == null || isId(type)) && (item == null || isId(item)) && (type != null || item != null || tname === "page" || tname === "source"); };
+  return cursor && place(cursor.anchor) && place(cursor.head) ? cursor : null;
 }
 
 /// One open page of a workspace: the document everyone shares, and what of it is still only here. Editors
@@ -58,7 +71,16 @@ export class LivePage {
   readonly seat = crypto.randomUUID();
   private epoch: string | null = null;
   private respelled = { text: "", as: "" };
-  private base: PageBase;
+  private saved: PageBase;
+  /// The room's document without what of ours it has not confirmed, which waits in `sent`.
+  private known: Y.Doc | null = null;
+  private sent: { count: number; update: Uint8Array }[] = [];
+  private moved = false;
+  /// What both this window and the room hold, for joining another document of it. Null where that is not sure.
+  private common: PageText | null;
+  private asked: PageText | null = null;
+  /// Texts sent round the room, one of which may have arrived with its answer lost.
+  private offers: { count: number; text: PageText }[] = [];
   private last: PageText;
   private written: Written = new Map();
   private titleAt = 0;
@@ -71,6 +93,8 @@ export class LivePage {
   private catching?: Promise<void>;
   private seen = "";
   private unwritten: string | null = null;
+  private composing = false;
+  private unpublished: number | null = null;
   private shown: Rec = {};
   private told = "";
   private readonly numbers = new Map<string, number>();
@@ -78,7 +102,7 @@ export class LivePage {
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly id: string, private readonly line: Line, private readonly host: LiveHost, base: PageBase, kept: Unsent | null) {
-    this.base = kept?.base ?? base;
+    this.saved = this.common = kept?.base ?? base;
     this.last = kept ?? base;
     if (kept) { this.written = new Map(kept.written); this.titleAt = kept.titleAt; this.count = 1; this.downSince = 0; }
     this.begin(formOf(this.last.markdown), this.last);
@@ -100,12 +124,41 @@ export class LivePage {
     return text === this.respelled.text ? this.respelled.as : text;
   }
 
+  /// The text the service is known to have, and the version it is.
+  private get base(): PageBase {
+    if (this.moved && this.known) { this.saved = { ...this.read(this.known), revision: this.saved.revision }; this.moved = false; }
+    return this.saved;
+  }
+  private read(doc: Y.Doc): PageText {
+    const text = readPage(doc, this.form);
+    return { title: String(doc.getMap("meta").get("title") ?? ""), markdown: text === this.respelled.text ? this.respelled.as : text };
+  }
+  /// What the room held once it had this many of our edits.
+  private heldAt(count: number): PageText | null {
+    const offer = this.offers.find((one) => one.count === count);
+    if (offer) return offer.text;
+    if (!this.known) return this.common;
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(this.known));
+    for (const edit of this.sent) if (edit.count <= count) Y.applyUpdate(doc, edit.update);
+    const text = this.read(doc);
+    doc.destroy();
+    return text;
+  }
+
   /// Takes up a new document, made from a text or sent by the room.
   private begin(form: PageForm, page: PageText, doc?: Y.Doc) {
+    // Read before the document it comes from goes.
+    void this.base;
     this.awareness?.destroy();
     this.doc?.destroy();
+    this.known?.destroy();
+    this.known = null;
+    this.sent = [];
+    this.moved = false;
     this.form = form;
     this.doc = doc ?? new Y.Doc();
+    if (doc) { this.known = new Y.Doc(); Y.applyUpdate(this.known, Y.encodeStateAsUpdate(doc)); }
     if (!doc) this.fill(page);
     this.respelled = { text: readPage(this.doc, form), as: page.markdown };
     this.awareness = new Awareness(this.doc);
@@ -129,7 +182,11 @@ export class LivePage {
     const here = origin !== ROOM && origin !== KNOWN;
     if (here) {
       this.count++;
+      if (this.known) this.sent.push({ count: this.count, update });
       if (this.state === "in") this.say("edit", { epoch: this.epoch, update: encode(update), count: this.count });
+    } else if (origin === ROOM && this.known) {
+      Y.applyUpdate(this.known, update);
+      this.moved = true;
     }
     // The source field has to hold others' words before its next key, or that key would take them out.
     if (!here && this.form === "source" && this.unwritten === null) { this.follow(); this.notify(); }
@@ -139,15 +196,18 @@ export class LivePage {
       this.last = { ...this.last, title: this.title() };
       this.publish(false);
     }
-    this.after("publish", this.last.markdown.length > 20_000 ? 600 : 250, () => this.publish());
+    this.unpublished ??= Date.now();
+    const wait = Math.min(this.last.markdown.length > 20_000 ? 600 : 250, this.unpublished + LONGEST - Date.now());
+    this.after("publish", Math.max(0, wait), () => this.publish());
   }
 
   private publish(read = true) {
     if (read) {
       clearTimeout(this.timers.publish);
       this.timers.publish = undefined;
+      this.unpublished = null;
       const markdown = this.unwritten ?? this.text();
-      if (this.unsent) noteWritten(this.written, this.last.markdown, markdown, Date.now());
+      if (this.unsent) keepWritten(noteWritten(this.written, this.last.markdown, markdown, Date.now()), this.base.markdown, markdown);
       this.last = { title: this.title(), markdown };
       if (!this.unsent) this.settled();
       if (this.unwritten === null) this.follow();
@@ -156,7 +216,8 @@ export class LivePage {
     this.notify();
   }
   private settled() {
-    this.base = { ...this.last, revision: this.base.revision };
+    this.saved = { ...this.last, revision: this.saved.revision };
+    this.moved = false;
     this.written.clear();
   }
   private unsentNow(): Unsent | null {
@@ -171,14 +232,29 @@ export class LivePage {
   /// pauses where it has to be read as Markdown first.
   setSource(text: string) {
     this.source = text;
-    if (this.form === "source" && formOf(text) === "source") {
+    // Others' words stay out of a field whose input method is still choosing a letter.
+    if (this.composing) { this.unwritten = text; return this.notify(); }
+    const direct = this.form === "source" && formOf(text) === "source";
+    if (direct && this.unwritten === null && this.text() === this.seen) {
       this.doc.transact(() => writeText(this.doc.getText("source"), text), TYPED);
       this.seen = text;
       return this.notify();
     }
     this.unwritten = text;
-    this.after("source", Math.min(900, 250 + text.length / 100), () => this.writeSource());
+    if (direct) return this.writeSource();
+    this.after("source", Math.min(900, 250 + text.length / 100), () => { if (!this.composing) this.writeSource(); });
     this.notify();
+  }
+  /// Whether the source field's input method is between letters.
+  compose(on: boolean) {
+    this.composing = on;
+    if (on) this.unwritten ??= this.source;
+    else this.writeSource();
+  }
+  /// Hands over every key, for a draft that has to be kept at once.
+  flush() {
+    this.writeSource();
+    if (this.timers.publish) this.publish();
   }
   private writeSource() {
     let text = this.unwritten;
@@ -196,6 +272,7 @@ export class LivePage {
     // This text needs a document of the other form, so the room is asked for one once it has the words.
     this.count++;
     const title = this.title();
+    if (this.state === "in") this.common = { title, markdown: now };
     noteWritten(this.written, this.last.markdown, text, Date.now());
     this.last = { title, markdown: text };
     this.epoch = null;
@@ -235,21 +312,28 @@ export class LivePage {
       if (!this.opened) return;
       if (this.unsent && this.state === "in") return this.rest(1000);
       this.writeSource();
-      this.opened = false;
       this.say("leave", {});
-      this.line.part(this.seat);
-      this.state = "away";
-      this.downSince = Date.now();
-      clearTimeout(this.timers.offline);
-      clearTimeout(this.timers.retry);
-      this.you = null;
-      this.setPeople([]);
+      this.part();
     });
+  }
+  private part() {
+    this.opened = false;
+    this.line.part(this.seat);
+    this.away();
+    this.downSince = Date.now();
+    clearTimeout(this.timers.offline);
+    clearTimeout(this.timers.retry);
+  }
+  private away() {
+    this.state = "away";
+    this.common = this.unsent ? null : this.base;
+    this.asked = null;
+    this.you = null;
+    this.setPeople([]);
   }
 
   close() {
-    this.writeSource();
-    if (this.timers.publish) this.publish();
+    this.flush();
     if (this.opened) { this.say("leave", {}); this.line.part(this.seat); }
     this.opened = false;
     this.state = "away";
@@ -257,12 +341,13 @@ export class LivePage {
     this.timers = {};
     this.awareness.destroy();
     this.doc.destroy();
+    this.known?.destroy();
+    this.known = null;
   }
 
   /// Hands over every key, and waits a while for the service to confirm them.
   async save(patience = 12_000) {
-    this.writeSource();
-    if (this.timers.publish) this.publish();
+    this.flush();
     this.enter();
     const until = Date.now() + patience;
     while (this.unsent && Date.now() < until && this.opened && this.state !== "away") await new Promise((resolve) => setTimeout(resolve, 50));
@@ -272,10 +357,11 @@ export class LivePage {
 
   /// A text read from the service some other way, for while the room can't be reached.
   refreshed(page: PageBase) {
-    if (this.state !== "away" || this.unsent || page.revision <= this.base.revision) return;
-    this.base = this.last = page;
+    if (this.state !== "away" || this.unsent || page.revision <= this.saved.revision) return;
     this.epoch = null;
     this.begin(formOf(page.markdown), page);
+    this.saved = this.common = page;
+    this.last = { title: page.title, markdown: page.markdown };
     this.publish();
   }
 
@@ -290,38 +376,56 @@ export class LivePage {
   }
 
   private down(reason?: string) {
-    this.state = "away";
+    this.away();
     this.downSince ??= Date.now();
-    this.you = null;
-    this.setPeople([]);
     if (reason) this.host.failed(reason);
     this.noteOffline();
   }
   private noteOffline() {
     this.after("offline", 4000, () => { if (this.state !== "in") this.host.failed(OUT_OF_REACH); });
-    this.after("retry", BRIEF + 2000, () => void this.catchUp());
+    this.tryAgain(BRIEF + 2000);
+  }
+  /// Until the room is back, words typed at any time still go round it.
+  private tryAgain(wait = 15_000) {
+    this.after("retry", wait, () => {
+      if (!this.opened || this.state === "in") return;
+      this.enter();
+      void this.catchUp();
+      this.tryAgain();
+    });
   }
 
   /// The way round a room that can't be reached: the whole text, joined with the others' by the service.
   private catchUp() { return this.catching ??= this.sendWhole().finally(() => { this.catching = undefined; }); }
   private async sendWhole() {
-    this.writeSource();
+    // Every key counted below has to be in the text that is sent.
+    this.flush();
     const unsent = this.unsentNow();
     if (!unsent || this.state !== "away") return;
     this.retrying = true;
     const count = this.count;
     try {
-      const saved = await this.host.catchUp(unsent);
+      this.offers.push({ count, text: { title: unsent.title, markdown: unsent.markdown } });
+      let saved = await this.host.catchUp(unsent, { seat: this.seat, held: this.confirmed, count });
+      if ("held" in saved) {
+        const held = this.heldAt(saved.held);
+        if (held) unsent.base = { ...unsent.base, ...held };
+        saved = await this.host.catchUp(unsent, { seat: this.seat, held: saved.held, count });
+        if ("held" in saved) throw OUT_OF_REACH;
+      }
+      this.offers = [];
+      // Keys still on their way from the source field were typed over what was sent, not over the answer.
+      this.writeSource();
       const title = this.title();
       const markdown = this.text();
       const typed = this.count !== count;
       this.confirmed = count;
-      this.base = saved;
       this.epoch = null;
-      const next = typed ? this.join(unsent, { title, markdown }, saved) : saved;
+      const next = typed ? this.join(unsent, { title, markdown }, saved) : { title: saved.title, markdown: saved.markdown };
       this.written = typed ? noteWritten(new Map(), saved.markdown, next.markdown, Date.now()) : new Map();
       this.last = next;
       this.begin(formOf(next.markdown), next);
+      this.saved = this.common = saved;
       // No break any more: what was typed during the call goes the short way.
       this.downSince = Date.now();
       this.retrying = false;
@@ -332,7 +436,7 @@ export class LivePage {
       this.retrying = false;
       this.host.failed(String(error));
     }
-    if (this.opened && this.state === "away") this.after("retry", 15_000, () => { this.enter(); void this.catchUp(); });
+    if (this.opened && this.state === "away") this.tryAgain();
   }
 
   private join(from: PageText, mine: PageText, theirs: PageText): PageText {
@@ -351,24 +455,35 @@ export class LivePage {
       case "saved":
         if (message.epoch !== this.epoch) return;
         this.confirmed = Math.max(this.confirmed, message.count);
-        this.base = { ...this.base, revision: message.revision };
+        if (this.known) for (const edit of this.sent) if (edit.count <= message.count) Y.applyUpdate(this.known, edit.update);
+        this.sent = this.sent.filter(({ count }) => count > message.count);
+        this.saved = { ...this.saved, revision: message.revision };
+        this.moved = this.known !== null;
         this.host.failed(null);
         // Nothing read since the last key would pass for the saved text.
         if (!this.timers.publish) this.publish();
         return;
       case "unsaved": return this.host.failed(message.message ?? OUT_OF_REACH);
       case "reset":
+        this.common = message.turned ? this.asked : this.heldAt(message.count);
+        this.asked = null;
         this.state = "away";
         this.epoch = null;
         this.downSince = null;
         return this.enter();
+      // The service let go of this seat while nothing was heard from it.
+      case "left":
+        if (this.state !== "in") return;
+        this.away();
+        return this.enter();
       case "closed":
       case "refused": {
-        this.state = "away";
-        this.setPeople([]);
-        if (message.t === "closed" || message.status === 404 || message.status === 409) return this.host.closed(message.message);
+        this.away();
+        this.downSince ??= Date.now();
+        // Left for good, so that opening a page that was restored goes in again.
+        if (message.t === "closed" || message.status === 404 || message.status === 409) { this.part(); return this.host.closed(message.message); }
         this.host.failed(message.message, message.status);
-        this.after("retry", 15_000, () => this.enter());
+        this.tryAgain();
       }
     }
   }
@@ -381,23 +496,30 @@ export class LivePage {
     if (room.same && room.epoch === this.epoch) {
       this.in(room);
       this.apply(state);
-      if (this.unsent) this.sendMissing(decode(room.vector));
+      if (this.unsent || this.ahead(decode(room.vector))) this.sendMissing(decode(room.vector));
     } else {
       const doc = new Y.Doc();
       Y.applyUpdate(doc, state, ROOM);
       const spelled = readPage(doc, room.form);
       const theirs = { title: String(doc.getMap("meta").get("title") ?? ""), markdown: spelled === respell(this.base.markdown, room.form) ? this.base.markdown : spelled };
       const mine = { title: this.title(), markdown: this.text() };
-      const next = this.unsent ? this.join(this.base, mine, theirs) : theirs;
+      if (this.unsent && !this.common) {
+        // The room may have some of these words already, which only the service can tell apart.
+        doc.destroy();
+        this.state = "away";
+        return void this.catchUp();
+      }
+      const next = this.unsent ? this.join(this.common!, mine, theirs) : theirs;
       if (this.unsent && formOf(next.markdown) !== room.form) {
         // The room answers with a reset, once its document has the form this text needs.
         doc.destroy();
+        this.asked = next;
         return this.say("turn", { epoch: room.epoch, before: spelled, after: next.markdown });
       }
       const unsent = this.unsent;
       this.epoch = room.epoch;
       this.begin(room.form, theirs, doc);
-      this.base = { ...theirs, revision: room.revision };
+      this.saved = { ...theirs, revision: room.revision };
       this.in(room);
       if (unsent) {
         this.fill(next, KNOWN);
@@ -417,10 +539,16 @@ export class LivePage {
     this.told = "";
     this.show({});
   }
+  private ahead(vector: Uint8Array) {
+    const theirs = Y.decodeStateVector(vector);
+    return [...Y.decodeStateVector(Y.encodeStateVector(this.doc))].some(([client, clock]) => clock > (theirs.get(client) ?? 0));
+  }
   /// Everything the room lacks, which it confirms like any other edit.
   private sendMissing(vector: Uint8Array) {
     this.count++;
-    this.say("edit", { epoch: this.epoch, update: encode(Y.encodeStateAsUpdate(this.doc, vector)), count: this.count });
+    const update = Y.encodeStateAsUpdate(this.doc, vector);
+    this.sent.push({ count: this.count, update });
+    this.say("edit", { epoch: this.epoch, update: encode(update), count: this.count });
   }
 
   private apply(update: Uint8Array, by?: string) {
@@ -463,7 +591,7 @@ export class LivePage {
     if (this.form !== "source") return [];
     const text = this.doc.getText("source");
     return this.people.flatMap((person) => {
-      const cursor = person.state?.cursor as { anchor: unknown; head: unknown } | null | undefined;
+      const cursor = cursorOf(person);
       if (!cursor) return [];
       try {
         const [anchor, head] = [cursor.anchor, cursor.head].map((at) => Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(at), this.doc));
@@ -473,7 +601,7 @@ export class LivePage {
     });
   }
   private setPeople(people: Present[]) {
-    this.people = people;
+    this.people = people.map((person) => (person.state?.cursor && !cursorOf(person) ? { ...person, state: { ...person.state, cursor: null } } : person));
     this.drawPeople();
     this.notify();
   }
@@ -484,7 +612,7 @@ export class LivePage {
       const number = this.numbers.get(person.seat) ?? this.numbers.size + 1;
       this.numbers.set(person.seat, number);
       before.delete(number);
-      states.set(number, { user: { name: nameOf(person), color: colorOf(person.user), seat: person.seat }, cursor: person.state?.cursor ?? null });
+      states.set(number, { user: { name: nameOf(person), color: colorOf(person.user), seat: person.seat }, cursor: cursorOf(person) });
     }
     for (const number of before) states.delete(number);
     this.awareness.emit("change", [{ added: [], updated: [...states.keys()], removed: [...before] }, ROOM]);

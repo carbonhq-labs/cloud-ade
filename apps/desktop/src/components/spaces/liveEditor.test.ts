@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { pageExtensions } from "../../../../cloud/pageFormat.mjs";
+import { pageExtensions, writePage } from "../../../../cloud/pageFormat.mjs";
 
 vi.mock("@/lib/transport", () => ({ listen: vi.fn(async () => () => {}), invoke: vi.fn(), LOCAL: "local", qualify: (path: string) => path }));
 import { LivePage, type PageBase } from "@/lib/livePage";
@@ -49,4 +49,14 @@ it("undoes what was typed here, and nothing of anybody else's", async () => {
   expect(editor.getText()).toBe("One");
   editor.commands.redo();
   expect(editor.getText()).toBe("One mine");
+});
+
+it("goes on when another window's caret is no place at all", async () => {
+  const live = page("One\n\nTwo");
+  const { editor } = await open(live);
+  (live as unknown as { heard(message: object): void }).heard({ t: "here", seat: "s", user: "u", name: "Mia", state: { cursor: {} } });
+  writePage(live.doc, "rich", "One\n\nTwo from Mia", "room");
+  expect(editor.getText()).toBe("One\n\nTwo from Mia");
+  editor.commands.insertContentAt(1, "Z");
+  expect(live.text()).toBe("ZOne\n\nTwo from Mia");
 });

@@ -22,7 +22,7 @@ export type PageDraft = {
   written?: Unsent["written"];
   titleAt?: number;
 };
-type Entry = { state: PageDraft; live?: LivePage; openers: number; listeners: Set<() => void>; timer?: ReturnType<typeof setTimeout>; flight?: Promise<void>; refreshAfterSave?: boolean };
+type Entry = { state: PageDraft; kept?: boolean; live?: LivePage; openers: number; listeners: Set<() => void>; timer?: ReturnType<typeof setTimeout>; flight?: Promise<void>; refreshAfterSave?: boolean };
 const documents = new Map<string, Entry>();
 const STORAGE = "ade.pageDraft.";
 
@@ -59,16 +59,19 @@ function entryFor(page: LocatedPage<Page>): Entry {
       }
     }
   } catch { /* A draft remains usable when browser storage is unavailable. */ }
-  const entry: Entry = { state, openers: 0, listeners: new Set() };
+  const entry: Entry = { state, kept: state.dirty, openers: 0, listeners: new Set() };
   documents.set(key, entry);
   return entry;
 }
 
-function persist(state: PageDraft) {
+function persist(entry: Entry) {
+  const { state } = entry;
   try {
     const key = STORAGE + pageKey(state.base);
     if (state.dirty) localStorage.setItem(key, JSON.stringify(state));
-    else localStorage.removeItem(key);
+    // Another window on this Page keeps its draft in the same place.
+    else if (entry.kept) localStorage.removeItem(key);
+    entry.kept = state.dirty;
   } catch { /* The server remains authoritative when local draft storage is full. */ }
 }
 
@@ -131,11 +134,12 @@ async function goLive(entry: Entry) {
           ...page, pending: false, saving: !!unsent && !!entry.live?.online, written: unsent?.written, titleAt: unsent?.titleAt,
           base: { ...entry.state.base, ...known, ...(changed && { modified: new Date().toISOString() }) },
         });
-        persist(entry.state);
+        persist(entry);
       },
-      async catchUp(unsent) {
+      async catchUp(unsent, edits) {
         try {
-          const saved = await catchUpPage(target, unsent);
+          const saved = await catchUpPage(target, unsent, edits);
+          if ("held" in saved) return saved;
           publish(entry, { base: { ...entry.state.base, ...saved } });
           return { title: saved.title, markdown: saved.markdown, revision: saved.revision };
         } catch (reason) { void refreshPageDraft(target); throw reason; }
@@ -168,7 +172,7 @@ export function editPageDraft(target: PageTarget, changes: Partial<Pick<PageDraf
   publish(entry, { ...changes, ...noted, ...(changes.title !== undefined && { titleAt: Date.now() }), ...(changes.markdown !== undefined ? { pending: false } : {}) });
   clearTimeout(entry.timer);
   entry.timer = setTimeout(() => {
-    persist(entry.state);
+    persist(entry);
     if (!entry.state.conflict) void savePageDraft(target);
     // An edit taken back leaves nothing to save, so the newer version it held off is read here.
     if (!entry.state.dirty && entry.refreshAfterSave) { entry.refreshAfterSave = false; void refreshPageDraft(target); }
@@ -184,12 +188,12 @@ export async function savePageDraft(target: PageTarget): Promise<void> {
   if (entry.flight) { await entry.flight; if (!entry.state.error) await savePageDraft(target); return; }
   if (entry.state.pending || !entry.state.dirty || entry.state.conflict || entry.state.base.trashed) return;
   const submitted = entry.state;
-  persist(submitted);
+  persist(entry);
   publish(entry, { saving: true, error: null });
   const flight = (async () => {
     try {
       const shared = isSharedPage(submitted.base);
-      const saved = shared ? await catchUpPage(target, unsentOf(submitted)) : await updatePage(submitted.base, {
+      const saved = shared ? await catchUpPage(target, unsentOf(submitted)) as LocatedPage<Page> : await updatePage(submitted.base, {
         title: submitted.title.trim() || "Untitled", markdown: submitted.markdown,
         projectPaths: submitted.projectPaths, favorite: submitted.favorite,
       });
@@ -210,7 +214,7 @@ export async function savePageDraft(target: PageTarget): Promise<void> {
       else publish(entry, { saving: false, error, conflict, ...(remote && joinDraft(entry.state, remote)) });
     } finally {
       entry.flight = undefined;
-      persist(entry.state);
+      persist(entry);
       if (entry.refreshAfterSave) { entry.refreshAfterSave = false; void refreshPageDraft(target); }
       if (entry.state.dirty && !entry.state.error) entry.timer = setTimeout(() => void savePageDraft(target), 100);
     }
@@ -276,7 +280,7 @@ export function closeWorkspaceDocuments(server: ServerId) {
     if (!key.startsWith(`${server}:`)) continue;
     clearTimeout(entry.timer);
     entry.live?.close();
-    persist(entry.state);
+    persist(entry);
     documents.delete(key);
   }
 }
@@ -298,7 +302,7 @@ export async function resolvePageDraft(target: PageTarget, choice: "saved" | "dr
       publish(entry, { base: remote, conflict: false, error: null });
       await savePageDraft(target);
     }
-    persist(entry.state);
+    persist(entry);
     return !entry.state.dirty && !entry.state.error;
   } catch (reason) {
     publish(entry, { error: String(reason) });
@@ -313,8 +317,10 @@ export function pageDraft(target: PageTarget): PageDraft | undefined { return do
 
 /// Flushes rich-editor text before its owner navigates or the browser closes.
 export function persistPageDraft(target: PageTarget) {
-  const state = pageDraft(target);
-  if (state) persist(state);
+  const entry = documents.get(pageKey(target));
+  if (!entry) return;
+  entry.live?.flush();
+  persist(entry);
 }
 
 /// UI and agents share revisions; reconnects catch changes missed while offline.

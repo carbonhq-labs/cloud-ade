@@ -38,6 +38,14 @@ describe("rich Page Markdown", () => {
     expect(manager.parse(manager.serialize(parsed))).toEqual(parsed);
   });
 
+  it.each(["- ```\n  code\n  ```", "1. > A quote", "- [ ] | a | b |\n      | - | - |", "- - Nested at once", "-\n\n  Words below an empty line"])("keeps a list item that opens with no words in the source: %s", (markdown) => {
+    expect(richMarkdownReason(`Steps\n\n${markdown}\n\nEnd`)).not.toBeNull();
+  });
+
+  it.each(["- One\n  - Two", "- One\n\n  ```\n  code\n  ```", "- [ ] Task\n- [x] Done", "-\n- After an empty one", "```\n- ```"])("leaves an ordinary list to the rich editor: %s", (markdown) => {
+    expect(richMarkdownReason(markdown)).toBeNull();
+  });
+
   it.each([
     "---\ntitle: Plan\n---\n\nBody", "Text[^note]\n\n[^note]: Footnote", "[Label][ref]\n\n[ref]: https://example.com", "<details><summary>More</summary>Hidden</details>", "Hello <custom-widget>world</custom-widget>", "> [!NOTE]\n> Keep this", ":::warning\nKeep this\n:::",
   ])("keeps unsupported source out of the rich serializer: %s", (markdown) => {

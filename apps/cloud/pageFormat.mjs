@@ -10,7 +10,7 @@ import { Node } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 
-export { formOf, pageVersion, richLimit, sourceOnly } from "./pageForm.mjs";
+export { formOf, pageVersion, richLimit, sourceOnly, tooLong } from "./pageForm.mjs";
 
 const cell = "paragraph";
 const markedOptions = { gfm: true };

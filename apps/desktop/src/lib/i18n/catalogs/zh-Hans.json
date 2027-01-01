@@ -3894,6 +3894,7 @@
   "This Page contains footnotes. Edit its source to preserve them.": "本页面含有脚注。 编辑其源以保存这些脚注。",
   "This Page contains frontmatter. Edit its source to preserve it.": "此页面包含前题。 编辑它的源以保存它。",
   "This Page contains reference links. Edit its source to preserve them.": "本页面包含引用链接。 编辑其源以保存这些链接。",
+  "This Page has list items that start with code, a quote or a table. Edit its source to preserve them.": "此页面的某些列表项以代码、引用或表格开头。请编辑其源以保留它们。",
   "This Page is outside the selected projects.": "本页面位于所选项目之外。",
   "This Page is too long to edit together as a document. Edit its source instead.": "此页面过长，无法作为文档共同编辑。请改为编辑其源码。",
   "This adds a new version and keeps the current one. {{0}}": "这增加了一个新版本,并保留了当前版本. {{0}}",

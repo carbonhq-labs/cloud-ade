@@ -7,7 +7,7 @@ export type { Page, PageSummary, PageAsset } from "@/types/events";
 export type SharedBy = { creatorName: string | null; editorName: string | null; removable: boolean };
 export type LocatedPage<T = PageSummary> = T & { server: ServerId; shared?: SharedBy };
 import type { PageTarget } from "@/lib/pageLinks";
-import type { Unsent } from "@/lib/livePage";
+import type { Edits, Unsent } from "@/lib/livePage";
 export { pageUrl, parsePageUrl, pagePromptContext, type PageTarget } from "@/lib/pageLinks";
 
 /// True for the workspace being out of reach, which keeps a draft rather than failing it.
@@ -49,10 +49,11 @@ export async function setPageFavorite(page: PageTarget, favorite: boolean): Prom
 }
 
 /// Sends a shared Page's text written out of reach of its room. Answers what the service made of it.
-export async function catchUpPage(page: PageTarget, { base, title, markdown, written, titleAt }: Unsent): Promise<LocatedPage<Page>> {
-  return locatePage(await invoke<Page>("catch_up_page", {
-    id: page.id, revision: base.revision, base: { title: base.title, body: base.markdown }, title: title.trim() || "Untitled", markdown, written, titleAt, now: Date.now(),
-  }, page.server), page.server);
+export async function catchUpPage(page: PageTarget, { base, title, markdown, written, titleAt }: Unsent, edits?: Edits): Promise<LocatedPage<Page> | { held: number }> {
+  const answer = await invoke<Page | { held: number }>("catch_up_page", {
+    id: page.id, revision: base.revision, base: { title: base.title, body: base.markdown }, title: title.trim() || "Untitled", markdown, written, titleAt, now: Date.now(), ...edits,
+  }, page.server);
+  return "held" in answer ? answer : locatePage(answer, page.server);
 }
 
 export async function createPage(server = LOCAL, projectPaths: string[] = []): Promise<LocatedPage<Page>> {

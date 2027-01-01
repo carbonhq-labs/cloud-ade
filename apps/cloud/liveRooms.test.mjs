@@ -10,6 +10,7 @@ import { setup } from "./spacesFixture.mjs";
 import { now } from "./store.mjs";
 
 const quick = { pause: 30, longest: 120, linger: 150, agent: 200 };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (what, holds) => {
   for (let i = 0; i < 400; i++) {
     const value = await holds();
@@ -259,4 +260,163 @@ test("a lapsed plan ends the connection", async t => {
   await f.app.live.recheck(f.workspace);
   await until("out", () => a.closed && b.closed);
   assert(a.heard.some(m => m.t === "refused" && m.status));
+});
+
+test("a long sitting leaves the page's older versions alone", async t => {
+  const { f, id, mine } = await two(t, "The original", { ...quick, pause: 1, longest: 2 });
+  for (let i = 0; i < 105; i++) {
+    mine.write(`typing ${i}`);
+    await until("saved", () => mine.saved === mine.count);
+  }
+  const { versions } = await f.owner.ask("history", { id });
+  assert.deepEqual([versions.length, versions.at(-1).revision], [2, 1]);
+});
+
+test("an edit the service could not take, or that builds on one, is never confirmed", async t => {
+  const { f, id, mine, hers, a } = await two(t, "One\n\nTwo", { ...quick, busyCheck: 0 });
+  const { library } = f.app;
+  const { admit } = library;
+  library.admit = async () => { library.admit = admit; throw new Error("The database is away"); };
+  t.mock.method(console, "error", () => {});
+  mine.write("One lost\n\nTwo");
+  mine.write("One lost\n\nTwo also");
+  await until("told", () => mine.notes.some(m => m.t === "refused") && mine.notes.some(m => m.t === "left"));
+  await wait(200);
+  assert.equal(mine.saved, 0);
+  // Entering again brings both.
+  const back = await a.enter(id, mine);
+  await until("there", () => hers.text() === "One lost\n\nTwo also");
+  await until("saved", () => back.saved === back.count);
+});
+
+test("a seat whose old connection is half open is taken over, and only by its own person", async t => {
+  const { f, mia, id, mine } = await two(t);
+  const old = await connect(f, mia), fresh = await connect(f, mia);
+  const seat = randomUUID();
+  const answer = async who => { await until("an answer", () => who.heard.some(m => m.to === seat)); return who.heard.find(m => m.to === seat).t; };
+  old.say({ t: "enter", item: id, seat });
+  assert.equal(await answer(old), "room");
+  old.ws._socket.pause();
+  fresh.say({ t: "enter", item: id, seat });
+  assert.equal(await answer(fresh), "room");
+  const other = await connect(f, f.owner);
+  other.say({ t: "enter", item: id, seat });
+  assert.equal(await answer(other), "refused");
+  assert.ok(mine.people.has(seat));
+  old.ws.terminate();
+});
+
+test("a seat that fell silent is told, and nobody is announced who did not get in", async t => {
+  const { f, mia, id, mine } = await two(t, "One", { ...quick, seat: 100, ping: 40 });
+  await wait(300);
+  mine.write("One typed");
+  await until("told", () => mine.notes.some(m => m.t === "left"));
+  assert.equal(mine.saved, 0);
+  const again = await connect(f, mia);
+  const seat = randomUUID();
+  again.say({ t: "enter", item: id, seat, epoch: mine.epoch, vector: "////////" });
+  await until("refused", () => again.heard.some(m => m.t === "refused"));
+  assert.ok(!mine.people.has(seat));
+});
+
+test("a room nobody got into ends, also where its page is refused", async t => {
+  const { f, mia, id, mine, hers } = await two(t);
+  const { item } = await f.owner.ask("create", { kind: "page", title: "Left", body: "x" });
+  const { library } = f.app;
+  const { open } = library;
+  library.open = async (...args) => { const found = await open(...args); await wait(60); return found; };
+  const gone = await connect(f, mia);
+  gone.say({ t: "enter", item: item.id, seat: randomUUID() });
+  await wait(20);
+  gone.ws.terminate();
+  await wait(100);
+  await until("ended", () => !f.app.live.past(f.workspace, item.id, 1));
+  // A letter no document may hold does not keep the others' words out.
+  hers.doc.transact(() => hers.doc.getXmlFragment("page").get(0).get(0).insert(0, "\0"), "me");
+  await until("there", () => mine.text().includes("\0"));
+  mine.write(mine.text().replace("Two", "Two, for hours"));
+  await until("saved", () => mine.saved === mine.count);
+  assert.equal((await saved(f, id)).body, "One\n\nTwo, for hours\n\nThree");
+  mine.leave();
+  hers.leave();
+  await until("ended too", () => !f.app.live.past(f.workspace, id, 1));
+});
+
+test("words the room took are not added again from a draft", async t => {
+  const { f, id, mia, mine, hers, b } = await two(t, "One\n\nTwo");
+  hers.write("One\n\nTwo\n\nHello wor");
+  await until("there", () => mine.text().includes("Hello wor"));
+  b.ws.terminate();
+  const draft = { id, revision: 1, title: "Plan", body: "One\n\nTwo\n\nHello world", base: { title: "Plan", body: "One\n\nTwo" }, written: [["Hello world", Date.now()]], now: Date.now(), seat: hers.seat, count: 2 };
+  assert.deepEqual(await mia.ask("catchUp", { ...draft, held: 0 }), { held: 1 });
+  const answer = await mia.ask("catchUp", { ...draft, held: 1, base: { title: "Plan", body: "One\n\nTwo\n\nHello wor" } });
+  assert.equal(answer.item.body, "One\n\nTwo\n\nHello world");
+  // Its answer was lost, so it is sent once more.
+  assert.deepEqual(await mia.ask("catchUp", { ...draft, held: 1 }), { held: 2 });
+});
+
+test("the latest of one paragraph is judged by when it was typed, not by the sitting's last save", async t => {
+  const { f, id, mia, mine, hers } = await two(t);
+  hers.leave();
+  mine.write("One\n\nTwo, early\n\nThree");
+  await until("saved", () => mine.saved === mine.count);
+  await wait(30);
+  const at = Date.now();
+  await wait(30);
+  mine.write("One\n\nTwo, early\n\nThree, late");
+  await until("saved", () => mine.saved === mine.count);
+  mine.leave();
+  await until("ended", () => !f.app.live.past(f.workspace, id, 1));
+  const { item } = await mia.ask("catchUp", { id, revision: 1, base: { title: "Plan", body: "One\n\nTwo\n\nThree" }, title: "Plan", body: "One\n\nTwo, by Mia\n\nThree",
+    written: [["Two, by Mia", at]], now: Date.now() });
+  assert.equal(item.body, "One\n\nTwo, by Mia\n\nThree, late");
+});
+
+test("a page typed past what the rich editor holds becomes its source", async t => {
+  const { mine, hers } = await two(t, "Start");
+  mine.write(Array.from({ length: 2100 }, (_, i) => `Line ${i}`).join("\n\n"));
+  await until("both in source", () => mine.form === "source" && hers.form === "source" && mine.ready && hers.ready);
+  assert.equal(hers.text(), mine.text());
+});
+
+test("a reader that stops reading is let go of", async t => {
+  const { f, mia, id, mine } = await two(t, "<b>One</b>", { ...quick, ping: 100, seat: 60000 });
+  const stuck = await connect(f, mia);
+  const seat = randomUUID();
+  stuck.say({ t: "enter", item: id, seat });
+  await until("in", () => mine.people.has(seat));
+  stuck.ws._socket.pause();
+  for (let i = 0; i < 60 && mine.people.has(seat); i++) {
+    mine.write(`<b>One</b> ${String(i % 10).repeat(900_000)}`);
+    await wait(20);
+  }
+  await until("gone", () => !mine.people.has(seat));
+});
+
+test("closing the service refuses and ends every connection", async t => {
+  const { f, mia, a, b } = await two(t);
+  const { live } = f.app;
+  const { close } = live;
+  let late;
+  live.close = async () => { await close(); late = await connect(f, mia).catch(() => ({ status: 0 })); };
+  const done = f.app.close();
+  await until("ended", () => a.closed && b.closed);
+  await done;
+  assert.notEqual(late?.status, 101);
+});
+
+test("a person removed while saying hello hears nothing", async t => {
+  const { f, mia, mine } = await two(t);
+  const { library } = f.app;
+  const { admit } = library;
+  library.admit = async (...args) => { const found = await admit(...args); await wait(100); return found; };
+  const late = await connect(f, mia);
+  await wait(40);
+  await f.store.run('DELETE FROM members WHERE workspace=? AND "user"=?', f.workspace, mia.id);
+  await f.app.live.recheck(f.workspace);
+  await until("closed", () => late.closed);
+  assert.ok(!late.heard.some(m => m.t === "hello"));
+  mine.write("One secret");
+  await wait(100);
+  assert.ok(!JSON.stringify(late.heard).includes("secret"));
 });
