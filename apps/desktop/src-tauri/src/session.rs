@@ -234,6 +234,7 @@ fn respawn_needed(
 /// (a promptless `init`) to do so, while a `local_bash` task may never end.
 #[derive(Debug, Default)]
 pub struct StatusTracker {
+    requester: Option<crate::orchestration::inbox::Requester>,
     metrics: product_metrics::Turn,
     status: SessionStatus,
     /// An `init` opened a model call that no `result` has closed yet.
@@ -317,6 +318,7 @@ impl StatusTracker {
             // poll loop kept the Stop button, the indicator and the completion
             // notice hanging until the reader clicked Stop.
             AgentEventPayload::TurnCompleted { auth_failed, .. } => {
+                self.requester = None;
                 self.model_call_open = false;
                 self.epoch += 1;
                 self.auth_failed = *auth_failed;
@@ -2004,6 +2006,14 @@ impl SessionManager {
         prompt: &str,
         sender: Option<MessageSender>,
     ) -> Result<carbon_proto::DeliverySummary> {
+        self.accept_inbox_from(receipt, prompt, sender, None).await
+    }
+
+    /// The requester is supplied by Board, independently of the prompt text.
+    pub(crate) async fn accept_inbox_from(
+        &self, receipt: &carbon_proto::OperationReceipt, prompt: &str, sender: Option<MessageSender>,
+        requester: Option<crate::orchestration::inbox::Requester>,
+    ) -> Result<carbon_proto::DeliverySummary> {
         let slot = self.slot(&receipt.session_id).await;
         let _guard = slot.lock().await;
         get_session_index_item(&receipt.session_id).await?.context("the recipient no longer exists")?;
@@ -2011,7 +2021,7 @@ impl SessionManager {
             bail!("that Atom is moving to another machine; read ../roster.md or ask the user where it went");
         }
         let _fence = crate::orchestration::tasks::acceptance(&receipt.session_id, &receipt.operation_id).await?;
-        crate::orchestration::inbox::accept(receipt, prompt, sender).await
+        crate::orchestration::inbox::accept_from(receipt, prompt, sender, requester).await
     }
 
     /// Fence the recovery button against another send or a newer interruption.
@@ -2026,6 +2036,15 @@ impl SessionManager {
         let visible = crate::recovery::list_work_recovery(Some(session_id.into())).await?;
         crate::recovery::check_resume(&item, id, &visible)?;
         crate::recovery::accept_continuation(session_id, operation_id, crate::recovery::CONTINUATION).await
+    }
+
+    /// Capture the current turn's author before a delegated job waits for capacity.
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    pub(crate) async fn requester(&self, id: &str) -> Option<crate::orchestration::inbox::Requester> {
+        let slot = self.existing(id).await?;
+        let status = slot.lock().await.as_ref()?.status.clone();
+        let requester = status.lock().await.requester.clone();
+        requester
     }
 
     /// Retrying mail shares the slot and task cancellation fence with ordinary acceptance.
@@ -3288,8 +3307,12 @@ impl Session {
     ) -> Result<()> {
         // A fast child can finish before its write is acknowledged.
         let metrics = product_metrics::Turn::claim();
-        if metrics.is_human() {
-            self.status.lock().await.metrics = metrics;
+        {
+            let mut status = self.status.lock().await;
+            status.requester = dispatch.as_ref().and_then(|d| d.requester()).cloned();
+            if metrics.is_human() {
+                status.metrics = metrics;
+            }
         }
         let delivered = deliver_prompt(
             &self.id,
@@ -3312,7 +3335,9 @@ impl Session {
         let (_, runs, interruption_id) = match delivered {
             Ok(delivery) => delivery,
             Err(error) => {
-                self.status.lock().await.metrics.delivery_failed();
+                let mut status = self.status.lock().await;
+                status.requester = None;
+                status.metrics.delivery_failed();
                 return Err(error);
             }
         };
@@ -5672,6 +5697,17 @@ mod tests {
             !respawn_needed(true, true, true, true),
             "nothing replaces a child mid-turn"
         );
+    }
+
+    #[test]
+    fn the_requester_stays_with_one_turn_only() {
+        let mut tracker = StatusTracker::default();
+        tracker.on_send();
+        tracker.requester = Some(crate::orchestration::inbox::Requester {
+            name: "Lin".into(), handle: None, scope: None,
+        });
+        tracker.on_event(&turn_completed());
+        assert!(tracker.requester.is_none());
     }
 
     /// What makes a logged-out session curable without restarting the app. The

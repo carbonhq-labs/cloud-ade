@@ -46,6 +46,8 @@ pub(crate) struct Route {
 struct Pending {
     id: String,
     owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requester: Option<inbox::Requester>,
     fingerprint: String,
     create: CreateSession,
     ceiling: Option<Ceiling>,
@@ -74,6 +76,8 @@ impl Pending {
 
 #[derive(Serialize, Deserialize)]
 struct Started {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requester: Option<inbox::Requester>,
     payload: String,
     fingerprint: String,
     route: Route,
@@ -133,9 +137,11 @@ pub(crate) async fn list(owner: String) -> Result<serde_json::Value, Fail> {
     })).collect::<Vec<_>>();
     let routes = queue.started.get(&owner).into_iter().flat_map(|m| m.values())
         .map(|s| (&s.session, &s.route)).collect::<BTreeMap<_,_>>();
+    let requesters = queue.started.get(&owner).into_iter().flat_map(|m| m.values())
+        .filter_map(|s| Some((&s.session, s.requester.as_ref()?))).collect::<BTreeMap<_,_>>();
     let machines = machines::load().await.into_iter().filter(|m| !m.off)
         .map(|m| json!({"id": m.id, "name": m.name})).collect::<Vec<_>>();
-    Ok(json!({ "pending": pending, "routes": routes, "machines": machines }))
+    Ok(json!({ "pending": pending, "routes": routes, "requesters": requesters, "machines": machines }))
 }
 
 pub(crate) async fn decide(owner: String, id: String, action: String, route: Option<Route>, machine: Option<String>) -> Result<(), Fail> {
@@ -356,6 +362,7 @@ async fn finish(job: &mut Pending, response: Response) -> Result<Response> {
     edit(|q| {
         q.pending.retain(|j| j.key() != job.key());
         q.started.entry(job.owner.clone()).or_default().insert(job.id.clone(), Started {
+            requester: job.requester.clone(),
             payload: receipts::fingerprint(&Request::CreateSession(job.create.clone()))?,
             fingerprint: job.fingerprint.clone(), route, session: session.clone(), active: true,
         });
@@ -464,6 +471,7 @@ pub(super) async fn submit(request: &Request, app: &Sink, ceiling: Option<&Ceili
     let id = create.request_id.get_or_insert_with(|| uuid::Uuid::now_v7().to_string()).clone();
     ensure!(!id.trim().is_empty() && id.len() <= 256 && !id.chars().any(char::is_control), "Invalid request ID.");
     let fingerprint = receipts::fingerprint(&(target, &create))?;
+    let requester = manager().requester(owner).await;
     let _guard = lock(owner).await;
     let queue = read().await?;
     if let Some(existing) = queue.pending.iter().find(|j| j.key() == (owner, &id)) {
@@ -506,7 +514,7 @@ pub(super) async fn submit(request: &Request, app: &Sink, ceiling: Option<&Ceili
         None => rules.machine,
     };
     let pending = Pending {
-        id, owner: owner.to_owned(), fingerprint, create, machine, automatic, ceiling: ceiling.cloned(), route: None,
+        id, owner: owner.to_owned(), requester, fingerprint, create, machine, automatic, ceiling: ceiling.cloned(), route: None,
         reason: "Waiting for capacity".into(), approved: false, submitted: false, failed: false, wait: false,
     };
     edit(|q| { q.pending.push(pending.clone()); Ok(()) }).await?;

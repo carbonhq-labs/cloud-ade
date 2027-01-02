@@ -6,7 +6,8 @@ import type { Harness } from "@/types/events";
 
 type Route = { machine: string; harness: Harness; paid: boolean; account: string; plan: string };
 export type Pending = { id: string; title: string; project: string; machine: string | null; reason: string; submitted: boolean; failed: boolean; approval: boolean; route?: Route };
-type Queue = { pending: Pending[]; routes: Record<string, Route>; machines: { id: string; name: string }[] };
+type Requester = { name: string; handle: string | null; scope: string | null };
+type Queue = { requesters?: Record<string, Requester>; pending: Pending[]; routes: Record<string, Route>; machines: { id: string; name: string }[] };
 const empty: Queue = { pending: [], routes: {}, machines: [] };
 
 export function useAtomPool(atom?: Atom) {

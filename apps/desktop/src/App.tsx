@@ -4627,7 +4627,8 @@ function App() {
     <AppearanceSync owner={cloudOverview?.user.id ?? ""} />
     <DiffWorkerPool pair={codeThemePair} enabled={!demoUI}>
     <WorkspacePreview value={previewUI}>
-    <WorkspaceData value={{ work, act: demoUI ? undefined : atoms.act, pool: demoUI ? undefined : pool, items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, machineProjects, status: statusBySession,
+    <WorkspaceData value={{ work, userProfile, accountName: cloudOverview?.user.name, board: boardOverview.data,
+      act: demoUI ? undefined : atoms.act, pool: demoUI ? undefined : pool, items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, machineProjects, status: statusBySession,
       modelLabel: item => canvasModelFor(serverOfPath(item.cwd), item).model?.label ?? item.model,
       prFor: prMarks.prFor, pullOwner, pulls: requested && !focused ? [] : orderedPulls, selected: selectedSessionId, files: changesData.changes?.files.map(f => f.path) ?? [], error: setError }}>
     <PreviewNavigation value={openPreviewThread}>

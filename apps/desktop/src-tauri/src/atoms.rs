@@ -778,7 +778,9 @@ fn sender(atom: &Atom, title: &str) -> MessageSender {
 /// turn, and a server stopping then loses it while the check's hash, saved as
 /// sent, hides the change from every later run. `occurrence` names this run, so
 /// a retry of it is recognised rather than sent twice.
-async fn deliver(session_id: &str, prompt: &str, from: &str, id: &str) -> Result<()> {
+async fn deliver(
+    session_id: &str, prompt: &str, from: &str, id: &str, requester: Option<crate::orchestration::inbox::Requester>,
+) -> Result<()> {
     store::get_session_index_item(session_id)
         .await?
         .context("This Atom's chat is gone. Reset it to start a new one.")?;
@@ -790,7 +792,7 @@ async fn deliver(session_id: &str, prompt: &str, from: &str, id: &str) -> Result
     };
     let sender = MessageSender { session_id: session_id.to_owned(), title: from.to_owned(), machine: None };
     session::manager()
-        .accept_inbox(&receipt, &format!("[{from}]\n\n{prompt}"), Some(sender))
+        .accept_inbox_from(&receipt, &format!("[{from}]\n\n{prompt}"), Some(sender), requester)
         .await?;
     Ok(())
 }
@@ -1294,7 +1296,7 @@ async fn fire_snapshot(service: &Service, atom_id: &str, session_id: &str, routi
             ));
         }
         let occurrence = format!("{routine_id}-{}", Utc::now().timestamp_millis());
-        deliver(session_id, &prompt, &format!("Routine: {}", routine.spec.name), &format!("atom-routine-{occurrence}")).await?;
+        deliver(session_id, &prompt, &format!("Routine: {}", routine.spec.name), &format!("atom-routine-{occurrence}"), None).await?;
         Ok((Outcome::Sent, None, new_hash))
     }
     .await;

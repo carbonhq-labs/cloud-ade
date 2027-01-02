@@ -19,7 +19,7 @@ import { DotsOutline18 } from "../icons/nucleo/DotsOutline18";
 import { PreviewNavigation, useWorkspacePreview } from "../WorkspacePreview";
 import ConversationLibrary from "../atoms/ConversationLibrary";
 import { WorkspaceData } from "./data";
-import { groups, workSummary } from "./atomWork";
+import { CLOUD_GROUP, groups, machineGroup, workSummary } from "./atomWork";
 import { ThreadActivity } from "./ThreadActivity";
 import type { Pending, useAtomPool } from "./useAtomPool";
 
@@ -104,7 +104,7 @@ export function Navigation({ pool, controls }: { pool: Pool; controls?: ReactNod
     </div>
     {pool.error && <p role="alert" className="p-2 text-xs text-destructive">{pool.error}</p>}
     {pool.machine && <Button variant="secondary" size="xs" className="mt-2 self-start" onClick={() => pool.show()}>
-      {serverName(pool.machine)} {pool.harness}<X/></Button>}
+      {pool.machine === CLOUD_GROUP ? tr("Cloud") : serverName(pool.machine)} {pool.harness}<X/></Button>}
   </>;
 }
 
@@ -181,19 +181,22 @@ function Machines({ pool, threads, atom }: { pool: Pool; threads: Thread[]; atom
   const servers = useServers();
   const { work } = useContext(WorkspaceData)!;
   const ids = [...new Set([atomServer(atom), LOCAL, ...servers.filter(s => s.on).map(s => s.id), ...threads.map(t => serverOfPath(t.cwd))])];
+  const connected = ids.filter(serverConnected);
+  const online = new Set(connected.map(machineGroup));
+  const machines = new Set(ids.map(machineGroup));
   return <div className="atom-thread-tools">
     <h3>{tr("Machines")}</h3>
-    {ids.map(id => {
-      const Icon = id === LOCAL ? Laptop : id.startsWith("cloud-") ? Cloud : Server;
-      const rows = threads.filter(t => serverOfPath(t.cwd) === id);
+    {[...machines].map(id => {
+      const Icon = id === LOCAL ? Laptop : id === CLOUD_GROUP ? Cloud : Server;
+      const rows = threads.filter(t => machineGroup(serverOfPath(t.cwd)) === id);
       return <button key={id} className="atom-machine-row" onClick={() => pool.show("All", id)}>
-        <Icon size={15}/><span className="grow">{serverName(id)}
-          <small>{serverConnected(id) ? tr("Connected") : tr("Offline")}</small></span>
+        <Icon size={15}/><span className="grow">{id === CLOUD_GROUP ? tr("Cloud") : serverName(id)}
+          <small>{online.has(id) ? tr("Connected") : tr("Offline")}</small></span>
         <small>{rows.filter(t => work?.get(t.sessionId)?.group === "Running").length} {tr("running")} · {rows.length} {tr("total")}</small><ChevronRight size={13}/>
       </button>;
     })}
     <h3>{tr("Subscriptions")}</h3>
-    {ids.filter(serverConnected).map(id => <Usage key={id} server={id} pool={pool}/>)}
+    {connected.map(id => <Usage key={id} server={id} pool={pool}/>)}
   </div>;
 }
 

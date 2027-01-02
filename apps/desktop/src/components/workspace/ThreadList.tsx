@@ -88,7 +88,7 @@ export function ThreadList({ detail, grouping, threads, projects, busy, stopped,
           <button className={`flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md px-2 text-left ${compact ? "h-8" : "h-11"}`}
             onClick={() => select(thread)}>
             <span className="flex h-5 w-full items-center gap-2">
-              <OwnerAvatar />
+              <OwnerAvatar sessionId={id} />
               <span className="managed-title thread-fade min-w-0 flex-1 text-ui leading-5">{title}</span>
               <span className="w-14 shrink-0 text-right text-xs group-hover/managed:hidden group-focus-within/managed:hidden">
                 {busy(thread) ? <ThreadActivity sessionId={id} label={tr("Working")} /> : <RowAge iso={thread.modified} />}

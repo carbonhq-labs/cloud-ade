@@ -1,5 +1,15 @@
 import type { SessionIndexItem as Thread, SessionStatus } from "@/types/events";
 
+// Cloud allocates one server per session. Only the Machines view groups them.
+export const CLOUD_GROUP = "cloud-";
+export function machineGroup(server: string) {
+  return server.startsWith(CLOUD_GROUP) ? CLOUD_GROUP : server;
+}
+
+export function matchesMachine(filter: string, server?: string | null) {
+  return !filter || filter === server || (server != null && filter === machineGroup(server));
+}
+
 export const groups = ["Blocked", "Queued", "Running", "Finished", "Stopped", "Offline"] as const;
 export type Group = typeof groups[number];
 export type Work = {

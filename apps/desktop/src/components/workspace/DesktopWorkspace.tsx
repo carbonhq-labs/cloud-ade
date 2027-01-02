@@ -5,7 +5,7 @@ import { useContext, useEffect, useEffectEvent, useMemo, useState, type Componen
 import { ArrowUpRight, Cloud, FolderMinus, Laptop, Server, Send, Square, UserRoundX } from "lucide-react";
 import { Navigation, QueueRow, ToolPanel, ThreadHeader, AtomStatus } from "./AtomThreads";
 import { DropdownMenuItem } from "../ui/dropdown-menu";
-import { groups } from "./atomWork";
+import { groups, matchesMachine } from "./atomWork";
 import { PreviewNavigation, WorkspacePreview, type PreviewHomeRowProps, type PreviewSearchProps } from "@/components/WorkspacePreview";
 import { ThreadPull } from "@/components/sidebar/ThreadContent";
 import { WorkspaceHomeRow } from "./WorkspaceHomeRow";
@@ -129,20 +129,21 @@ function ThreadPanel({ sessionId, status: rowStatus, grouping, onOpen, onArchive
   const busy = (t: Thread) => (status[t.sessionId] ?? t.status) === "in_progress";
   if (pool && !current && pool.tab !== "Threads") return <ToolPanel atom={atom!} pool={pool} threads={list}/>;
   if (pool) grouping = {
-    pending: (group, term, project) => pool.pending.filter(job =>
-      group === (job.approval || job.failed ? "Blocked" : "Queued") &&
-      (!project || job.project === project) &&
-      (!pool.machine || (job.route?.machine === "home" ? pool.server : job.route?.machine) === pool.machine) &&
-      (!pool.harness || job.route?.harness === pool.harness) &&
-      [job.title, job.reason, job.route?.plan, job.project].join(" ").toLowerCase().includes(term)
-    ).map(job => <QueueRow key={job.id} job={job} pool={pool}/>),
+    pending: (group, term, project) => pool.pending.filter(job => {
+      const target = job.route?.machine ?? job.machine;
+      return group === (job.approval || job.failed ? "Blocked" : "Queued") &&
+        (!project || job.project === project) &&
+        matchesMachine(pool.machine, target === "home" ? pool.server : target) &&
+        (!pool.harness || job.route?.harness === pool.harness) &&
+        [job.title, job.reason, job.route?.plan, job.project].join(" ").toLowerCase().includes(term);
+    }).map(job => <QueueRow key={job.id} job={job} pool={pool}/>),
     order: groups, tools: controls => <Navigation pool={pool} controls={controls}/>,
     name: t => data.work?.get(t.sessionId)?.group ?? "Finished",
     selected: pool.group, select: name => pool.show(name, pool.machine, pool.harness),
     search: t => [serverName(serverOfPath(t.cwd)), t.harness, data.modelLabel(t), pool.routes[t.sessionId]?.plan].join(" "),
     priority: { name: "Blocked", jumpLabel: tr("Jump to blocked threads") },
   };
-  const threads = pool?.machine ? list.filter(t => serverOfPath(t.cwd) === pool.machine && (!pool.harness || t.harness === pool.harness)) : list;
+  const threads = pool?.machine ? list.filter(t => matchesMachine(pool.machine, serverOfPath(t.cwd)) && (!pool.harness || t.harness === pool.harness)) : list;
   const mark = (t: Thread) => prFor(t.projectPath, sessionBranch(t));
   const detail = current && <>
     {pool && <ThreadHeader item={current} changes={() => open(current.sessionId, "changes")} menu={<>
