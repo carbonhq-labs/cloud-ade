@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeDeck, mergeMarkdown, movedCaret } from "./mergeDocument";
+import { mergeMarkdown, movedCaret } from "./mergeDocument";
 
 const base = "# Plan\n\nFirst paragraph.\n\nSecond paragraph.\n\n- one\n- two\n- three\n";
 
@@ -53,20 +53,6 @@ describe("mergeMarkdown", () => {
   });
   it("starts from an empty Page", () => {
     expect(mergeMarkdown("", "Mine.", "Theirs.")).toBe("Theirs.\n\nMine.");
-  });
-});
-
-describe("mergeDeck", () => {
-  const slide = (id: string, title: string) => ({ id, title });
-  const deck = (slides: unknown[], rest = {}) => JSON.stringify({ name: "Deck", ...rest, slides });
-  const start = deck([slide("a", "A"), slide("b", "B"), slide("c", "C")]);
-  it("keeps edits to different slides, and a new theme", () => {
-    const merged = mergeDeck(start, deck([slide("a", "mine"), slide("b", "B"), slide("c", "C")]), deck([slide("a", "A"), slide("b", "theirs"), slide("c", "C"), slide("d", "D")], { theme: "ink" }));
-    expect(JSON.parse(merged!)).toEqual({ name: "Deck", theme: "ink", slides: [slide("a", "mine"), slide("b", "theirs"), slide("c", "C"), slide("d", "D")] });
-  });
-  it("asks about one slide changed twice, or moved twice", () => {
-    expect(mergeDeck(start, deck([slide("a", "mine"), slide("b", "B"), slide("c", "C")]), deck([slide("a", "theirs"), slide("b", "B"), slide("c", "C")]))).toBeNull();
-    expect(mergeDeck(start, deck([slide("b", "B"), slide("c", "C"), slide("a", "A")]), deck([slide("b", "B"), slide("a", "A"), slide("c", "C")]))).toBeNull();
   });
 });
 

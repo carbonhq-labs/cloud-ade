@@ -6,7 +6,9 @@ vi.mock("@/lib/transport", () => ({ listen: vi.fn(async () => () => {}), invoke:
 import { LivePage, type LiveHost, type PageBase, type Unsent } from "./livePage";
 import type { Line, Rec, Said, Seat } from "./liveSpaces";
 import { pageVersion } from "../../../cloud/pageForm.mjs";
+import { textOf } from "../../../cloud/itemText.mjs";
 import { writePage } from "../../../cloud/pageFormat.mjs";
+import { SharedDeck } from "./liveDeck";
 // @ts-expect-error The service's own fixture, which has no types.
 import { setup } from "../../../cloud/spacesFixture.mjs";
 
@@ -57,10 +59,10 @@ class Wire implements Line {
   }
 }
 
-async function room(body: string, timing: Record<string, number> = {}) {
+async function room(body: string, timing: Record<string, number> = {}, kind = "page") {
   const f = await setup({ after: onTestFinished }, undefined, { ...quick, ...timing });
   const mia = await f.join("Mia");
-  const { item } = await f.owner.ask("create", { kind: "page", title: "Plan", body });
+  const { item } = await f.owner.ask("create", { kind, title: "Plan", body });
   const open = async (person: { id: string; ask(command: string, data: Rec): Promise<Rec> } & Rec, kept: Unsent | null = null, connected = true) => {
     const wire = new Wire(f.base.replace("http", "ws") + "/spaces/live", person as never, f.workspace);
     const seen = { title: "", markdown: "", unsent: null as Unsent | null, error: null as string | null, closed: "" };
@@ -77,7 +79,7 @@ async function room(body: string, timing: Record<string, number> = {}) {
       },
       failed(error) { seen.error = error; },
       closed(message) { seen.closed = message; },
-    }, base, kept);
+    }, base, kept, textOf(kind));
     onTestFinished(() => page.close());
     if (connected) await wire.connect();
     page.open();
@@ -409,5 +411,163 @@ describe("a page out of its room", () => {
     const page = make(base("One"), { changed });
     for (let i = 1; i <= 50; i++) { writePage(page.doc, "rich", `One ${"x".repeat(i)}`, "room"); await vi.advanceTimersByTimeAsync(200); }
     expect(changed.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("slides open in two windows", () => {
+  const start = { name: "Pilot", slides: [{ id: "one", title: "Opening" }, { id: "two", title: "Results", items: ["First", "Second"] }] };
+  type Text = { title: string; id: string; items?: string[]; subtitle?: string };
+  const textOn = (page: LivePage) => JSON.parse(page.text()) as { name: string; slides: Text[] };
+  /// What the canvas does: holds one field open, says each frame what it would make of the deck, and then saves it.
+  const desk = (page: LivePage) => {
+    const shared = new SharedDeck(page);
+    const canvas = { editingPath: null as string | null };
+    const root = { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
+    shared.attach({ canvas, root } as never);
+    onTestFinished(() => shared.stop());
+    const { session } = shared;
+    const type = (path: string, value: string) => {
+      canvas.editingPath = path;
+      const deck = structuredClone(session.presentation) as Rec;
+      const keys = path.split(".");
+      (keys.slice(0, -1).reduce((at, key) => at[key] as Rec, deck))[keys.at(-1)!] = value;
+      shared.drafted(deck);
+    };
+    const enter = (path: string, value: string) => { type(path, value); session.set(path, value); canvas.editingPath = null; shared.committed(); };
+    const escape = () => { canvas.editingPath = null; shared.cancelled(); };
+    return { shared, session, type, enter, escape, title: (index: number) => session.get(`slides.${index}.title`) };
+  };
+  const two = async () => {
+    const made = await room(JSON.stringify(start), {}, "slides");
+    const [a, b] = [await made.open(made.f.owner), await made.open(made.mia)];
+    return { ...made, a, b, left: desk(a.page), right: desk(b.page) };
+  };
+
+  it("shows letters before the field is left, and saves the deck and its name", async () => {
+    const { a, b, left, right, saved } = await two();
+    left.type("slides.0.title", "Opening now");
+    await until("the letters", () => right.title(0) === "Opening now");
+    expect(left.title(0)).toBe("Opening");
+    left.enter("slides.0.title", "Opening now.");
+    right.session.set("name", "Pilot two");
+    await settled(a.page, b.page);
+    await until("saved", async () => (await saved()).title === "Pilot two");
+    expect(JSON.parse((await saved()).body)).toMatchObject({ name: "Pilot two", slides: [{ title: "Opening now." }, { title: "Results" }] });
+    expect(a.page.title()).toBe("Pilot two");
+  });
+
+  it("keeps an open field while slides move and change around it", async () => {
+    const { a, b, left, right } = await two();
+    left.type("slides.1.title", "Results so far");
+    await until("the letters", () => right.title(1) === "Results so far");
+    right.enter("slides.1.items.0", "First by Mia");
+    await until("hers", () => left.session.get("slides.1.items.0") === "First by Mia");
+    expect(left.title(1)).toBe("Results");
+    right.session.applyPatch([{ op: "add", path: "/slides/0", value: { id: "zero", title: "Before" } }]);
+    await until("the new slide", () => textOn(a.page).slides.length === 3);
+    await pause(150);
+    // Its place would move, and the editor drops a field whose place does.
+    expect(left.session.get("slides.1.id")).toBe("two");
+    left.enter("slides.1.title", "Results so far!");
+    await until("caught up", () => left.session.get("slides.2.title") === "Results so far!");
+    await settled(a.page, b.page);
+    expect(textOn(b.page).slides.map(({ title }) => title)).toEqual(["Before", "Opening", "Results so far!"]);
+    expect(textOn(b.page).slides[2].items).toEqual(["First by Mia", "Second"]);
+  });
+
+  it("keeps the letters of two people in one field", async () => {
+    const { a, b, left, right } = await two();
+    left.type("slides.0.title", "The Opening");
+    right.type("slides.0.title", "Opening day");
+    await until("both", () => textOn(a.page).slides[0].title === "The Opening day" && textOn(b.page).slides[0].title === "The Opening day");
+    left.enter("slides.0.title", "The Opening!");
+    right.enter("slides.0.title", "Opening day.");
+    await settled(a.page, b.page);
+    const { title } = textOn(a.page).slides[0];
+    for (const part of ["The ", "Opening", "day", "!", "."]) expect(title).toContain(part);
+    await until("shown", () => left.title(0) === title && right.title(0) === title);
+  });
+
+  it("keeps both slides two people add at the same moment", async () => {
+    const { a, b, left, right } = await two();
+    const add = (desk: typeof left, title: string) => desk.session.applyPatch([{ op: "add", path: "/slides/2", value: { id: "slide-3", title } }]);
+    add(right, "Hers");
+    await until("sent", () => textOn(a.page).slides.length === 3);
+    // Before this editor shows hers, as its own new slide does.
+    add(left, "Mine");
+    left.type("slides.2.title", "Mine too");
+    await settled(a.page, b.page);
+    await until("both", () => textOn(b.page).slides.some(({ title }) => title === "Mine too"));
+    expect(textOn(b.page).slides.map(({ title }) => title).sort()).toEqual(["Hers", "Mine too", "Opening", "Results"]);
+    left.escape();
+    await until("shown", () => (left.session.presentation as typeof start).slides.length === 4 && (right.session.presentation as typeof start).slides.length === 4);
+    expect(textOn(a.page).slides.map(({ title }) => title).sort()).toEqual(["Hers", "Mine", "Opening", "Results"]);
+  });
+
+  it("takes back and redoes what was done here alone", async () => {
+    const { a, b, left, right } = await two();
+    expect(left.session.canUndo).toBe(false);
+    left.type("slides.0.title", "Ope");
+    await pause(100);
+    left.enter("slides.0.title", "Mine");
+    left.session.applyPatch([{ op: "remove", path: "/slides/1" }]);
+    right.enter("slides.0.subtitle", "Hers");
+    await until("hers", () => left.session.get("slides.0.subtitle") === "Hers");
+    expect(right.session.snapshot()).toMatchObject({ canUndo: true, undoDepth: 1 });
+    left.session.undo();
+    expect(left.session.get("slides.1.title")).toBe("Results");
+    left.session.undo();
+    expect([left.title(0), left.session.get("slides.0.subtitle"), left.session.canUndo]).toEqual(["Opening", "Hers", false]);
+    left.session.redo();
+    await settled(a.page, b.page);
+    await until("redone", () => right.title(0) === "Mine" && right.session.get("slides.1.title") === "Results");
+  });
+
+  it("leaves nothing of an edit that was dropped", async () => {
+    const { a, b, left, right } = await two();
+    left.type("slides.0.title", "Never mind");
+    await until("the letters", () => right.title(0) === "Never mind");
+    right.enter("slides.1.title", "Hers");
+    left.escape();
+    await until("gone", () => right.title(0) === "Opening" && left.title(1) === "Hers");
+    await settled(a.page, b.page);
+    expect([left.session.canUndo, left.session.canRedo]).toEqual([false, false]);
+  });
+
+  it("joins both sides after a long break, the latest staying where they clash", async () => {
+    const { a, b, left, right } = await two();
+    a.wire.cut();
+    left.enter("slides.0.title", "Offline");
+    left.enter("slides.1.items.0", "First offline");
+    await until("noted", () => a.seen.unsent?.markdown.includes("First offline"));
+    await pause(5);
+    right.enter("slides.0.title", "Later");
+    await until("saved", () => !b.page.unsent);
+    longAway(a.page);
+    await a.wire.connect();
+    await settled(a.page, b.page);
+    expect(textOn(a.page).slides).toMatchObject([{ title: "Later" }, { title: "Results", items: ["First offline", "Second"] }]);
+    await until("shown", () => left.title(0) === "Later");
+  });
+
+  it("goes back to an older version in every open window", async () => {
+    const { f, id, a, b, left, right } = await two();
+    const first = (await f.owner.ask("read", { id })).item as { revision: number };
+    left.enter("slides.0.title", "Changed");
+    await settled(a.page, b.page);
+    const now = (await f.owner.ask("read", { id })).item as { revision: number };
+    await f.owner.ask("restore", { id, revision: now.revision, version: first.revision });
+    await until("back", () => left.title(0) === "Opening" && right.title(0) === "Opening");
+    await settled(a.page, b.page);
+  });
+
+  it("shows an agent on the slide it changed, under its own name", async () => {
+    const { mia, id, a, left } = await two();
+    const { item } = await mia.ask("read", { id });
+    const deck = JSON.parse(item.body as string) as typeof start;
+    deck.slides[1].title = "From the agent";
+    await mia.ask("update", { id, revision: item.revision, body: JSON.stringify(deck), agent: "Claude" });
+    await until("its words", () => left.title(1) === "From the agent");
+    expect(a.page.people.find((person) => person.agent)).toMatchObject({ agent: "Claude", name: "Mia", state: { slide: "two" } });
   });
 });

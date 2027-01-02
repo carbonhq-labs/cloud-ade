@@ -1,10 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { translate } from "@/lib/i18n";
 import { listen, type ServerId } from "@/lib/transport";
-import { mergeDeck, mergeLatest, noteWritten, pick } from "@/lib/mergeDocument";
 import { workspaceOf } from "@/lib/spaceSession";
 import type { LivePage, Unsent } from "@/lib/livePage";
 import { lineTo } from "@/lib/liveSpaces";
+import { textOf } from "../../../cloud/itemText.mjs";
 import { catchUpPage, pageKey, readPage, setPageFavorite, updatePage, type LocatedPage, type Page, type PageTarget } from "@/lib/pages";
 
 export type PageDraft = {
@@ -26,8 +26,9 @@ type Entry = { state: PageDraft; kept?: boolean; live?: LivePage; openers: numbe
 const documents = new Map<string, Entry>();
 const STORAGE = "ade.pageDraft.";
 
-/// A Page of a workspace is edited together, in a room. A deck is still saved whole.
-export const isSharedPage = (page: LocatedPage<Page>) => workspaceOf(page.server) !== null && page.format !== "opf";
+/// A Page or deck of a workspace is edited together, in a room.
+export const isSharedPage = (page: PageTarget) => workspaceOf(page.server) !== null;
+const joinsOf = (page: LocatedPage<Page>) => textOf(page.format === "opf" ? "slides" : "page");
 const unsentOf = ({ base, title, markdown, written, titleAt }: PageDraft): Unsent => ({
   title, markdown, written: written ?? [], titleAt: titleAt ?? 0, base: { title: base.title, markdown: base.markdown, revision: base.revision },
 });
@@ -53,9 +54,8 @@ function entryFor(page: LocatedPage<Page>): Entry {
         const { title, markdown, revision } = saved.base;
         state = { ...draft, base: { ...page, title, markdown, revision }, favorite: page.favorite, projectPaths: page.projectPaths, error: null, conflict: false };
       } else {
-      const joined = saved.base.revision !== page.revision && joinDraft(draft, page);
-      state = joined ? { ...draft, ...joined }
-        : { ...draft, error: saved.base.revision !== page.revision ? "The saved Page changed while this draft was closed." : null, conflict: saved.base.revision !== page.revision };
+        const moved = saved.base.revision !== page.revision;
+        state = { ...draft, error: moved ? "The saved Page changed while this draft was closed." : null, conflict: moved };
       }
     }
   } catch { /* A draft remains usable when browser storage is unavailable. */ }
@@ -92,20 +92,6 @@ export function acceptPageSave(current: PageDraft, submitted: PageDraft, saved: 
     projectPaths: current.projectPaths === submitted.projectPaths ? saved.projectPaths : current.projectPaths,
     favorite: current.favorite === submitted.favorite ? saved.favorite : current.favorite,
     saving: false, error: null, conflict: false,
-  };
-}
-
-/// A workspace deck takes in a teammate's newer version around this draft. Null where both changed the same slide,
-/// and always for a Personal one, whose other writer is an agent the reader should hear about.
-export function joinDraft(draft: PageDraft, remote: LocatedPage<Page>): Partial<PageDraft> | null {
-  const { base } = draft;
-  if (!workspaceOf(remote.server) || remote.trashed || remote.format !== "opf") return null;
-  const title = pick(base.title, draft.title, remote.title);
-  const markdown = mergeDeck(base.markdown, draft.markdown, remote.markdown);
-  if (!title || markdown === null) return null;
-  return {
-    base: remote, title: title.value, markdown, projectPaths: remote.projectPaths,
-    favorite: draft.favorite === base.favorite ? remote.favorite : draft.favorite, error: null, conflict: false,
   };
 }
 
@@ -146,7 +132,7 @@ async function goLive(entry: Entry) {
       },
       failed: (error) => { if (entry.state.error !== error) publish(entry, { error, saving: false }); },
       closed: (error) => { publish(entry, { error, saving: false }); void refreshPageDraft(target); },
-    }, text, dirty ? unsentOf(entry.state) : null);
+    }, text, dirty ? unsentOf(entry.state) : null, joinsOf(base));
     publish(entry, {});
   }
   if (entry.openers) entry.live?.open();
@@ -168,7 +154,7 @@ export function editPageDraft(target: PageTarget, changes: Partial<Pick<PageDraf
     return;
   }
   const noted = isSharedPage(entry.state.base) && changes.markdown !== undefined
-    && { written: [...noteWritten(new Map(entry.state.written), entry.state.markdown, changes.markdown, Date.now())] };
+    && { written: [...joinsOf(entry.state.base).noteWritten(new Map(entry.state.written), entry.state.markdown, changes.markdown, Date.now())] };
   publish(entry, { ...changes, ...noted, ...(changes.title !== undefined && { titleAt: Date.now() }), ...(changes.markdown !== undefined ? { pending: false } : {}) });
   clearTimeout(entry.timer);
   entry.timer = setTimeout(() => {
@@ -200,18 +186,16 @@ export async function savePageDraft(target: PageTarget): Promise<void> {
       const accepted = acceptPageSave(entry.state, submitted, saved);
       if (shared) {
         // The service answers with others' edits in it, which belong under what was typed during the call.
-        const mine = noteWritten(new Map(), submitted.markdown, entry.state.markdown, Date.now());
-        accepted.markdown = mergeLatest(submitted.markdown, entry.state.markdown, saved.markdown, { mine, theirs: new Map() });
+        const joins = joinsOf(submitted.base);
+        const mine = joins.noteWritten(new Map(), submitted.markdown, entry.state.markdown, Date.now());
+        accepted.markdown = joins.mergeLatest(submitted.markdown, entry.state.markdown, saved.markdown, { mine, theirs: new Map() });
         accepted.written = [...mine];
       }
       publish(entry, accepted);
     } catch (reason) {
       const error = String(reason);
       const conflict = /conflict/i.test(error);
-      const remote = conflict && workspaceOf(target.server) ? await readPage(target).catch(() => null) : null;
-      // Keys still on their way to Markdown would be lost in a join, so their own save tries again.
-      if (remote && entry.state.pending) publish(entry, { saving: false });
-      else publish(entry, { saving: false, error, conflict, ...(remote && joinDraft(entry.state, remote)) });
+      publish(entry, { saving: false, error, conflict });
     } finally {
       entry.flight = undefined;
       persist(entry);
@@ -241,9 +225,7 @@ export async function refreshPageDraft(target: PageTarget) {
     if (entry.flight || remote.revision <= entry.state.base.revision) return;
     if (entry.state.pending && workspaceOf(target.server)) { entry.refreshAfterSave = true; return; }
     if (entry.state.dirty && isSharedPage(remote)) return void savePageDraft(target);
-    const joined = entry.state.dirty && !entry.state.conflict ? joinDraft(entry.state, remote) : null;
-    if (joined) { publish(entry, joined); void savePageDraft(target); }
-    else if (entry.state.dirty) publish(entry, { conflict: true, error: "This Page changed elsewhere. Your draft is kept." });
+    if (entry.state.dirty) publish(entry, { conflict: true, error: "This Page changed elsewhere. Your draft is kept." });
     else publish(entry, clean(remote));
   } catch (reason) { publish(entry, { error: String(reason) }); }
 }

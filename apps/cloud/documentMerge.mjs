@@ -40,7 +40,7 @@ function blocksOf(markdown) {
 }
 
 /** What `next` did to `base`, as stretches replaced. */
-function hunksOf(base, next) {
+export function hunksOf(base, next) {
   const hunks = [];
   compare(base, next, 0, base.length, 0, next.length, hunks);
   return hunks;
@@ -104,7 +104,7 @@ export function growing(list) {
  * Both sides' changes in one order, or null where they replaced the same thing differently. A step's `also` is
  * where theirs has the same change as mine. `later(mine, theirs)` settles a clash by naming the side to keep.
  */
-function mergeOrder(base, mine, theirs, later) {
+export function mergeOrder(base, mine, theirs, later) {
   let a = hunksOf(base, mine);
   let b = hunksOf(base, theirs);
   if (later) [a, b] = [a, b].map((hunks) => hunks.flatMap(apart));
@@ -295,34 +295,6 @@ function unchanged(base, next) {
     shift += hunk.put.length - (hunk.to - hunk.from);
   }
   return found;
-}
-
-const stable = (value) => JSON.stringify(value, (_key, inner) =>
-  inner && typeof inner === "object" && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1))) : inner) ?? "";
-
-/** Joins two edits of one deck, slide by slide. Null when both changed the same slide. */
-export function mergeDeck(base, mine, theirs) {
-  const whole = pick(base, mine, theirs);
-  if (whole) return whole.value;
-  let decks;
-  try { decks = [base, mine, theirs].map((source) => JSON.parse(source)); } catch { return null; }
-  const [before, ours, other] = decks;
-  const merged = {};
-  for (const key of new Set([...Object.keys(ours), ...Object.keys(other)])) {
-    const value = pick(before[key], ours[key], other[key], (a, b) => stable(a) === stable(b));
-    if (value) { if (value.value !== undefined) merged[key] = value.value; continue; }
-    if (key !== "slides") return null;
-    const slides = { base: before.slides, mine: ours.slides, theirs: other.slides };
-    if (!Object.values(slides).every(Array.isArray)) return null;
-    const order = mergeOrder(slides.base.map(stable), slides.mine.map(stable), slides.theirs.map(stable));
-    if (!order) return null;
-    const joined = order.map(({ side, at }) => slides[side][at]);
-    const ids = joined.map((slide) => slide?.id).filter((id) => id !== undefined);
-    // One slide moved by both would be in the deck twice.
-    if (new Set(ids).size !== ids.length) return null;
-    merged.slides = joined;
-  }
-  return JSON.stringify(merged);
 }
 
 /** Where a caret belongs once the text around it changed. */

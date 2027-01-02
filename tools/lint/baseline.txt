@@ -145,8 +145,6 @@ apps/desktop/src/components/settings/activity/useActivity.ts typescript(no-misus
 apps/desktop/src/components/settings/activity/useActivity.ts typescript(no-misused-promises) 9a5c73d687d0b0e2
 apps/desktop/src/components/spaces/DeckCover.tsx react-hooks(exhaustive-deps) c620c1c21f6ba284
 apps/desktop/src/components/spaces/DeckDocument.tsx react-hooks(exhaustive-deps) 52f0f38ce62f1ee4
-apps/desktop/src/components/spaces/DeckDocument.tsx react-hooks(exhaustive-deps) d53c23c12d3fb3fb
-apps/desktop/src/components/spaces/DeckDocument.tsx react-hooks(exhaustive-deps) f10235013693dae3
 apps/desktop/src/components/spaces/ImagesGallery.tsx react-hooks(exhaustive-deps) 004aad21256ca703
 apps/desktop/src/components/spaces/LinearDocuments.tsx react-hooks(exhaustive-deps) 6b7e0e44036cb62a
 apps/desktop/src/components/spaces/LinearImportDialog.tsx react-hooks(exhaustive-deps) 6b7e0e44036cb62a

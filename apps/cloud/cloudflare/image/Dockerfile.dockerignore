@@ -23,6 +23,9 @@
 !apps/cloud/automations.mjs
 !apps/cloud/billing.mjs
 !apps/cloud/board.mjs
+!apps/cloud/deckForm.mjs
+!apps/cloud/deckText.mjs
+!apps/cloud/itemText.mjs
 !apps/cloud/spaces.mjs
 !apps/cloud/spaceFiles.mjs
 !apps/cloud/documentMerge.mjs
@@ -107,5 +110,6 @@
 !apps/cloud/taskApi.mjs
 !apps/cloud/taskChanges.mjs
 !apps/cloud/tasks.mjs
+!apps/cloud/textForm.mjs
 !apps/cloud/threadTransfer.mjs
 !apps/cloud/visibility.mjs

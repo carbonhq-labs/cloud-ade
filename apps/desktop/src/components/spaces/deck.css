@@ -151,3 +151,12 @@
   .spaces-deck .opf-ws-stage { padding: 8px; }
   .spaces-deck .spaces-document-tools { padding-inline: 6px; }
 }
+
+/* Who else is on a slide, and what they selected on the one shown here. */
+.spaces-deck-rail .opf-thumbs-slot { position: relative; }
+.spaces-deck-here { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 2px; color: var(--deck-ink); font-size: 10px; pointer-events: none; }
+.spaces-deck-mark { display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--deck-rail); border-radius: 9999px; background: var(--person); color: #fff; font-size: 9px; font-weight: 600; text-transform: uppercase; }
+.spaces-deck-mark + .spaces-deck-mark { margin-left: -7px; }
+.spaces-deck-others { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.spaces-deck-selected { position: absolute; border-radius: 2px; outline: 2px solid var(--person); }
+.spaces-deck-selected > span { position: absolute; left: -2px; bottom: 100%; padding: 1px 5px; border-radius: var(--radius-sm) var(--radius-sm) var(--radius-sm) 0; background: var(--person); color: #fff; font: 500 10px/1.4 var(--font-sans); white-space: nowrap; }

@@ -1,20 +1,20 @@
 import { randomUUID } from "node:crypto";
 import * as Y from "yjs";
-import { mergeLatest, noteWritten, trimWritten } from "./documentMerge.mjs";
+import { trimWritten } from "./documentMerge.mjs";
+import { textOf } from "./itemText.mjs";
 import { LiveRoom } from "./liveRoom.mjs";
-import { formOf, pageVersion, readPage, tooLong, writePage } from "./pageFormat.mjs";
+import { pageVersion, readPage, tooLong, writePage } from "./pageFormat.mjs";
 import { requireThat } from "./plans.mjs";
 import { titled } from "./spaces.mjs";
 
 const MB = 1024 * 1024;
 const limits = { edit: 2 * MB, recent: 4 * MB, written: 2 * MB, document: 16 * MB };
-const merge = (base, mine, theirs, written) => mergeLatest(base, mine, theirs, {
-  mine: written, theirs: noteWritten(new Map(), base, theirs, Date.now() + 1000) });
 
-/** A page, which everyone holds as one Yjs document so that words typed in one place join letter by letter. */
+/** A page or a deck, which everyone holds as one Yjs document so that words typed in one place join letter by letter. */
 export class PageRoom extends LiveRoom {
   constructor(house, workspace, id, item) {
     super(house, workspace, id);
+    this.kind = textOf(item.kind);
     this.written = house.times.get(house.place(workspace, id)) ?? new Map();
     this.recent = new Map();
     this.keep(item);
@@ -26,7 +26,7 @@ export class PageRoom extends LiveRoom {
     this.doc?.destroy();
     this.epoch = randomUUID();
     this.size = 0;
-    this.form = formOf(body);
+    this.form = this.kind.formOf(body);
     this.doc = new Y.Doc();
     writePage(this.doc, this.form, body);
     this.doc.getMap("meta").set("title", title);
@@ -74,9 +74,13 @@ export class PageRoom extends LiveRoom {
   }
   unsaved() { return this.title() !== this.known.title || this.text() !== this.known.body; }
   joining({ body }) {
-    noteWritten(this.written, this.known.body, body, Date.now());
+    this.kind.noteWritten(this.written, this.known.body, body, Date.now());
     trimWritten(this.written, limits.written);
-    return { join: (known, mine, theirs) => merge(known, mine, theirs, this.written) };
+    return { join: (known, mine, theirs) => this.join(known, mine, theirs, this.written) };
+  }
+  /** What was written past the room, by an agent or a restored version, is newer than the text it went over. */
+  join(base, mine, theirs, written) {
+    return this.kind.mergeLatest(base, mine, theirs, { mine: written, theirs: this.kind.noteWritten(new Map(), base, theirs, Date.now() + 1000) });
   }
 
   mark() { return new Map([...this.seats.values()].map(seat => [seat, seat.count])); }
@@ -92,9 +96,9 @@ export class PageRoom extends LiveRoom {
     if (item.body === sent.body && item.title === sent.title) return this.keep(item);
     const title = this.title();
     const body = this.text();
-    const next = body === sent.body ? item.body : merge(sent.body, body, item.body, noteWritten(new Map(), sent.body, body, Date.now()));
+    const next = body === sent.body ? item.body : this.join(sent.body, body, item.body, this.kind.noteWritten(new Map(), sent.body, body, Date.now()));
     this.keep(item);
-    if (formOf(next) !== this.form) return this.turn(title === sent.title ? item.title : title, next);
+    if (this.kind.formOf(next) !== this.form) return this.turn(title === sent.title ? item.title : title, next);
     const by = this.agentEdit ?? { seat: undefined };
     writePage(this.doc, this.form, next, by);
     if (title === sent.title && item.title !== title) this.doc.transact(() => this.doc.getMap("meta").set("title", item.title), by);
@@ -147,10 +151,10 @@ export class PageRoom extends LiveRoom {
 
   /** A page's source rewritten past what its form can hold, or back to what the rich editor can. */
   rewrite(seat, { before, after }) {
-    requireThat(typeof before === "string" && typeof after === "string" && before.length + after.length <= limits.edit, "Check the page.");
+    requireThat(this.form !== "deck" && typeof before === "string" && typeof after === "string" && before.length + after.length <= limits.edit, "Check the page.");
     const text = this.text();
-    const next = mergeLatest(before, after, text, { mine: noteWritten(new Map(), before, after, Date.now()), theirs: new Map() });
-    if (formOf(next) !== this.form) return this.turn(this.title(), next, undefined, seat);
+    const next = this.kind.mergeLatest(before, after, text, { mine: this.kind.noteWritten(new Map(), before, after, Date.now()), theirs: new Map() });
+    if (this.kind.formOf(next) !== this.form) return this.turn(this.title(), next, undefined, seat);
     writePage(this.doc, this.form, next);
     this.house.send(seat.connection, { t: "reset", to: seat.seat, item: this.id, count: seat.count, turned: true });
   }

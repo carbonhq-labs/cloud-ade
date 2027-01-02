@@ -9,8 +9,11 @@ import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { Node } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
+import { readDeck, writeDeck } from "./deckForm.mjs";
+import { writeText } from "./textForm.mjs";
 
 export { formOf, pageVersion, richLimit, sourceOnly, tooLong } from "./pageForm.mjs";
+export { writeText } from "./textForm.mjs";
 
 const cell = "paragraph";
 const markedOptions = { gfm: true };
@@ -75,32 +78,19 @@ function pageOf(markdown) {
   return Node.fromJSON(schema, settled(manager.parse(markdown), schema));
 }
 
-/** The page's Markdown, out of the room's shared document. */
+/** The page's Markdown, or the deck's JSON, out of the room's shared document. */
 export function readPage(doc, form) {
   if (form === "source") return doc.getText("source").toString();
+  if (form === "deck") return JSON.stringify(readDeck(doc));
   const { schema, manager } = parts();
   return manager.serialize(yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment("page"), schema).toJSON());
 }
 
-/** Makes the shared document say this Markdown, touching only what differs so carets elsewhere stay put. */
+/** Makes the shared document say this Markdown or deck, touching only what differs so carets elsewhere stay put. */
 export function writePage(doc, form, markdown, origin) {
   doc.transact(() => {
     if (form === "source") return writeText(doc.getText("source"), markdown);
+    if (form === "deck") return writeDeck(doc, JSON.parse(markdown));
     updateYFragment(doc, doc.getXmlFragment("page"), pageOf(markdown), { mapping: new Map(), isOMark: new Map() });
   }, origin);
-}
-
-/** Replaces the stretch that differs. Never splits a surrogate pair, which Yjs would store broken. */
-export function writeText(text, next) {
-  const before = text.toString();
-  if (before === next) return;
-  let head = 0;
-  while (head < before.length && head < next.length && before[head] === next[head]) head++;
-  let tail = 0;
-  while (tail < before.length - head && tail < next.length - head && before.at(-1 - tail) === next.at(-1 - tail)) tail++;
-  const high = unit => unit >= 0xd800 && unit < 0xdc00;
-  if (head && high(before.charCodeAt(head - 1))) head--;
-  if (tail && high(before.charCodeAt(before.length - tail - 1))) tail--;
-  if (before.length - tail > head) text.delete(head, before.length - tail - head);
-  if (next.length - tail > head) text.insert(head, next.slice(head, next.length - tail));
 }

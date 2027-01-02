@@ -166,9 +166,10 @@ export function timeOf(times, path) {
 
 /**
  * Two people's changes to `base` as one document. Where both changed one thing, what was written last stays.
- * `lost` says whose work that left out.
+ * `lost` says whose work that left out. With `clash`, that settles what both changed, told whose is later and where, and a
+ * list of texts is one thing rather than a list of ids.
  */
-export function joinLatest(base, mine, theirs, times) {
+export function joinLatest(base, mine, theirs, times, clash) {
   const lost = { mine: false, theirs: false };
   const join = (path, was, ours, other) => {
     if (same(ours, was) || same(ours, other)) return other;
@@ -184,7 +185,8 @@ export function joinLatest(base, mine, theirs, times) {
     }
     const lists = [was ?? [], ours, other];
     const [old, our, their] = lists.map(idsOf);
-    if (old && our && their && new Set(lists.filter(list => list.length).map(list => typeof list[0])).size < 2) {
+    if (old && our && their && new Set(lists.filter(list => list.length).map(list => typeof list[0])).size < 2 &&
+      !(clash && lists.some(list => typeof list[0] === "string"))) {
       const order = [...their];
       // The places only: what an item holds is settled below.
       apply({ ids: order }, diff({ ids: old }, { ids: our }));
@@ -197,6 +199,7 @@ export function joinLatest(base, mine, theirs, times) {
       return order.map(id => values.get(id)).filter(value => value !== undefined);
     }
     const ahead = timeOf(times.mine, path) >= timeOf(times.theirs, path);
+    if (clash) return clash(was, ours, other, ahead, path);
     lost[ahead ? "theirs" : "mine"] = true;
     return ahead ? ours : other;
   };

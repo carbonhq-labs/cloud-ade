@@ -1,6 +1,6 @@
 # Live editing
 
-Items at the Workspace level of Spaces are edited together (#450). Pages and canvases do this today, slides come next. Personal items have one owner and none of this.
+Items at the Workspace level of Spaces are edited together (#450). Pages, slides and canvases do. Personal items have one owner and none of this.
 
 ## The room
 
@@ -49,6 +49,22 @@ Everyone on the page is drawn in its bar, the reader first. The room tells each 
 After a break of more than ten seconds, or in a room with another epoch, the two sides are joined by paragraph. Where both changed the same one, **the version written last is shown and nobody is asked**. The other goes into the page's history first. When a paragraph was written is kept beside the draft, and by the service from its versions, with the two clocks compared.
 
 A room that cannot be reached is gone round: after 12 seconds the same text goes to `catchUp` over HTTP. It carries the seat and how many of its edits the base holds. Where the room took more than that, the service only answers how many (`held`), and the app asks again from there. Without it, the start of a sentence that did arrive is added beside the whole of it.
+
+## Slides
+
+**A deck is a third form of the page rooms**, `deck` ([deckForm.mjs](../../cloud/deckForm.mjs)), so drafts, catching up, history and agents are the page's own. [itemText.mjs](../../cloud/itemText.mjs) says how each kind of item is joined. The saved JSON stays the document.
+
+- **A list whose items have ids is a map, never a Yjs array**, with each item's place beside it (`\0list`, `\0at`). A slide moved in an array is a deletion and a copy, and loses what somebody types in it meanwhile. Keys that start with `\0` are the document's own.
+- **What people write is joined by letter, and everything else is a choice** (`WORDS` in [deckText.mjs](../../cloud/deckText.mjs)). A new text field of the format belongs in that list, or the last person to type in it replaces the others' words.
+- **Two slides or blocks with one id make the editor refuse every edit.** It counts its ids up, so two people who add a slide at once both make `slide-4`. The second goes by another id, with what points at it. Joined by id alone, one of the two slides disappears.
+
+**The slide editor is not ours and holds a deck of its own**, so [liveDeck.ts](../src/lib/liveDeck.ts) stands between it and the `LivePage`.
+
+- **Each change is measured from `typed`**, the deck as the editor would report it with nothing new done, never from the deck everyone has. Measured from that one, an edit takes out whatever arrived since.
+- **The editor drops a field that is open when the text or the place under it changes.** So others' changes go in around it, others' letters go into the field itself, and where its place would move everything waits until the edit ends.
+- **Undo is the document's**, put over the editor's own, so it takes back only what was done here. It starts over after a long break, as the document does.
+
+Each window shows the slide it is on and what is selected there, by id, as both move. [deckPeople.ts](../src/components/spaces/deckPeople.ts) draws people on the thumbnails and outlines around their selection. Following somebody goes to their slide, and a click or a key ends it. An agent is on the slide it last changed.
 
 ## Canvases
 
