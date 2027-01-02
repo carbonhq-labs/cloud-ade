@@ -140,6 +140,19 @@ carbon issue link owner/repo#12 --title "…" --url "…"
 
 A GitHub issue is always named `owner/repo#123`; a bare `#123` is refused, because a number alone names no repository. `carbon session new --issue DRA-53` links an issue to a session as it is created. All the commands and flags are on [Issues in the CLI](/cli/issues).
 
+## Issues shared in a workspace
+
+In a paid Carbon Cloud workspace, the Issues page also has a list that belongs to the workspace itself. Everyone in the workspace sees the same issues. It needs no Linear or GitHub connection.
+
+- **Find it.** Click **All issues** in the filter row. Under GitHub's **All** scope, or before you connect a tracker, the list is on the page itself.
+- **Create one.** Press **New issue** in that list. Give it a title, a description, a status, a person and labels, then press **Create issue**.
+- **Change one.** Click it, edit, then press **Save changes**. If someone saved it first, Carbon refuses your save and asks you to reload, so nobody's change is lost.
+- **Delete one.** Only the person who created an issue and the workspace owner can delete it. It is removed for everyone.
+
+The workspace owner chooses the statuses, the labels and the letters in front of each number, in Settings → Issue states. Move issues off a status or label before you remove it. When someone leaves the workspace, their issues stay and become unassigned.
+
+These issues live in Carbon Cloud alone. They are not copied to Linear or GitHub, and you can't tag them with `#` or link them to a session.
+
 ## Limits
 
 - Carbon creates issues with a title, description, and destination. After creation, status and priority can be changed here; other fields are edited in the tracker.

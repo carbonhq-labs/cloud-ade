@@ -93,6 +93,10 @@ Order of a rollout: back up, create the bucket, deploy the API, run `migrate` (i
 
 A database backup does not hold the bucket. Restoring an older database can leave items whose files were since deleted, and it clears the files of any workspace that database does not know. Keep the API stopped until you are sure of the restore.
 
+### Workspace issues
+
+Issues need the `shared_items` table and new rights for the API login, also on `issue_details`, which hosted databases already have. So neither API starts on the other's database: a new one refuses a database that was not migrated, and an old one refuses a migrated one. Order of a rollout: stop admission and the worker, back up, run `migrate`, deploy the API, then the edge, which lets the four `/shared…` paths through, and restart the worker. An API that is already running keeps working during the migration, but must not restart before its deploy. Release the app last. Going back to an older API means dropping `shared_items` and revoking the API login's rights on `issue_details` first, which loses the issues.
+
 ## Supervised Boat check
 
 Use a dedicated organization, not a personal wallet. In [Boat's extra-start settings](https://docs.boat.dev/limits), `off` only disables invoicing. Require `fail`, an empty wallet, no packs and auto top-up off. Changing these settings affects the whole organization and needs its owner's approval. Keep the operator and runtime credentials separate. Never use the operator's home in the container.

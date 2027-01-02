@@ -50,6 +50,16 @@ Linear puts uploads *in* the description's markdown, pointing at `uploads.linear
 - **Host checked exactly, and scheme with it.** A description is text somebody else wrote and it names the URL this fetch is handed, so without the check an issue could name any host and have the app post the credential to it. Compared on **parsed host**, never a prefix — `uploads.linear.app.evil.test` passes `starts_with`. Wrong scheme is rejected, not upgraded. Stated twice (Rust `is_upload` decides where the key goes, [IssuePanel](../src/components/IssuePanel.tsx) what is drawn as an asset), pinned on the Rust side.
 - **Size capped before the body is read, and the body streamed to that cap.** `content_length` is a courtesy — a server may send none or lie — and `.bytes()` drains the whole body first, so the chunk loop is what actually enforces the cap.
 
+## Issues a Cloud workspace keeps
+
+**A third list, from Carbon Cloud and not from a tracker** ([SharedIssues](../src/components/cloud/SharedIssues.tsx)). It never goes through Rust: the page asks the service directly, every 4 seconds. Nothing here tags, links or caches these issues, and the `carbon` CLI cannot see them.
+
+- **Ask for the account with `useCloudAccount(true)`.** Without the scope a hosted account answers no workspace at all, and the list silently draws nothing.
+- **`hasIssues` decides whether it draws.** Hosted Cloud says `issues: true` in its catalog; one from before the route says nothing and gets no list rather than an error. The machine service always has them.
+- **States and labels are the owner's**, in Settings → Issue states. Hosted saves go through `saveSetting(…, "workflow", …)`, and a state or label still in use is refused.
+
+The service side is in the [Cloud README](../../cloud/README.md).
+
 ## The issues page
 
 **Issues owns its sidebar**: New issue, Search, and Saved views. Scope chips stay on the page and the existing tabs stay in the titlebar. Saved views persist named tracker/query pairs in `ade.issueViews`; applying one changes the active list in place and leaves the other tabs alone. An individual issue has no query to replace, so a view returns to an existing list or creates one if none remains. The explicit applied query reaches `useIssues` before paint rather than remounting the list or treating every tab-store update as a restore.

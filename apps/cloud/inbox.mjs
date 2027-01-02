@@ -32,7 +32,9 @@ const line = (text, length) => cut(String(text ?? "").replaceAll("\0", "").repla
  *
  * `target` is the id a row opens: the Page for `comment` and `mention`, the issue for `issue`, the share for the others.
  * `source` names the one thing that happened, such as `comment:<id>`. Each member gets a single row per source, so a
- * retry adds nothing, and a comment that both mentions someone and answers them counts once: send the mention first.
+ * retry adds nothing. An issue's source starts with what happened to it, which the app puts in words: `assigned:`,
+ * `state:` with the new status as its excerpt, or `edited:`. A comment that both mentions someone and answers them
+ * counts once: send the mention first.
  *
  * The actor is left out, and so is anyone outside the workspace. Nobody is told about a target that isn't there.
  * Returns the ids of the members told.

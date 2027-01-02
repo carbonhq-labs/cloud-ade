@@ -1,5 +1,6 @@
 import { field, now, requireThat } from "./plans.mjs";
 import { hash, secret } from "./store.mjs";
+import { unassign } from "./issues.mjs";
 import { address } from "./splitOnboarding.mjs";
 import { invitationActivity, recordActivity } from "./settings.mjs";
 
@@ -77,6 +78,7 @@ export function hostedMembers(app, mail, allowed) {
             (SELECT id FROM machines WHERE workspace=?)`, member, workspace);
           // A verified domain must not undo an explicit removal on the next overview.
           await run("INSERT INTO domain_joins VALUES(?,?,?) ON CONFLICT DO NOTHING", workspace, member, now());
+          await unassign(store, workspace, member);
           await run("DELETE FROM member_details WHERE workspace=? AND member=?", workspace, member);
           await run('DELETE FROM members WHERE workspace=? AND "user"=?', workspace, member);
         }

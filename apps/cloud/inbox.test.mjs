@@ -154,3 +154,30 @@ test("Board mentions come from the Board and share its read state", async t => {
   await board(f.owner, "Olive", "board_archive_channel", { path: "general" });
   assert.deepEqual(await list(), []);
 });
+
+test("an issue reaches whoever it is assigned to, and its creator when somebody else changes it", async t => {
+  const { f, mia, sam, rows } = await fixture(t);
+  async function issue(who, action, data) {
+    const response = await fetch(f.base + "/" + action, { method: "POST", headers: { ...who.headers, "content-type": "application/json" },
+      body: JSON.stringify({ workspace: f.workspace, ...data }) });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  }
+  const inboxes = async () => (await Promise.all([mia, sam].map(rows))).map(list =>
+    list.map(row => [row.source.split(":")[0], row.excerpt, row.actor === mia.id ? "mia" : row.actor === sam.id ? "sam" : "owner"]));
+  const { id } = await issue(mia, "sharedWrite", { kind: "issue", title: "Fix login", body: "It loops", assignee: sam.id });
+  let revision = 0;
+  const save = (who, more) => issue(who, "sharedWrite", { id, revision: ++revision, title: "Fix login", body: "It loops", state: "Open", assignee: sam.id, ...more });
+  assert.deepEqual(await inboxes(), [[], [["assigned", "", "mia"]]]);
+  await save(sam, {});
+  assert.deepEqual(await inboxes(), [[], [["assigned", "", "mia"]]], "a save that changes nothing says nothing");
+  await save(sam, { state: "Done" });
+  await save(mia, { state: "Open" });
+  await save(f.owner, { body: "It loops on Safari" });
+  assert.deepEqual(await inboxes(), [[["state", "Done", "sam"], ["edited", "", "owner"]], [["assigned", "", "mia"]]]);
+  await save(sam, { body: "It loops on Safari", state: "Done", assignee: mia.id });
+  assert.deepEqual((await inboxes())[0].slice(2), [["assigned", "", "sam"]], "one save, one row");
+  assert.deepEqual((await call(f, mia, { command: "list" })).rows.map(row => [row.kind, row.target, row.title]), Array(3).fill(["issue", id, "Fix login"]));
+  await issue(mia, "sharedDelete", { id, revision: ++revision });
+  assert.deepEqual(await inboxes(), [[], []]);
+});

@@ -2,6 +2,7 @@ import { boardSchema } from "./board.mjs";
 import { spacesSchema } from "./spaces.mjs";
 import { inboxSchema } from "./inbox.mjs";
 import { appearanceSchema } from "./appearance.mjs";
+import { sharedSchema, unassign } from "./issues.mjs";
 import { reviewSchema } from "./reviews.mjs";
 import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { installActivity, taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
@@ -76,6 +77,7 @@ export function open(file, databaseUrl) {
     ${spacesSchema}
     ${inboxSchema(postgres)}
     ${settingsSchema}
+    ${sharedSchema(postgres)}
     ${appearanceSchema}
     ${domainSchema}
     ${artifactSchema}
@@ -160,7 +162,7 @@ export function open(file, databaseUrl) {
       await run("DELETE FROM member_details WHERE workspace=? AND member=?", id, member);
       await run("DELETE FROM sharing_defaults WHERE workspace=? AND member=?", id, member);
       await run("UPDATE schedules SET state='Paused' WHERE workspace=? AND (creator=? OR runner=?) AND state!='Deleted'", id, member, member);
-      await run("UPDATE shared_items SET assignee=NULL,revision=revision+1 WHERE workspace=? AND assignee=?", id, member);
+      await unassign(connection, id, member);
       for (const table of ["projects", "machines", "transcripts"]) {
         await run(`DELETE FROM grants WHERE resource IN
           (SELECT id FROM ${table} WHERE workspace=? AND (creator=? OR ?=grants."user"))`, id, member, member);

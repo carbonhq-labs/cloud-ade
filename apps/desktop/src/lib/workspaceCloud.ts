@@ -73,6 +73,8 @@ export type Catalog = {
   spaces?: boolean;
   /// The service keeps what teammates sent each member.
   inbox?: boolean;
+  /// The workspace keeps its own issues. The machine service always does and never says so.
+  issues?: boolean;
   boardHandle?: string;
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;
@@ -119,6 +121,10 @@ export function hasPrivateWorkflows(overview?: Overview) {
 }
 export function hasHostedDelivery(overview?: Overview) {
   return overview?.delivery === true && hasPrivateWorkflows(overview);
+}
+/// Whether the workspace keeps issues on this service.
+export function hasIssues(overview: Overview) {
+  return !(overview.hosted || overview.sandbox) || overview.issues === true;
 }
 export function isCloudConversation(m: Machine, overview?: Overview, workspace?: Workspace) {
   if (!overview?.privateTasks) return m.kind === "task";

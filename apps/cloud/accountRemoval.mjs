@@ -64,7 +64,7 @@ async function checkScope(store, id, email) {
   await reject("Resolve external links, publications and unsupported work first.",
     ...(hasReviewPeople ? ["review_people WHERE member=uid"] : []),
     "verification", "login_codes", "snapshot_cleanup", "project_builds", "crew_items", "machine_jobs",
-    `issue_sources WHERE ${workspace}`, `issue_details WHERE ${workspace}`,
+    `issue_sources WHERE ${workspace}`,
     `task_delivery WHERE ${machine}`, `port_previews WHERE ${machine}`,
     `hosted_holds h JOIN dispatch_jobs j ON h.job=j.id WHERE ${machine} OR ${workspace}`,
     `hosted_work h JOIN dispatch_jobs j ON h.job=j.id WHERE (${machine}) IS DISTINCT FROM (${workspace})

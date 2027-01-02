@@ -295,6 +295,7 @@ After explicit billing approval only, run `node check-setup-boat.mjs --bill-boat
 - Everyone who has a page or a canvas open edits it together, in a room in this process ([live.md](../desktop/docs/live.md)). For apps from before the current canvas format, the service still merges a canvas by layer ID and field, and it refuses their saves once a canvas is in the new form.
 - Shared canvases support documents up to 8 MB. On the machine service, multiple authorized Atoms can propose edits to the same canvas while it is in the older form, from an older app. An agent request must fit the 16,000-character prompt including the document. Replies have 90 seconds to arrive.
 - Under Projects, the owner selects GitHub repositories and Linear teams. Only source identifiers and names are shared. All issues reads and edits each external tracker with the current member's own account. Workspace issues and assignments live in Carbon.
+- **Workspace issues work on the hosted service too** (`issues.mjs`, over `/sharedList`, `/sharedRead`, `/sharedWrite` and `/sharedDelete`). Every member creates, edits, assigns and labels them. Only the creator and the owner delete one. The machine service answers the same four calls for the pages, folders and canvases apps shared before Spaces; the hosted one finds issues alone. `write` and `remove` in `issues.mjs` are the only code that changes an issue, except for `unassign`, which clears the assignments of someone who leaves.
 
 ### Organization Activity
 
@@ -385,7 +386,7 @@ This test service supports the six built-in agents through the providers above. 
 
 - The workspace owner can promote admins. Admins can invite teammates, revoke codes, remove ordinary members and view recent activity. Invite codes are single use. Optional email restrictions match the account email, which is unverified in the test service. Share codes privately.
 - Owners and admins write the workspace's instructions; a project's creator, the owner and admins write the project's. Every new task in the workspace starts with both, up to 8,000 characters each. Review tasks don't. On the hosted service the write goes through the worker's queue as the `instructions` workflow action.
-- The owner sets a prefix, states and labels for workspace issues. Existing issues must move off a state or label before it can be removed. GitHub and Linear use their own workflows.
+- The owner sets a prefix, states and labels for workspace issues. On the hosted service this is the `workflow` action of `/workflows/submit`, which the API answers itself. Existing issues must move off a state or label before it can be removed. GitHub and Linear use their own workflows.
 - A project can start empty. The creator can upload a folder copy after confirming the file list. Up to 2,000 files and 12 MiB are encrypted with the project configuration. Review the list for secrets. Members with project access can read the files on new Cloud tasks. Removing the copy leaves existing checkouts intact. Uploaded copies bypass snapshots.
 
 ### PR reviews
