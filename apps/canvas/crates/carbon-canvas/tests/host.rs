@@ -292,7 +292,10 @@ impl Room {
             std::fs::create_dir_all(own.join("copy")).unwrap();
             Desk { path: board(&own.join("copy")), home: own.join("home"), host: Host::start(&own.join("home")), who, inside: false }
         }).collect();
-        let mut room = Room { _dir: dir, body: serde_json::from_str(BLANK).unwrap(), times: patch::Times::new(), seq: 7, edits: Vec::new(), desks };
+        let mut body: Value = serde_json::from_str(BLANK).unwrap();
+        // The maps the library leaves out while they are empty, as the service gives them.
+        body["document"]["metadata"]["layerStates"] = json!({});
+        let mut room = Room { _dir: dir, body, times: patch::Times::new(), seq: 7, edits: Vec::new(), desks };
         for at in 0..people.len() { room.enter(at); }
         room
     }
@@ -311,20 +314,26 @@ impl Room {
         self.desks[at].inside = false;
     }
 
+    /// Passes on the edits that are there.
+    fn pass(&mut self) -> bool {
+        let mut any = false;
+        for at in 0..self.desks.len() {
+            let desk = &mut self.desks[at];
+            while let Ok(line) = desk.host.lines.try_recv() { if line["event"] == "edit" { desk.host.edits.push(line); } }
+            for edit in std::mem::take(&mut self.desks[at].host.edits) {
+                if self.desks[at].inside { self.take(at, &edit); }
+                any = true;
+            }
+        }
+        any
+    }
+
     /// Passes edits on until nobody has more.
     fn settle(&mut self) {
         let mut quiet = 0;
         while quiet < 12 {
             std::thread::sleep(Duration::from_millis(25));
-            quiet += 1;
-            for at in 0..self.desks.len() {
-                let desk = &mut self.desks[at];
-                while let Ok(line) = desk.host.lines.try_recv() { if line["event"] == "edit" { desk.host.edits.push(line); } }
-                for edit in std::mem::take(&mut self.desks[at].host.edits) {
-                    if self.desks[at].inside { self.take(at, &edit); }
-                    quiet = 0;
-                }
-            }
+            quiet = if self.pass() { 0 } else { quiet + 1 };
         }
         for desk in &mut self.desks { if desk.inside { desk.hear(json!({ "t": "saved", "seq": self.seq })); } }
     }
@@ -342,7 +351,7 @@ impl Room {
         self.seq += 1;
         ops.extend(fix.clone());
         self.desks[from].hear(json!({ "t": "ack", "seq": self.seq, "count": edit["count"], "fix": fix }));
-        let passed = json!({ "t": "edit", "seq": self.seq, "ops": ops, "from": self.desks[from].who, "count": edit["count"] });
+        let passed = json!({ "t": "edit", "seq": self.seq, "ops": ops, "from": self.desks[from].who, "count": edit["count"], "agent": edit["agent"] });
         for (at, desk) in self.desks.iter_mut().enumerate() { if at != from && desk.inside { desk.hear(passed.clone()); } }
         self.edits.push(passed);
     }
@@ -351,7 +360,8 @@ impl Room {
         self.settle();
         for desk in &mut self.desks {
             desk.ask("flush", json!({}));
-            let copy: Value = serde_json::from_str(&desk.text()).unwrap();
+            let mut copy: Value = serde_json::from_str(&desk.text()).unwrap();
+            if copy["document"]["metadata"]["layerStates"].is_null() { copy["document"]["metadata"]["layerStates"] = json!({}); }
             for part in ["document", "assets", "grids"] { assert!(same(&copy[part], &self.body[part]), "{}'s {part}: {} and {}", desk.who, copy[part], self.body[part]); }
             assert_eq!(desk.ask("waits", json!({})), false, "{} has nothing waiting", desk.who);
         }
@@ -424,6 +434,71 @@ fn a_lost_answer_is_settled_by_what_was_missed() {
     for desk in &room.desks { for word in ["Sent", "Meanwhile", "Later"] { assert_eq!(desk.text().matches(&format!(">{word}")).count().max(1), 1); assert!(desk.text().contains(word)); } }
 }
 
+/// Changes the canvas's file from outside, and lets the engine read it.
+fn outside(desk: &mut Desk, change: impl FnOnce(&mut Value)) {
+    desk.ask("flush", json!({}));
+    let mut file: Value = serde_json::from_str(&desk.text()).unwrap();
+    change(&mut file);
+    std::fs::write(&desk.path, file.to_string()).unwrap();
+    desk.ask("flush", json!({}));
+}
+
+#[test]
+fn a_picture_brought_while_somebody_was_away_stays() {
+    let mut room = Room::open(&["Ada", "Bo"]);
+    room.same();
+    let seen = room.edits.len();
+    room.leave(0);
+    outside(&mut room.desks[1], |file| file["assets"] = json!({ "asset_dot": { "name": "Dot", "type": "image/png", "data": "iVBORw0KGgo=" } }));
+    room.settle();
+    outside(&mut room.desks[1], |file| file["comments"] = json!([{ "id": "comment_1", "anchor": "{\"kind\":\"canvas\"}", "label": "Canvas", "status": "open", "markup": "[]",
+        "createdAt": 1, "updatedAt": 1, "messages": [{ "id": "message_1", "author": "user", "body": "Look", "createdAt": 1, "editedAt": null }] }]));
+    room.settle();
+    assert_eq!(room.edits.len(), seen + 2);
+    let missed = room.edits[seen..].to_vec();
+    room.desks[0].hear(json!({ "t": "resume", "seat": "Ada", "edits": missed, "saved": room.seq }));
+    room.desks[0].inside = true;
+    assert_eq!(room.desks[0].ask("waits", json!({})), false, "what was saved meanwhile is known to be");
+    room.desks[0].draw("<div>More</div>");
+    room.same();
+    assert_eq!(room.body["assets"]["asset_dot"]["data"], "iVBORw0KGgo=");
+}
+
+#[test]
+fn what_others_deleted_stays_deleted_for_who_comes_back() {
+    let mut room = Room::open(&["Ada", "Bo"]);
+    room.desks[1].draw("<div data-name=\"Gone\">Fleeting</div>");
+    // Ada has it, and is away before the service writes it down.
+    while !room.desks[0].text().contains("Fleeting") {
+        room.pass();
+        room.desks[0].ask("flush", json!({}));
+    }
+    room.desks[0].crash();
+    room.desks[0].inside = false;
+    outside(&mut room.desks[1], |file| {
+        let document = &mut file["document"];
+        document["nodes"] = json!({});
+        document["roots"] = json!([]);
+    });
+    room.settle();
+    let sent = room.edits.len();
+    room.enter(0);
+    room.same();
+    assert_eq!(room.edits.len(), sent);
+    assert!(!room.body.to_string().contains("Fleeting"));
+}
+
+#[test]
+fn two_people_each_hide_a_first_layer() {
+    let mut room = Room::open(&["Ada", "Bo"]);
+    room.desks[0].draw("<div data-name=\"One\">Un</div><div data-name=\"Two\">Deux</div>");
+    room.same();
+    let ids: Vec<String> = room.body["document"]["nodes"].as_object().unwrap().iter().filter(|(_, n)| n["kind"] == "element").map(|(id, _)| id.clone()).collect();
+    for at in 0..2 { outside(&mut room.desks[at], |file| file["document"]["metadata"]["layerStates"] = json!({ ids[at].clone(): { "visible": false } })); }
+    room.same();
+    assert_eq!(room.body["document"]["metadata"]["layerStates"].as_object().unwrap().len(), 2);
+}
+
 #[test]
 fn pictures_and_comments_travel_with_their_bytes_and_their_writers() {
     let mut room = Room::open(&["Ada", "Bo"]);
@@ -460,4 +535,8 @@ fn an_agents_edit_goes_out_under_its_name() {
     let path = room.desks[0].path.clone();
     room.desks[0].host.tool(&path, "writeHtml", json!({ "html": "<div>Hi</div>" }));
     assert_eq!(room.desks[0].host.edits[0]["agent"], "claude");
+    // Drawn while that one is still on its way, so these wait for its answer.
+    for word in ["Again", "Once more"] { room.desks[0].host.tool(&path, "writeHtml", json!({ "html": format!("<div>{word}</div>") })); }
+    room.settle();
+    assert!(room.edits.len() >= 2 && room.edits.iter().all(|edit| edit["agent"] == "claude"), "{:?}", room.edits.iter().map(|e| &e["agent"]).collect::<Vec<_>>());
 }

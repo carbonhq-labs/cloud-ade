@@ -29,7 +29,7 @@ import PagePreview, { resolvePageImage } from "./PagePreview";
 import { uploadSpaceAsset, usePageAssets } from "@/hooks/usePageAssets";
 import LinearSyncPanel from "./LinearSyncPanel";
 import DocumentOutline from "./DocumentOutline";
-import { FollowFrame, peopleOf, PeopleHere, SourceCarets, useFollowing, useLive } from "./LivePeople";
+import { FollowFrame, peopleOf, PeopleHere, SourceCarets, useFollowed, useFollowing, useLive } from "./LivePeople";
 
 /// Spaces preloads it soon after it opens, so the first Page opened doesn't wait on it (#400).
 export const RichPageEditor = preloadable(() => import("./RichPageEditor"));
@@ -114,9 +114,9 @@ export default function PageDocument({ page, active, projects, visibleProjects, 
   const titleCaret = useSteadyCaret(title, draft.title);
   const sourceCaret = useSteadyCaret(source, body);
   const people = live ? peopleOf(live) : [];
-  const [followed, setFollowed] = useState<string | null>(null);
-  const leader = people.find(({ key }) => key === followed);
-  useFollowing(live, scroll, source, mode, leader, () => setFollowed(null));
+  const following = useFollowed(people, !!live?.online);
+  const { leader, follow: setFollowed } = following;
+  useFollowing(live, scroll, source, mode, following);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const isDirty = draft.dirty || editorPending;

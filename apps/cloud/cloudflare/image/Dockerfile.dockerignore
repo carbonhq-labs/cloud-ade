@@ -31,6 +31,7 @@
 !apps/cloud/pageRoom.mjs
 !apps/cloud/documentRoom.mjs
 !apps/cloud/jsonPatch.mjs
+!apps/cloud/canvasShape.mjs
 !apps/cloud/canvasTree.mjs
 !apps/cloud/pageForm.mjs
 !apps/cloud/pageFormat.mjs

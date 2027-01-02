@@ -28,8 +28,8 @@ const TICK: Duration = Duration::from_secs(5);
 /// Windows say a canvas is still open every 20 seconds.
 const UNUSED: Duration = Duration::from_secs(60);
 const ALIVE: Duration = Duration::from_secs(20);
-/// The longest an entry waits for its answer, which can be a whole canvas.
-const ANSWER: Duration = Duration::from_secs(40);
+/// The longest an entry waits for its answer, which can be a whole canvas on a slow connection. One that dies says so itself.
+const ANSWER: Duration = Duration::from_secs(300);
 /// How long an agent waits for the canvas as others have it.
 const MEET: Duration = Duration::from_secs(20);
 const SETTLE: Duration = Duration::from_secs(30);
@@ -412,13 +412,13 @@ impl Seat {
             self.show();
         }
         match self.place {
-            Place::In if self.beat.elapsed() > ALIVE => {
+            Place::Entering(since) if since.elapsed() > ANSWER => self.place = Place::Away,
+            Place::In | Place::Entering(_) if self.beat.elapsed() > ALIVE => {
                 self.beat = Instant::now();
                 if !self.say(json!({ "t": "alive", "seats": [self.seat] })) {
                     self.place = Place::Away;
                 }
             }
-            Place::Entering(since) if since.elapsed() > ANSWER => self.place = Place::Away,
             // Asking is also what brings the connection back.
             Place::Away if self.again.is_none() && self.library.say(super::live::ROOMS, &[]).is_some() => self.enter(),
             _ => {}
@@ -540,7 +540,7 @@ impl Seat {
             "room" if matches!(self.place, Place::Entering(_)) => {
                 let seq = message["seq"].as_u64().unwrap_or_default();
                 let heard = if message["edits"].is_array() {
-                    json!({ "t": "resume", "seat": self.seat, "edits": message["edits"].take() })
+                    json!({ "t": "resume", "seat": self.seat, "edits": message["edits"].take(), "saved": message["saved"] })
                 } else {
                     json!({ "t": "meet", "body": message["body"].take(), "seq": seq, "now": message["now"] })
                 };

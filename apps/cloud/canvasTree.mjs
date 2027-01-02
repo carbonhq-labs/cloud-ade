@@ -16,22 +16,34 @@ export function places(canvas, ops) {
 /**
  * Two people can each put one frame inside the other's, or use a frame that was just deleted. A layer moved
  * there is put back where it stood, which `before` says, and a new one goes with its frame. Answers those changes.
+ * `spend` is told of every step taken, and may throw: nothing was changed then.
  */
-export function repair(canvas, before) {
+export function repair(canvas, before, spend) {
   const nodes = nodesOf(canvas);
   const fixes = [];
   const holds = id => id == null || (Object.hasOwn(nodes, id) && nodes[id].kind !== "text");
   const loops = id => {
-    for (let at = nodes[id]?.parentId, steps = 0; at != null && steps < 20000; at = nodes[at]?.parentId, steps++) if (at === id) return true;
-    return false;
+    let steps = 0;
+    let found = false;
+    for (let at = nodes[id]?.parentId; !found && at != null && steps < 20000; at = nodes[at]?.parentId, steps++) found = at === id;
+    spend?.(steps);
+    return found;
   };
-  for (let again = true; again;) {
-    again = false;
-    for (const [id, place] of before) {
-      if (!Object.hasOwn(nodes, id) || (nodes[id].parentId ?? null) === place.parentId || (holds(nodes[id].parentId) ? !loops(id) : !holds(place.parentId))) continue;
-      for (const key of ["parentId", "order"]) { nodes[id][key] = place[key]; fixes.push(["s", ["document", "nodes", id, key], place[key]]); }
-      again = true;
+  const moved = [];
+  try {
+    for (let again = true; again;) {
+      again = false;
+      for (const [id, place] of before) {
+        if (!Object.hasOwn(nodes, id) || (nodes[id].parentId ?? null) === place.parentId || (holds(nodes[id].parentId) ? !loops(id) : !holds(place.parentId))) continue;
+        moved.push([nodes[id], nodes[id].parentId, nodes[id].order]);
+        for (const key of ["parentId", "order"]) { nodes[id][key] = place[key]; fixes.push(["s", ["document", "nodes", id, key], place[key]]); }
+        again = true;
+      }
+      spend?.(before.size);
     }
+  } catch (error) {
+    for (const [node, parentId, order] of moved.reverse()) Object.assign(node, { parentId, order });
+    throw error;
   }
   const children = new Map();
   for (const [id, node] of Object.entries(nodes)) {

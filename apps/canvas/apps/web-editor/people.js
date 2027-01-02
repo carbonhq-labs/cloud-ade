@@ -17,13 +17,14 @@ export function others(layer, say) {
   let said = ''
   let timer = null
   const drawn = new Map()
+  let heard = ''
 
   function tell() {
     if (!state || timer) return
     timer = setTimeout(() => {
       timer = null
-      // Nothing at all would say that nobody looks.
-      const next = shown ? { ...state, at: at && toPage(at) } : {}
+      // Nothing says that nobody looks, as in a tab behind another.
+      const next = shown ? { ...state, at: at && toPage(at) } : null
       const json = JSON.stringify(next)
       if (json === said) return
       said = json
@@ -98,8 +99,12 @@ export function others(layer, say) {
   return {
     hear({ people: now, follow }) {
       people = now
-      window.designPage.people = JSON.stringify({ people: now.map(({ seat, agent, state }) => ({ ...state, seat, agent: !!agent })), follow })
-      window.dispatchEvent(new Event('design-people'))
+      // The pointers are drawn here. Telling the editor of each move would have it draw its whole page again.
+      const told = JSON.stringify({ people: now.filter(({ state }) => state).map(({ seat, agent, state }) => JSON.stringify({ ...state, at: undefined, seat, agent: !!agent })), follow })
+      if (told !== heard) {
+        window.designPage.people = heard = told
+        window.dispatchEvent(new Event('design-people'))
+      }
       draw()
     },
     here(next) {

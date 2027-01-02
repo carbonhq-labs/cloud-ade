@@ -42,6 +42,8 @@ export const storage = { plus: 10e9, pro: 50e9, max: 200e9 };
 export const spacesLimit = 20 * 1024 * 1024;
 
 const limits = { page: 256 * 1024, slides: 256 * 1024, image: 0, video: 0, canvas: 8 * 1024 * 1024 };
+/** What a room may save past that: it notes when each thing was written, and two sides' pictures can meet. */
+const liveCanvas = limits.canvas + 1024 * 1024;
 const versioned = new Set(["page", "slides"]);
 const queries = new Set(["head", "list", "read", "history", "files"]);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -56,9 +58,9 @@ function identifier(value, name = "item") {
   return value;
 }
 
-function content(kind, value) {
+function content(kind, value, most = limits[kind]) {
   requireThat(typeof value === "string" && !value.includes("\0"), "Check the document.");
-  requireThat(Buffer.byteLength(value) <= limits[kind], "This document is too large to share.", 413);
+  requireThat(Buffer.byteLength(value) <= most, "This document is too large to share.", 413);
   if (kind !== "slides" && kind !== "canvas") return value;
   let document;
   try { document = JSON.parse(value); } catch { throw new Refusal(400, "Invalid document."); }
@@ -146,7 +148,7 @@ export function spaces(store, blobs, verify = store.paid) {
   /** `sitting` is the version a room wrote earlier in the same sitting, which this one takes the place of. */
   async function change(c, row, next, sitting) {
     const title = next.title === undefined ? row.title : field(next.title, "title", 240);
-    const body = next.body === undefined ? row.body : content(row.kind, next.body);
+    const body = next.body === undefined ? row.body : content(row.kind, next.body, c.most);
     if (title === row.title && body === row.body) return;
     if (row.kind === "canvas") await room(c, Buffer.byteLength(body) - Buffer.byteLength(row.body));
     await run("UPDATE space_items SET title=?,body=?,excerpt=?,editor=?,modified=?,revision=revision+1 WHERE workspace=? AND id=?",
@@ -215,7 +217,7 @@ export function spaces(store, blobs, verify = store.paid) {
       body: row.body === known.body ? body : join(known.body, body, row.body),
     } : { title, body };
     if (next.title !== row.title || next.body !== row.body) {
-      await change({ w, workspace, uid: editor }, row, next, moved ? undefined : sitting);
+      await change({ w, workspace, uid: editor ?? row.editor, most: row.kind === "canvas" ? liveCanvas : undefined }, row, next, moved ? undefined : sitting);
       await run("UPDATE space_state SET revision=revision+1 WHERE workspace=?", workspace);
     }
     const head = await one("SELECT revision FROM space_state WHERE workspace=?", workspace);
@@ -228,7 +230,7 @@ export function spaces(store, blobs, verify = store.paid) {
     const row = await item(await enter(workspace, user.id, false), id);
     requireThat(row.kind === "page" || row.kind === "canvas", "This can’t be edited live yet.");
     requireThat(!row.trashed, "Restore this item before editing it.", 409);
-    if (row.kind === "canvas") content(row.kind, row.body);
+    if (row.kind === "canvas") content(row.kind, row.body, liveCanvas);
     return { kind: row.kind, revision: row.revision, title: row.title, body: row.body };
   }
 

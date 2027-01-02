@@ -70,7 +70,9 @@ pub struct Edit {
     pub count: u64,
 }
 
-struct Sent { count: u64, ops: Vec<Op>, at: i64 }
+struct Sent { count: u64, ops: Vec<Op>, at: i64, by: Option<String> }
+
+struct Passed { seq: u64, ops: Vec<Op>, own: bool }
 
 /// The bytes that came with an edit, kept out of the states so that comparing them stays quick.
 #[derive(Default)]
@@ -87,7 +89,7 @@ pub struct Live {
     agreed: Value,
     seq: u64,
     /// What came since `saved`.
-    since: Vec<(u64, Vec<Op>)>,
+    since: Vec<Passed>,
     sent: Option<Sent>,
     count: u64,
     /// In the room, where edits go out as they are made.
@@ -100,6 +102,8 @@ pub struct Live {
     /// Whether anything was drawn here since the last edit went out. Nothing is sent otherwise: two
     /// versions that each spell one thing their own way would answer each other for ever.
     drawn: bool,
+    /// The agent that drew some of it, whose name it goes out under.
+    by: Option<String>,
     /// Whether the library was changed from here since it was last looked at.
     changed: bool,
     /// Whether `written.json` and `agreed.json` say what `times` and `saved` do.
@@ -123,7 +127,24 @@ pub fn tree(document: &Document, beside: &Beside, shown: &HashSet<String>, me: &
         "grids": serde_json::to_value(grids).unwrap_or_default(),
     });
     plain(&mut state);
+    spelled(&mut state);
     state
+}
+
+/// A state with the maps the library leaves out while they are empty. Two people who each put the first thing
+/// in one would otherwise replace each other's. The service does the same (`whole` in `canvasShape.mjs`).
+fn spelled(state: &mut Value) {
+    fn give<'a>(map: Option<&'a mut Value>, name: &str, empty: Value) -> Option<&'a mut Value> {
+        let held = map?.as_object_mut()?.entry(name).or_insert(Value::Null);
+        if held.is_null() { *held = empty; }
+        Some(held)
+    }
+    give(give(state.get_mut("document"), "metadata", json!({})), "layerStates", json!({}));
+    for one in state["document"].get_mut("instances").and_then(Value::as_object_mut).into_iter().flat_map(Map::values_mut) { give(Some(one), "props", json!({})); }
+    let threads = state.get_mut("comments").and_then(Value::as_array_mut).into_iter().flatten();
+    for message in threads.filter_map(|t| t.get_mut("messages")?.as_array_mut()).flatten() {
+        for name in ["agreements", "pictures"] { give(Some(&mut *message), name, json!([])); }
+    }
 }
 
 /// Numbers as the service writes them, which knows no difference between 2 and 2.0.
@@ -170,10 +191,11 @@ pub fn take_apart(mut body: Value) -> (Value, Files, Times) {
     }
     let times = body.get_mut("written").map(Value::take).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
     let mut part = |name: &str, or: Value| body.get_mut(name).map(Value::take).filter(|v| !v.is_null()).unwrap_or(or);
-    let state = json!({
+    let mut state = json!({
         "document": part("document", json!({})), "comments": part("comments", json!([])), "grids": part("grids", json!({})),
         "assets": part("assets", json!({})), "pictures": part("pictures", json!({})),
     });
+    spelled(&mut state);
     (state, files, times)
 }
 
@@ -263,8 +285,12 @@ fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
     std::fs::write(&part, serde_json::to_vec(value).unwrap_or_default()).and_then(|()| std::fs::rename(&part, path)).map_err(fail)
 }
 
-/// What the service had written down when the canvas beside this was last worked on.
-pub fn agreed(home: &Path) -> Option<Value> { read(&home.join("agreed.json")) }
+/// The canvas beside this without what was drawn here, when it was last worked on. One that cannot be read is
+/// empty, so that everything here passes for drawn here and nothing is lost.
+pub fn agreed(home: &Path) -> Option<Value> {
+    let file = home.join("agreed.json");
+    file.exists().then(|| read(&file).unwrap_or_else(|| json!({})))
+}
 
 /// What a change to the library came from, for what it is allowed to do.
 pub struct Around<'a> { pub db: &'a Db, pub id: &'a str, pub name: &'a str, pub beside: &'a Beside }
@@ -276,7 +302,7 @@ impl Live {
         let saved = match agreed(home) { Some(saved) => saved, None => { write(&home.join("agreed.json"), &state)?; state.clone() } };
         Ok(Live {
             drawn: state != saved, changed: false, home: home.to_owned(), me, agreed: saved.clone(), saved, seq: 0, since: Vec::new(), sent: None, count: 0, joined: false,
-            refused: None, seen: state, times: read(&home.join("written.json")).unwrap_or_default(), noted: true, filed: true,
+            refused: None, by: None, seen: state, times: read(&home.join("written.json")).unwrap_or_default(), noted: true, filed: true,
         })
     }
 
@@ -284,12 +310,13 @@ impl Live {
     pub fn spell(&self, document: &Document, beside: &Beside, shown: &HashSet<String>) -> Value { tree(document, beside, shown, &self.me, &self.seen) }
 
     /// Looks at the library's canvas, and notes when what changed in it was drawn.
-    pub fn look(&mut self, state: Value) {
+    pub fn look(&mut self, state: Value, agent: Option<&str>) {
         let ops = patch::diff(&self.seen, &state);
         if ops.is_empty() { return; }
         patch::stamp(&mut self.times, &ops, now());
         self.seen = state;
         (self.noted, self.drawn) = (false, true);
+        if agent.is_some() { self.by = agent.map(str::to_owned); }
     }
 
     /// Whether the library was changed by what just came in.
@@ -304,21 +331,29 @@ impl Live {
     /// Writes down what the next open starts from. Only once the canvas's file holds as much: what
     /// the file lacks of `saved` would pass for something deleted here.
     pub fn keep(&mut self) -> Result<(), String> {
-        if !self.filed { write(&self.home.join("agreed.json"), &self.saved)?; self.filed = true; }
+        if !self.filed { write(&self.home.join("agreed.json"), &self.elsewhere())?; self.filed = true; }
         if !self.noted { write(&self.home.join("written.json"), &self.times)?; self.noted = true; }
         Ok(())
+    }
+
+    /// The canvas as far as it was not drawn here. What others did counts before it is written down, or somebody
+    /// who comes back later would bring back what they have deleted since.
+    fn elsewhere(&self) -> Value {
+        let mut state = self.saved.clone();
+        for passed in self.since.iter().filter(|p| !p.own) { patch::apply(&mut state, &passed.ops); }
+        state
     }
 
     /// Whether anything here is not written down by the service.
     pub fn waits(&self) -> bool { self.drawn || self.sent.is_some() || self.refused.is_some() || !self.since.is_empty() }
 
     /// The next edit to send, if there is one and none is on its way.
-    pub fn next(&mut self, around: &Around, agent: Option<&str>) -> Result<Option<Value>, String> {
+    pub fn next(&mut self, around: &Around) -> Result<Option<Value>, String> {
         if !self.joined || self.sent.is_some() || !self.drawn { return Ok(None); }
         let ops = patch::diff(&self.agreed, &self.seen);
         if self.refused.as_ref() == Some(&ops) { return Ok(None); }
         if ops.is_empty() {
-            self.drawn = false;
+            (self.drawn, self.by) = (false, None);
             if !self.times.is_empty() { self.times.clear(); self.noted = false; }
             return Ok(None);
         }
@@ -329,8 +364,9 @@ impl Live {
         self.count += 1;
         let mut edit = json!({ "count": self.count, "ops": full });
         if !late.is_empty() { edit["late"] = json!(late); edit["now"] = at.into(); }
-        if let Some(agent) = agent { edit["agent"] = agent.into(); }
-        self.sent = Some(Sent { count: self.count, ops, at });
+        let by = self.by.take();
+        if let Some(agent) = &by { edit["agent"] = agent.as_str().into(); }
+        self.sent = Some(Sent { count: self.count, ops, at, by });
         (self.refused, self.drawn) = (None, false);
         Ok(Some(edit))
     }
@@ -350,7 +386,7 @@ impl Live {
         ops.extend(fix);
         self.times.retain(|_, time| *time > at);
         (self.sent, self.noted) = (None, false);
-        self.move_on(agreed, seq, ops);
+        self.move_on(agreed, Passed { seq, ops, own: true });
         Ok(())
     }
 
@@ -365,34 +401,51 @@ impl Live {
         let brought = self.bring(around, &base, agreed.clone(), files);
         self.agreed = base;
         brought?;
-        self.move_on(agreed, edit.seq, edit.ops);
+        self.move_on(agreed, Passed { seq: edit.seq, ops: edit.ops, own: false });
         Ok(())
     }
 
     /// Only once the library has it: a canvas it could not take in must not pass for one it changed.
-    fn move_on(&mut self, agreed: Value, seq: u64, ops: Vec<Op>) {
-        (self.agreed, self.seq) = (agreed, seq);
-        self.since.push((seq, ops));
+    fn move_on(&mut self, agreed: Value, passed: Passed) {
+        (self.agreed, self.seq) = (agreed, passed.seq);
+        self.filed &= passed.own;
+        self.since.push(passed);
     }
 
     fn follows(&self, seq: u64) -> Result<(), String> {
         if seq == self.seq + 1 { Ok(()) } else { Err("An edit is missing.".into()) }
     }
 
-    /// Back in the same room after a break, with what it missed.
-    pub fn resume(&mut self, around: &Around, seat: &str, edits: Vec<Edit>) -> Result<(), String> {
-        for edit in edits {
-            match &self.sent {
-                // Its own, taken while the answer was lost. What was put right comes after what was sent.
-                Some(sent) if edit.from.as_deref() == Some(seat) && edit.count == sent.count => {
-                    let (seq, count, fix) = (edit.seq, sent.count, edit.ops[sent.ops.len().min(edit.ops.len())..].to_vec());
-                    self.ack(around, seq, count, fix)?;
-                }
-                _ => self.edit(around, edit)?,
+    /// Back in the same room after a break, with what it missed. All of it comes in at once, since each time
+    /// the whole canvas is read. The service has written down everything up to `saved`.
+    pub fn resume(&mut self, around: &Around, seat: &str, edits: Vec<Edit>, saved: u64) -> Result<(), String> {
+        let (mut base, mut agreed) = (self.agreed.clone(), self.agreed.clone());
+        let (mut files, mut missed, mut seq, mut settled) = (Files::default(), Vec::new(), self.seq, None);
+        for mut edit in edits {
+            if edit.seq <= seq { continue; }
+            if edit.seq != seq + 1 { return Err("An edit is missing.".into()); }
+            seq = edit.seq;
+            let brought = split(&mut edit.ops);
+            // Its own, taken while the answer was lost.
+            let own = self.sent.as_ref().filter(|sent| edit.from.as_deref() == Some(seat) && edit.count == sent.count);
+            match own {
+                Some(sent) => { patch::apply(&mut base, &sent.ops); settled = Some(sent.at); }
+                None => { files.assets.extend(brought.assets); files.pictures.extend(brought.pictures); }
             }
+            patch::apply(&mut agreed, &edit.ops);
+            missed.push(Passed { seq, own: own.is_some(), ops: edit.ops });
         }
-        self.drawn |= self.sent.take().is_some();
-        self.joined = true;
+        if !missed.is_empty() { self.bring(around, &base, agreed.clone(), files)?; }
+        for passed in missed { self.move_on(Value::Null, passed); }
+        self.agreed = agreed;
+        if let Some(at) = settled {
+            self.times.retain(|_, time| *time > at);
+            (self.sent, self.noted) = (None, false);
+        }
+        self.unsend();
+        // Sent again as it is: nobody has refused it.
+        (self.refused, self.joined) = (None, true);
+        self.saved(saved);
         Ok(())
     }
 
@@ -402,7 +455,7 @@ impl Live {
         let (theirs, files, written) = take_apart(body);
         let ahead = their_now - now();
         let mine: Times = self.times.iter().map(|(key, time)| (key.clone(), time + ahead)).collect();
-        let (mut joined, lost) = patch::join_latest(&self.saved, &self.seen, &theirs, &Sides { mine: &mine, theirs: &written });
+        let (mut joined, lost) = patch::join_latest(&self.elsewhere(), &self.seen, &theirs, &Sides { mine: &mine, theirs: &written });
         revive(&mut joined, [&theirs, &self.seen]);
         patch::repair(&mut joined, &Vec::new());
         if joined != self.seen || !files.is_empty() { self.put(around, joined, files)?; }
@@ -416,15 +469,22 @@ impl Live {
 
     /// The service has written down everything up to `seq`.
     pub fn saved(&mut self, seq: u64) {
-        let after = self.since.partition_point(|(at, _)| *at <= seq);
-        for (_, ops) in self.since.drain(..after) { patch::apply(&mut self.saved, &ops); self.filed = false; }
+        let after = self.since.partition_point(|passed| passed.seq <= seq);
+        for passed in self.since.drain(..after) { patch::apply(&mut self.saved, &passed.ops); self.filed = false; }
     }
 
     /// The service would not take the last edit.
     pub fn refuse(&mut self) {
-        self.drawn |= self.sent.is_some();
-        self.refused = self.sent.take().map(|sent| sent.ops);
+        self.unsend();
         self.joined = false;
+    }
+
+    /// What was sent counts as drawn and not sent.
+    fn unsend(&mut self) {
+        let Some(sent) = self.sent.take() else { return };
+        self.drawn = true;
+        if self.by.is_none() { self.by = sent.by; }
+        self.refused = Some(sent.ops);
     }
 
     /// The connection is gone. An edit still on its way is settled when it is back.
@@ -443,15 +503,14 @@ impl Live {
         self.put(around, state, files)
     }
 
-    fn put(&mut self, Around { db, id, name, beside }: &Around, state: Value, files: Files) -> Result<(), String> {
+    fn put(&mut self, Around { db, id, name, .. }: &Around, state: Value, files: Files) -> Result<(), String> {
         let text = |e: design_db::DbError| e.to_string();
         for (asset, held) in &files.assets { db.keep_asset(id, asset, &held.name, &held.media_type, &held.bytes).map_err(text)?; }
         if ["comments", "grids"].iter().any(|part| state[part] != self.seen[part]) {
             let what = |e: serde_json::Error| format!("The canvas's comments could not be read ({e}).");
             let mut comments = state["comments"].clone();
             self.me.incoming(&mut comments);
-            let next = Beside { threads: serde_json::from_value(comments).map_err(what)?, grids: serde_json::from_value(state["grids"].clone()).map_err(what)?, assets: beside.assets.clone() };
-            let next = Beside { assets: if files.assets.is_empty() { next.assets } else { db.beside(id).map_err(text)?.assets }, ..next };
+            let next = Beside { threads: serde_json::from_value(comments).map_err(what)?, grids: serde_json::from_value(state["grids"].clone()).map_err(what)?, assets: db.beside(id).map_err(text)?.assets };
             db.take_beside(id, &next).map_err(text)?;
         }
         for (picture, (png, small)) in &files.pictures { db.keep_picture(picture, png, small).map_err(text)?; }

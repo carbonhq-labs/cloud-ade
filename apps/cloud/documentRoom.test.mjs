@@ -18,9 +18,11 @@ const until = async (what, holds) => {
   }
   assert.fail(`Never happened: ${what}`);
 };
-const layer = (id, parentId = null, styles = {}) => ({ kind: "element", id, parentId, order: 1, tag: "div", styles });
+const layer = (id, parentId = null, styles = {}) => ({ kind: "element", id, parentId, order: 1, namespace: "html", tag: "div", styles });
 const board = nodes => JSON.stringify({ version: 2, editor: "design", comments: [], grids: {}, assets: {}, pictures: {},
   document: { model: "web", nodes: Object.fromEntries(nodes.map(node => [node.id, node])), roots: nodes.filter(n => !n.parentId).map(n => n.id) } });
+
+const thread = id => ({ id, anchor: "", label: "", status: "open", markup: "[]", createdAt: 1, updatedAt: 1, messages: [] });
 
 /** An open canvas, joining edits the way the engine does. */
 class Copy {
@@ -188,10 +190,17 @@ test("an agent is one of the people, where it draws, until it has been quiet", a
 });
 
 test("what would break the canvas is refused and its seat enters again", async t => {
-  const { mine, hers } = await two(t);
+  const { f, mine, hers, open } = await two(t);
   const refused = [
     [["s", ["version"], 9]], [["s", ["document"], {}]], [["d", ["document", "nodes"]]], [["s", ["document", "nodes", "a"], null]],
     [["s", ["document", "nodes", "a", "parentId"], 4]], [["s", ["document", "nodes", "a"], layer("b")]], [["s", ["written", "x"], 1]], [["x", ["comments"]]], [],
+    [["d", ["document", "nodes", "a", "kind"]]], [["s", ["document", "nodes", "a", "styles"], 5]], [["s", ["document", "nodes", "a", "styles", "width"], 5]],
+    [["d", ["document", "roots"]]], [["s", ["document", "schemaVersion"], 999]], [["s", ["document", "nodes", "c"], { id: "c", kind: "element" }]],
+    [["s", ["document", "stylesheets"], { x: { id: "x" } }]], [["o", ["comments"], [], [["t", null, { id: "t" }]]]], [["s", ["grids", "a"], [{ spacing: -1 }]]], [["s", ["assets", "a"], {}]],
+    [["s", ["pictures", "deep"], JSON.parse(`${'{"a":'.repeat(120)}1${"}".repeat(120)}`)]],
+    Array.from({ length: 130 }, (_, i) => ["s", ["document", "nodes", `n${i}`], layer(`n${i}`, i ? `n${i - 1}` : null)]),
+    // The first change is fine by itself, and goes with the second.
+    [["s", ["document", "nodes", "a", "styles", "width"], "9px"], ["d", ["document", "nodes", "b", "order"]]],
   ];
   for (const [i, ops] of refused.entries()) {
     mine.say("edit", { epoch: mine.epoch, count: 100 + i, ops });
@@ -202,6 +211,7 @@ test("what would break the canvas is refused and its seat enters again", async t
   mine.say("edit", { epoch: mine.epoch, count: 200, ops: [["s", ["comments", "x", "body"], 1]], agent: "" });
   await until("refused", () => mine.heard.filter(m => m.t === "refused").length === refused.length + 1);
   assert.equal(hers.seq, 0);
+  assert.deepEqual((await open(f.owner)).local.document.nodes, { a: layer("a"), b: layer("b") });
   const old = mine.me.copy(mine.item);
   old.enter({ version: canvasVersion + 1 });
   assert.equal((await until("told", () => old.heard[0])).status, 426);
@@ -220,6 +230,69 @@ test("a canvas too large to share says so, and can be made smaller", async t => 
   await until("back", () => mine.ready);
   mine.change(c => { delete c.assets.one; c.assets.two = { data: picture }; });
   await until("the other", () => hers.local.assets.two && !hers.local.assets.one);
+});
+
+test("a canvas that is nearly full refuses what would not be saved, and keeps the rest", async t => {
+  const { f, id, mine, hers } = await two(t);
+  mine.change(c => { c.assets.one = { data: "x".repeat(8 * 1024 * 1024 - 2000) }; });
+  await until("nearly full", () => hers.local.assets.one);
+  for (let i = 0; i < 40 && !mine.heard.some(m => m.t === "refused"); i++) {
+    mine.change(c => { c.document.nodes.a.styles[`--note-${i}`] = "y".repeat(200); });
+    await until("answered", () => !mine.sent || mine.heard.some(m => m.t === "refused"));
+  }
+  assert.equal(mine.heard.find(m => m.t === "refused").status, 413);
+  hers.change(c => { c.document.nodes.a.styles = {}; });
+  await until("smaller", () => !hers.sent);
+  await until("saved", () => hers.saved === hers.seq);
+  assert.ok(!hers.heard.some(m => m.t === "unsaved"));
+  assert.deepEqual(JSON.parse((await saved(f, id)).body).document.nodes.a.styles, {});
+});
+
+test("one edit cannot hold up the service", async t => {
+  const { mine } = await two(t);
+  const ids = Array.from({ length: 24000 }, (_, i) => `n${i}`);
+  const comments = ids.map((id, i) => [id, i ? ids[i - 1] : null, thread(id)]);
+  mine.hear = message => mine.heard.push(message);
+  const answers = () => mine.heard.filter(m => m.t === "refused" || m.t === "ack");
+  const began = process.cpuUsage();
+  for (const [i, ops] of [
+    [["o", ["comments"], [], comments]],
+    Array.from({ length: 20000 }, () => ["o", ["comments"], [], []]),
+    ids.map((id, i) => ["s", ["document", "nodes", id], layer(id, ids[(i + 1) % ids.length])]),
+  ].entries()) {
+    mine.say("edit", { epoch: mine.epoch, count: i + 1, ops });
+    await until("answered", () => answers().length > i);
+    mine.enter();
+    await until("back", () => mine.heard.at(-1).t === "room");
+  }
+  assert.equal(answers()[0].t, "ack");
+  assert.equal(answers()[1].t, "refused");
+  // Its own time and not the clock's, which also runs while other suites have the processor.
+  const { user } = process.cpuUsage(began);
+  assert.ok(user < 5e6, `${Math.round(user / 1000)} ms`);
+});
+
+test("a canvas without some of its parts keeps what is added to them", async t => {
+  const { f, mia } = await two(t);
+  const { comments, grids, assets, pictures, ...bare } = JSON.parse(board([layer("a")]));
+  const { item } = await f.owner.ask("create", { kind: "canvas", title: "Bare", body: JSON.stringify(bare) });
+  const copy = (await connect(f, mia)).copy(item.id);
+  copy.enter();
+  await until("entered", () => copy.ready);
+  copy.change(c => { c.comments.push(thread("t")); });
+  await until("saved", () => copy.saved === 1);
+  assert.equal(JSON.parse((await saved(f, item.id)).body).comments[0].id, "t");
+});
+
+test("a canvas renamed before anybody drew is saved and its room ends", async t => {
+  const { f, id, mine, hers } = await two(t);
+  await f.owner.raw("update", { id, revision: (await saved(f, id)).revision, title: "Landing" });
+  await until("told", () => mine.heard.some(m => m.t === "saved"));
+  const { body, revision } = await saved(f, id);
+  await f.owner.raw("update", { id, revision, body: JSON.stringify({ ...JSON.parse(body), comments: [thread("t")] }) });
+  await until("everywhere", () => [mine, hers].every(c => c.local.comments.length));
+  await until("saved", () => mine.saved === mine.seq && hers.saved === hers.seq);
+  assert.ok(![mine, hers].some(c => c.heard.some(m => m.t === "unsaved")));
 });
 
 test("a canvas renamed while open keeps its name and its edits", async t => {
@@ -281,7 +354,7 @@ test("three people drawing at random, one of them dropping out, end with one can
       if (what === "add") nodes[`n${round}`] = layer(`n${round}`, pick([null, one]));
       if (what === "move" && nodes[one]) { const to = pick([null, ...names.filter(n => n !== one && nodes[n].parentId === null)]); nodes[one].parentId = to; }
       if (what === "delete" && names.length > 4) { const gone = [one]; while (gone.length) { const n = gone.pop(); delete nodes[n]; gone.push(...Object.keys(nodes).filter(k => nodes[k].parentId === n)); } }
-      if (what === "comment") c.comments.push({ id: `t${round}`, messages: [] });
+      if (what === "comment") c.comments.push(thread(`t${round}`));
       repair(c, new Map());
     });
     if (round % 40 === 39) {

@@ -87,7 +87,7 @@ pub enum Heard {
     /// The whole canvas, on the way in.
     Meet { body: Value, seq: u64, now: i64 },
     /// Or what was missed, back in the same room.
-    Resume { seat: String, edits: Vec<Edit> },
+    Resume { seat: String, edits: Vec<Edit>, #[serde(default)] saved: u64 },
     Edit { #[serde(flatten)] edit: Edit },
     Ack { seq: u64, count: u64, #[serde(default)] fix: Vec<Op> },
     Saved { seq: u64 },
@@ -251,7 +251,7 @@ impl Canvas {
         let live = live.as_mut().ok_or("This canvas is not shared.")?;
         let now = synced(db, &self.id)?;
         used.extend(self::used(&now.document));
-        live.look(live.spell(&now.document, &now.beside, &shown(&now, used)));
+        live.look(live.spell(&now.document, &now.beside, &shown(&now, used)), lock(&self.agent).as_deref());
         let before = live.assets();
         let done = work(live, &Around { db, id: &self.id, name: &now.document.name, beside: &now.beside })?;
         // A picture another copy let go of is let go of here, and one it brought is kept, drawn yet or not.
@@ -267,8 +267,7 @@ impl Canvas {
 
     fn push(&self, db: &Db, state: &mut State) -> Result<(), String> {
         if state.live.as_ref().is_none_or(Live::busy) { return Ok(()); }
-        let agent = lock(&self.agent).clone();
-        if let Some(mut edit) = self.with_live(db, state, |live, around| live.next(around, agent.as_deref()))? {
+        if let Some(mut edit) = self.with_live(db, state, |live, around| live.next(around))? {
             edit["event"] = "edit".into();
             edit["path"] = json!(self.path);
             (self.say)(edit);
@@ -302,7 +301,7 @@ impl Canvas {
                 self.keep_lost(db, state, lost, &mine, &theirs)?;
             }
             heard => db.alone(&self.id, || self.with_live(db, state, |live, around| match heard {
-                Heard::Resume { seat, edits } => live.resume(around, &seat, edits),
+                Heard::Resume { seat, edits, saved } => live.resume(around, &seat, edits, saved),
                 Heard::Edit { edit } => live.edit(around, edit),
                 Heard::Ack { seq, count, fix } => live.ack(around, seq, count, fix),
                 _ => Ok(()),
@@ -350,11 +349,13 @@ impl Canvas {
         let db = lock(&self.db);
         let mut state = lock(&self.state);
         // The file can change again between the two. A tool that keeps rewriting it is left to `follow`.
+        let mut written = false;
         for _ in 0..10 {
             self.read_file(&db, &mut state)?;
-            if self.write_file(&db, &mut state)? { break; }
+            written = self.write_file(&db, &mut state)?;
+            if written { break; }
         }
-        if let Some(live) = &mut state.live { live.keep()?; }
+        if written && let Some(live) = &mut state.live { live.keep()?; }
         Ok(())
     }
 
@@ -502,8 +503,12 @@ impl Canvas {
         self.touch();
         *lock(&self.agent) = Some(client.to_owned());
         let answer = self.agents.call(session, client, name, arguments);
-        // Sent before the name goes, or its last edit would go out as the reader's own.
-        let sent = self.push(&lock(&self.db), &mut lock(&self.state));
+        // Looked at before the name goes, or its last edit would go out as the reader's own.
+        let sent = {
+            let (db, mut state) = (lock(&self.db), lock(&self.state));
+            let seen = if state.live.is_some() { self.with_live(&db, &mut state, |_, _| Ok(())) } else { Ok(()) };
+            seen.and_then(|()| self.push(&db, &mut state))
+        };
         *lock(&self.agent) = None;
         self.touch();
         sent.and(answer)

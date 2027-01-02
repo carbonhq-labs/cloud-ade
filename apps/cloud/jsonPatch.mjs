@@ -1,7 +1,7 @@
 /**
  * Changes to one JSON document as people make them: `["s", path, value]` sets, `["d", path]` deletes, and
- * `["o", path, removed, placed]` edits a list of ids, where `placed` holds `[id, after, value?]`. A path names
- * an item of such a list by its id. `carbon-canvas` has the same in Rust (`patch.rs`), held to one set of
+ * `["o", path, removed, placed]` edits a list of ids, where `placed` holds `[id, after, value?]`. Without its value
+ * an item only moves, and one that is gone by then stays gone. A path names an item of such a list by its id. `carbon-canvas` has the same in Rust (`patch.rs`), held to one set of
  * examples by `fixtures/json-patch.json`.
  */
 import { growing } from "./documentMerge.mjs";
@@ -48,59 +48,92 @@ export function diff(from, to, path = [], ops = []) {
   const stands = new Set(after);
   const removed = before.filter(id => !stands.has(id));
   const placed = after.flatMap((id, index) => stays.has(id) ? []
-    : [at.has(id) || typeof to[index] === "string" ? [id, after[index - 1] ?? null] : [id, after[index - 1] ?? null, to[index]]]);
+    : [at.has(id) && typeof to[index] !== "string" ? [id, after[index - 1] ?? null] : [id, after[index - 1] ?? null, to[index]]]);
   if (removed.length || placed.length) ops.push(["o", path, removed, placed]);
   after.forEach((id, index) => { if (at.has(id)) diff(from[at.get(id)], to[index], [...path, id], ops); });
   return ops;
 }
 
-const step = (value, key) => Array.isArray(value) ? value.find(item => plain(item) && item.id === key) : plain(value) ? own(value, key) : undefined;
-export const at = (value, path) => path.reduce((found, key) => found === undefined ? found : step(found, key), value);
+function step(value, key, spend) {
+  if (!Array.isArray(value)) return plain(value) ? own(value, key) : undefined;
+  spend?.(value.length);
+  return value.find(item => plain(item) && item.id === key);
+}
+/** What stands at a path. `spend` is told of every list looked through, and may throw. */
+export const at = (value, path, spend) => path.reduce((found, key) => found === undefined ? found : step(found, key, spend), value);
 
 const named = value => typeof value === "string" && value !== "__proto__";
 const wellFormed = op => Array.isArray(op) && Array.isArray(op[1]) && op[1].length > 0 && op[1].length < 64 && op[1].every(named) &&
   (op[0] === "s" ? op.length === 3 && op[2] !== undefined : op[0] === "d" ? op.length === 2
     : op[0] === "o" && op.length === 4 && Array.isArray(op[2]) && op[2].every(named) && Array.isArray(op[3]) &&
-      op[3].every(item => Array.isArray(item) && named(item[0]) && (item[1] === null || named(item[1])) && (item.length === 2 || (item.length === 3 && idOf(item[2]) === item[0]))));
+      new Set(op[3].map(item => item?.[0])).size === op[3].length && op[3].every(item => Array.isArray(item) && named(item[0]) && (item[1] === null || named(item[1])) && (item.length === 2 || (item.length === 3 && idOf(item[2]) === item[0]))));
 export const patches = ops => Array.isArray(ops) && ops.every(wellFormed);
 
 // A value in a change is never the one in the document: the change is still to be sent, and the document moves on.
 const copy = value => value !== null && typeof value === "object" ? structuredClone(value) : value;
 
-/** Changes `value` in place. Answers the changes that had somewhere to land: the rest were to something gone. */
-export function apply(value, ops) {
-  return ops.filter(([kind, path, ...rest]) => {
-    const holder = kind === "o" ? at(value, path) : at(value, path.slice(0, -1));
-    const key = path.at(-1);
-    if (kind === "o") {
-      if (!Array.isArray(holder)) return false;
-      const [removed, placed] = rest;
-      const moving = new Map(placed.map(([id]) => [id, holder.find(item => idOf(item) === id)]));
-      const gone = new Set([...removed, ...moving.keys()]);
-      const list = holder.filter(item => !gone.has(idOf(item)));
-      for (const [id, after, fresh] of placed) {
-        const item = moving.get(id) ?? copy(fresh) ?? (holder.some(plain) ? undefined : id);
-        if (item === undefined) continue;
-        const before = after === null ? -1 : list.findIndex(other => idOf(other) === after);
-        list.splice(after !== null && before < 0 ? list.length : before + 1, 0, item);
-      }
-      holder.length = 0;
-      for (const item of list) holder.push(item);
-      return true;
-    }
-    if (Array.isArray(holder)) {
-      const index = holder.findIndex(item => plain(item) && item.id === key);
-      if (index < 0) return false;
-      if (kind === "d") holder.splice(index, 1); else holder[index] = copy(rest[0]);
-      return true;
-    }
-    if (!plain(holder)) return false;
-    if (kind === "s") holder[key] = copy(rest[0]);
-    else if (!Object.hasOwn(holder, key)) return false;
-    else delete holder[key];
-    return true;
-  });
+/** A list without `removed`, and with each of `placed` after the one it names. */
+function rearranged(list, removed, placed) {
+  const moving = new Map(placed.map(([id]) => [id, undefined]));
+  const gone = new Set(removed);
+  const first = { next: null };
+  const links = new Map();
+  let last = first;
+  const link = (item, before) => {
+    before.next = { item, next: before.next };
+    if (before === last) last = before.next;
+    const id = idOf(item);
+    if (id !== undefined && !links.has(id)) links.set(id, before.next);
+  };
+  for (const item of list) {
+    const id = idOf(item);
+    if (moving.has(id)) moving.set(id, moving.get(id) ?? item);
+    else if (!gone.has(id)) link(item, last);
+  }
+  for (const [id, after, fresh] of placed) {
+    const item = moving.get(id) ?? copy(fresh);
+    if (item !== undefined) link(item, after === null ? first : links.get(after) ?? last);
+  }
+  const items = [];
+  for (let one = first.next; one; one = one.next) items.push(one.item);
+  return items;
 }
+function fill(list, items) {
+  list.length = 0;
+  for (const item of items) list.push(item);
+}
+
+/** Makes one change in place and answers what takes it back, or null where it had nowhere to land. */
+export function change(value, [kind, path, ...rest], spend) {
+  const holder = at(value, kind === "o" ? path : path.slice(0, -1), spend);
+  const key = path.at(-1);
+  if (kind === "o") {
+    if (!Array.isArray(holder)) return null;
+    spend?.(holder.length);
+    const before = [...holder];
+    fill(holder, rearranged(before, ...rest));
+    return () => fill(holder, before);
+  }
+  if (Array.isArray(holder)) {
+    spend?.(holder.length);
+    const index = holder.findIndex(item => plain(item) && item.id === key);
+    if (index < 0) return null;
+    const before = holder[index];
+    if (kind === "d") { holder.splice(index, 1); return () => { holder.splice(index, 0, before); }; }
+    holder[index] = copy(rest[0]);
+    return () => { holder[index] = before; };
+  }
+  if (!plain(holder)) return null;
+  const had = Object.hasOwn(holder, key);
+  const before = holder[key];
+  if (kind === "s") holder[key] = copy(rest[0]);
+  else if (!had) return null;
+  else delete holder[key];
+  return () => { if (had) holder[key] = before; else delete holder[key]; };
+}
+
+/** Changes `value` in place. Answers the changes that had somewhere to land: the rest were to something gone. */
+export const apply = (value, ops) => ops.filter(op => change(value, op));
 
 /** Times are kept by path, as one text. */
 const keyOf = path => path.join("\n");
@@ -111,7 +144,7 @@ const month = 30 * 24 * 60 * 60 * 1000;
 /** Notes in `times`, an object, when each thing in these changes was last written. The oldest are let go. */
 export function stamp(times, ops, time, now = time) {
   const fresh = new Set(ops.flatMap(([kind, path, removed, placed]) => kind !== "o" ? [keyOf(path)]
-    : [...removed, ...placed.filter(item => item.length === 3).map(([id]) => id)].map(id => keyOf([...path, id]))));
+    : [...removed, ...placed.filter(item => plain(item[2])).map(([id]) => id)].map(id => keyOf([...path, id]))));
   for (const key of Object.keys(times)) {
     let end = key.length;
     while (end > 0 && !fresh.has(key.slice(0, end))) end = key.lastIndexOf("\n", end - 1);

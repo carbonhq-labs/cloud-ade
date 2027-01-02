@@ -9,7 +9,8 @@ use serde_json::{Map, Value};
 /// Where something is: keys, and the ids of a list's items.
 type At = Vec<String>;
 
-/// One change. An item of `Order` is its id, the one it comes after, and itself where it is new.
+/// One change. An item of `Order` is its id, the one it comes after, and itself. Without itself it only
+/// moves, and one that is gone by then stays gone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Op {
@@ -105,7 +106,7 @@ fn note(from: &Value, to: &Value, path: &mut At, ops: &mut Vec<Op>) {
             let removed: Vec<String> = before.iter().filter(|id| !stands.contains(*id)).map(|id| (*id).to_owned()).collect();
             let placed: Vec<Placed> = after.iter().enumerate().filter(|(_, id)| !stays.contains(*id)).map(|(i, id)| {
                 let follows = i.checked_sub(1).map(|i| after[i].to_owned());
-                if at.contains_key(id) || b[i].is_string() { Placed::Known((*id).to_owned(), follows) } else { Placed::New((*id).to_owned(), follows, b[i].clone()) }
+                if at.contains_key(id) && !b[i].is_string() { Placed::Known((*id).to_owned(), follows) } else { Placed::New((*id).to_owned(), follows, b[i].clone()) }
             }).collect();
             if !removed.is_empty() || !placed.is_empty() { ops.push(Op::Order(Order::Is, path.clone(), removed, placed)); }
             for (i, id) in after.iter().enumerate() {
@@ -130,26 +131,41 @@ pub fn apply(value: &mut Value, ops: &[Op]) { for op in ops { land(value, op); }
 fn land(value: &mut Value, op: &Op) -> Option<()> {
     if let Op::Order(_, path, removed, placed) = op {
         let list = find(value, path)?.as_array_mut()?;
-        let holding = list.iter().any(Value::is_object);
         let named: HashSet<&str> = placed.iter().map(Placed::id).collect();
         let gone: HashSet<&str> = removed.iter().map(String::as_str).collect();
         let mut moving: HashMap<String, Value> = HashMap::new();
+        // Each item with the place of the one after it. The first place stands before them all.
+        let mut chain: Vec<(Value, usize)> = vec![(Value::Null, 0)];
+        let mut links: HashMap<String, usize> = HashMap::new();
+        let mut last = 0;
+        let mut link = |chain: &mut Vec<(Value, usize)>, links: &mut HashMap<String, usize>, item: Value, before: Option<usize>| {
+            let (before, place) = (before.unwrap_or(last), chain.len());
+            if let Some(id) = id_of(&item) { links.entry(id.to_owned()).or_insert(place); }
+            chain.push((item, chain[before].1));
+            chain[before].1 = place;
+            if before == last { last = place; }
+        };
         for item in std::mem::take(list) {
             match id_of(&item) {
-                Some(id) if named.contains(id) => { moving.insert(id.to_owned(), item); }
+                Some(id) if named.contains(id) => { moving.entry(id.to_owned()).or_insert(item); }
                 Some(id) if gone.contains(id) => {}
-                _ => list.push(item),
+                _ => link(&mut chain, &mut links, item, None),
             }
         }
         for one in placed {
             let item = match (moving.remove(one.id()), one) {
                 (Some(item), _) => item,
                 (None, Placed::New(.., fresh)) => fresh.clone(),
-                (None, Placed::Known(id, _)) if !holding => Value::String(id.clone()),
-                _ => continue,
+                (None, Placed::Known(..)) => continue,
             };
-            let at = one.after().map_or(0, |after| list.iter().position(|other| id_of(other) == Some(after)).map_or(list.len(), |i| i + 1));
-            list.insert(at, item);
+            let before = one.after().map_or(Some(0), |after| links.get(after).copied());
+            link(&mut chain, &mut links, item, before);
+        }
+        let mut at = chain[0].1;
+        while at != 0 {
+            let (item, next) = &mut chain[at];
+            list.push(item.take());
+            at = *next;
         }
         return Some(());
     }
@@ -179,7 +195,7 @@ pub fn stamp(times: &mut Times, ops: &[Op], time: i64) {
         match op {
             Op::Order(_, _, removed, placed) => {
                 for id in removed { inside(id); }
-                for one in placed { if let Placed::New(id, ..) = one { inside(id); } }
+                for one in placed { if let Placed::New(id, _, value) = one && value.is_object() { inside(id); } }
             }
             _ => { fresh.insert(op.path().join("\n")); }
         }
@@ -219,7 +235,7 @@ fn join(path: &mut At, base: Option<&Value>, mine: Option<&Value>, theirs: Optio
     if mine == base || mine == theirs { return theirs.cloned(); }
     if theirs == base { return mine.cloned(); }
     const NONE: &[Value] = &[];
-    let was = base.map_or(Some(NONE), |b| b.as_array().map(Vec::as_slice));
+    let was = base.filter(|b| !b.is_null()).map_or(Some(NONE), |b| b.as_array().map(Vec::as_slice));
     match (mine, theirs, was) {
         (Some(Value::Object(a)), Some(Value::Object(b)), _) => {
             let empty = Map::new();

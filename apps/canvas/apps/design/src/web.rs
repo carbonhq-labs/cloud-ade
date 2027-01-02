@@ -1256,8 +1256,10 @@ fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let waits = |s: &App| s.page.as_ref().map(|p| p.unsaved() > 0);
     let before = waits(s);
     let uncovered = clock > 0. && uncover(s, tx);
+    let polled = crate::poll(s, clock, tx);
+    // After the others' edits are in, or a layer that just landed is drawn for a frame as if still on its way.
     let led = s.editor_mut().is_some_and(|ed| crate::people::step(ed, clock, tx));
-    let changed = crate::poll(s, clock, tx) || uncovered || led;
+    let changed = polled || uncovered || led;
     if let Some(ed) = s.editor() {
         crate::ask::follow(ed);
         crate::people::follow(ed);

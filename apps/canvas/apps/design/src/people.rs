@@ -33,6 +33,8 @@ pub struct Shown {
     pub drag: Vec<Spot>,
     /// The boxes of layers they are resizing.
     pub size: Vec<Box>,
+    /// Whose view this person keeps to.
+    pub follow: Option<String>,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -47,7 +49,8 @@ struct Peer {
 
 #[derive(serde::Deserialize, Default)]
 struct Heard {
-    people: Vec<serde_json::Value>,
+    /// Each one's own JSON, so what cannot be read of one hides nobody else.
+    people: Vec<String>,
     follow: Option<String>,
 }
 
@@ -89,7 +92,7 @@ impl People {
     pub fn hear(&mut self, json: &str) {
         let Ok(heard) = serde_json::from_str::<Heard>(json) else { return };
         self.on = true;
-        self.peers = heard.people.into_iter().filter_map(|peer| serde_json::from_value::<Peer>(peer).ok()).map(|mut peer| {
+        self.peers = heard.people.into_iter().filter_map(|peer| serde_json::from_str::<Peer>(&peer).ok()).map(|mut peer| {
             let shown = &mut peer.shown;
             shown.sel.truncate(MOST);
             shown.drag.truncate(MOST);
@@ -101,6 +104,20 @@ impl People {
         }).collect();
         if self.follow != heard.follow { self.led = None; }
         self.follow = heard.follow;
+    }
+
+    /// Who decides what this board shows: the followed person, or whoever that one follows. Nobody where
+    /// that comes back around, since two boards fitting each other's view would zoom out for ever.
+    fn leader(&self) -> Option<&Peer> {
+        let mut seat = self.follow.as_ref()?;
+        for _ in 0..self.peers.len() {
+            let peer = self.peers.iter().find(|peer| peer.seat == *seat)?;
+            match &peer.shown.follow {
+                Some(next) => seat = next,
+                None => return Some(peer),
+            }
+        }
+        None
     }
 
     /// Whether anybody is told what happens on this board.
@@ -147,12 +164,17 @@ impl Editor {
         }
         carried.retain(|id, layer| {
             let Some(&now) = rects.get(id) else { return false };
-            let landed = now != layer.from;
-            if own.contains(id) || layer.dropped.is_some_and(|at| landed || clock - at > HOLD) { return false; }
+            // An edit that lands while they still drag is an earlier drop's.
+            if layer.dropped.is_none() { layer.from = now; }
+            if own.contains(id) { return false; }
+            let over = layer.dropped.is_some_and(|at| now != layer.from || clock - at > HOLD);
+            // The edit is often here before the layer got to where it was let go. It glides the rest of the way.
+            if over { (layer.to, layer.from, layer.dropped) = ([now[0], now[1]], now, Some(f64::NEG_INFINITY)); }
             for axis in [0, 1] {
                 let left = layer.to[axis] - layer.at[axis];
-                layer.at[axis] += if left.abs() < 0.05 { left } else { left * glide };
+                layer.at[axis] = if left.abs() < 0.05 { layer.to[axis] } else { layer.at[axis] + left * glide };
             }
+            if over && layer.at == layer.to { return false; }
             if layer.at != layer.to || layer.dropped.is_some() { step.moving = true; }
             layer.live.set([layer.at[0] - now[0], layer.at[1] - now[1]]);
             true
@@ -162,9 +184,7 @@ impl Editor {
     }
 
     fn step_camera(&mut self, glide: f32, step: &mut Step) {
-        let Some(seat) = self.people.follow.clone() else { return };
-        let Some(peer) = self.people.peers.iter().find(|peer| peer.seat == seat) else { return };
-        let (shown, page) = (peer.shown.clone(), self.page_shown_by(peer));
+        if self.people.follow.is_none() { return; }
         let here = (self.page.clone(), self.pan, self.zoom);
         // A board that changed size moves its camera by itself.
         let moved = self.people.led.as_ref().is_some_and(|(camera, board)| *board == self.viewport && *camera != here);
@@ -175,26 +195,41 @@ impl Editor {
             return;
         }
         if !self.fitted || self.viewport[2] <= 0. || self.viewport[3] <= 0. { return; }
+        if let Some(peer) = self.people.leader() {
+            let (shown, page) = (peer.shown.clone(), self.page_shown_by(peer));
+            self.look_along(&shown, page, glide, step);
+        }
+        self.people.led = Some(((self.page.clone(), self.pan, self.zoom), self.viewport));
+    }
+
+    fn look_along(&mut self, shown: &Shown, page: Option<PageId>, glide: f32, step: &mut Step) {
         let Some(page) = page else { return };
         if page != self.page && page.as_deref().is_none_or(|id| self.doc.is_page_node(id)) {
             self.set_page(page.clone());
             if !self.fitted { self.fit_or_restore(); }
             step.changed = true;
         }
-        if page == self.page && let Some((pan, zoom)) = self.camera_on(&shown) {
+        if page == self.page && let Some((pan, zoom)) = self.camera_on(shown) {
             let arrived = (zoom / self.zoom - 1.).abs() < 0.001 && (0..2).all(|axis| (pan[axis] - self.pan[axis]).abs() < 0.5);
             if !arrived {
                 // The middle and the scale glide, since panning by itself swings while the scale changes.
                 let [_, _, w, h] = self.viewport;
                 let at = self.to_page([w / 2., h / 2.]);
                 let to = [(w / 2. - pan[0]) / zoom, (h / 2. - pan[1]) / zoom];
-                let zoom = self.zoom * (zoom / self.zoom).powf(glide);
+                let off = |ed: &Self| {
+                    let [x, y] = ed.to_page([w / 2., h / 2.]);
+                    (zoom / ed.zoom).ln().abs() + ((x - to[0]).abs() + (y - to[1]).abs()) * zoom
+                };
+                let (before, was) = ((self.pan, self.zoom), off(self));
+                let next = self.zoom * (zoom / self.zoom).powf(glide);
                 let at = [0, 1].map(|axis| at[axis] + (to[axis] - at[axis]) * glide);
-                self.set_camera([w / 2. - at[0] * zoom, h / 2. - at[1] * zoom], zoom);
-                (step.changed, step.moving) = (true, true);
+                self.set_camera([w / 2. - at[0] * next, h / 2. - at[1] * next], next);
+                // Far out the numbers are too coarse for a small step, and it would sway there for ever.
+                let closer = off(self) < was;
+                if !closer { self.set_camera(before.0, before.1); }
+                (step.changed, step.moving) = (step.changed || closer, step.moving || closer);
             }
         }
-        self.people.led = Some(((self.page.clone(), self.pan, self.zoom), self.viewport));
     }
 
     /// `None` for an agent whose layers are gone.
@@ -238,7 +273,7 @@ impl Editor {
             Gesture::Resizing { id, last: Some(_), .. } => self.displayed_rect(id).map(|[x, y, w, h]| (id.clone(), x, y, w, h)).into_iter().collect(),
             _ => Vec::new(),
         };
-        Shown { page: self.page.clone(), sel, view, drag, size }
+        Shown { page: self.page.clone(), sel, view, drag, size, follow: self.people.follow.clone() }
     }
 
     /// The boxes to outline for each of the others on this page, in page points.
@@ -345,7 +380,8 @@ mod tests {
         let mut peer = state;
         peer["seat"] = json!("bo");
         peer["page"] = json!(ed.page);
-        ed.people.hear(&json!({ "people": [peer, { "seat": 4 }], "follow": follow.then_some("bo") }).to_string());
+        let broken = r#"{ "seat": "di", "page": "\ud800" }"#;
+        ed.people.hear(&json!({ "people": [broken, r#"{ "seat": 4 }"#, peer.to_string()], "follow": follow.then_some("bo") }).to_string());
     }
 
     #[test]
@@ -374,6 +410,82 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_dragged_again_before_its_first_drop_arrives_stays_with_them() {
+        let (mut app, ids) = board();
+        app.with_editor(|ed, db| {
+            let id = ids[0].clone();
+            let [x, y, w, h] = ed.displayed_rect(&id).unwrap();
+            tell(ed, json!({ "sel": [id], "drag": [[id, x + 50., y]] }), false);
+            for frame in 0..60 { ed.step_people(1. + frame as f64 / 60.); }
+            tell(ed, json!({ "sel": [id] }), false);
+            ed.step_people(2.1);
+            tell(ed, json!({ "sel": [id], "drag": [[id, x + 80., y]] }), false);
+            ed.step_people(2.15);
+            ed.commit_move(db, &[(id.clone(), x, y)], [50., 0.]);
+            for frame in 0..60 { ed.step_people(2.2 + frame as f64 / 60.); }
+            assert_eq!(ed.outlines()[0].1, [[x + 80., y, w, h]]);
+
+            tell(ed, json!({ "sel": [id] }), false);
+            ed.step_people(3.3);
+            assert_eq!(ed.outlines()[0].1, [[x + 80., y, w, h]], "it waits for the second edit");
+
+            // Dragged on, let go and landed before it got there: it never jumps.
+            tell(ed, json!({ "sel": [id], "drag": [[id, x + 180., y]] }), false);
+            ed.step_people(3.32);
+            tell(ed, json!({ "sel": [id] }), false);
+            let was = ed.outlines()[0].1[0][0];
+            ed.commit_move(db, &[(id.clone(), x + 50., y)], [130., 0.]);
+            ed.step_people(3.34);
+            let now = ed.outlines()[0].1[0][0];
+            assert!(now > was && now < x + 180., "{was} {now}");
+            for frame in 0..60 { ed.step_people(3.36 + frame as f64 / 60.); }
+            assert!(ed.people.offset(&id).is_none());
+            assert_eq!(ed.outlines()[0].1[0][0], x + 180.);
+        });
+    }
+
+    #[test]
+    fn two_people_who_follow_each_other_stand_still() {
+        let (mut app, _) = board();
+        app.with_editor(|ed, _| {
+            let view = json!([1000., 500., 400., 300.]);
+            tell(ed, json!({ "view": view, "follow": "me" }), true);
+            assert_eq!(ed.step_people(1.), Step::default());
+            assert_eq!((ed.pan, ed.zoom), ([0., 0.], 1.));
+            assert_eq!(ed.shown().follow.as_deref(), Some("bo"));
+            tell(ed, json!({ "view": view }), true);
+            assert!(ed.step_people(1.1).moving, "they stopped following, so they lead");
+            tell(ed, json!({ "view": view, "follow": "me" }), true);
+            ed.set_camera([5., 5.], 1.);
+            assert!(ed.step_people(1.2).left, "moving away still ends it");
+        });
+    }
+
+    #[test]
+    fn following_who_follows_shows_what_the_first_one_sees() {
+        let (mut app, _) = board();
+        app.with_editor(|ed, _| {
+            let bo = json!({ "seat": "bo", "page": ed.page, "view": [0., 0., 9000., 9000.], "follow": "cy" });
+            let cy = json!({ "seat": "cy", "page": ed.page, "view": [1000., 500., 400., 300.] });
+            ed.people.hear(&json!({ "people": [bo.to_string(), cy.to_string()], "follow": "bo" }).to_string());
+            for frame in 0..200 { ed.step_people(1. + frame as f64 / 60.); }
+            assert!((ed.zoom - 2.).abs() < 0.01, "{}", ed.zoom);
+        });
+    }
+
+    #[test]
+    fn following_somebody_very_far_out_comes_to_rest() {
+        let (mut app, _) = board();
+        app.with_editor(|ed, _| {
+            tell(ed, json!({ "view": [9_000_000.3, 9_000_000.7, 50., 37.5] }), true);
+            for frame in 0..600 { ed.step_people(1. + frame as f64 / 60.); }
+            assert_eq!(ed.step_people(1. + 600. / 60.), Step::default());
+            let [x, y] = ed.to_page([400., 300.]);
+            assert!((x - 9_000_025.).abs() < 20. && (y - 9_000_019.).abs() < 20., "{x} {y}");
+        });
+    }
+
+    #[test]
     fn a_drop_that_changes_nothing_goes_back() {
         let (mut app, ids) = board();
         app.with_editor(|ed, _| {
@@ -382,7 +494,7 @@ mod tests {
             tell(ed, json!({}), false);
             assert!(ed.step_people(1.1).moving, "it asks to be looked at again");
             assert!(ed.people.offset(&ids[0]).is_some());
-            ed.step_people(1.1 + HOLD + 0.1);
+            for frame in 0..60 { ed.step_people(1.1 + HOLD + 0.1 + frame as f64 / 60.); }
             assert!(ed.people.offset(&ids[0]).is_none());
         });
     }
@@ -406,7 +518,8 @@ mod tests {
     fn an_agent_is_followed_by_the_layers_it_changes() {
         let (mut app, ids) = board();
         app.with_editor(|ed, _| {
-            ed.people.hear(&json!({ "people": [{ "seat": "agent", "agent": true, "sel": ["gone", ids[0]] }], "follow": "agent" }).to_string());
+            let agent = json!({ "seat": "agent", "agent": true, "sel": ["gone", ids[0]] });
+            ed.people.hear(&json!({ "people": [agent.to_string()], "follow": "agent" }).to_string());
             for frame in 0..200 { ed.step_people(1. + frame as f64 / 60.); }
             let rect = ed.displayed_rect(&ids[0]).unwrap();
             assert_eq!(ed.outlines(), [("agent", vec![rect])]);

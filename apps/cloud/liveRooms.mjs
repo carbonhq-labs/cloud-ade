@@ -1,4 +1,5 @@
 import { WebSocketServer } from "ws";
+import { readable } from "./canvasShape.mjs";
 import { DocumentRoom } from "./documentRoom.mjs";
 import { PageRoom } from "./pageRoom.mjs";
 import { Refusal, requireThat } from "./plans.mjs";
@@ -11,7 +12,7 @@ const defaults = {
 };
 const MB = 1024 * 1024;
 /** A message carries a whole canvas at most, as it does when somebody brings back one they drew offline. */
-const limits = { message: 12 * MB, here: 4096, connections: 500, perPerson: 12, seats: 40, room: 100, waiting: 32 * MB, unread: 48 * MB, kept: 2000, open: 96 * MB };
+const limits = { message: 12 * MB, here: 4096, connections: 500, perPerson: 12, seats: 40, room: 100, waiting: 32 * MB, unread: 48 * MB, kept: 2000, open: 96 * MB, share: 32 * MB };
 const day = 24 * 60 * 60 * second;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -64,8 +65,10 @@ export function liveRooms(library, identify, timing = {}) {
       if (!rooms.has(key)) {
         const Kind = item.kind === "page" ? PageRoom : DocumentRoom;
         // Everything open is in memory, and a canvas can be megabytes.
-        const open = [...rooms.values()].reduce((sum, room) => sum + room.known.body.length, item.body.length);
-        requireThat(open <= limits.open, "Too much is being edited right now. Try again in a few minutes.", 503);
+        const open = held => held.reduce((sum, room) => sum + (room.weight ?? room.known.body.length), item.body.length);
+        const all = [...rooms.values()];
+        requireThat(open(all.filter(room => room.workspace === workspace)) <= limits.share, "Too many large canvases are open in this workspace. Close one and try again.", 503);
+        requireThat(open(all) <= limits.open, "Too much is being edited right now. Try again in a few minutes.", 503);
         const room = new Kind(house, workspace, id, item);
         rooms.set(key, room);
         if (read.stale) void room.save(true);
@@ -143,11 +146,15 @@ export function liveRooms(library, identify, timing = {}) {
     here(connection, { seat: name, state }) {
       const seat = seated(connection, name);
       if (!seat) return;
-      requireThat(state === null || (typeof state === "object" && JSON.stringify(state).length <= limits.here), "Check the selection.");
+      requireThat(state === null || (typeof state === "object" && readable(state, 16) && JSON.stringify(state).length <= limits.here), "Check the selection.");
       seat.state = state;
       seat.room.tell({ t: "here", item: seat.room.id, ...seat.person, state }, seat);
     },
-    alive(connection, { seats }) {
+    /** Answered each time: the edge keeps the service's pings to itself, so this is what tells the app it still gets through. */
+    alive(connection, { seats, sending }) {
+      // Nothing else gets through until the message after this one has. It can be a canvas on a slow connection.
+      if (Number.isFinite(sending)) connection.patience = Date.now() + Math.min(10 * 60 * second, wait.ping + Math.max(0, sending) / 16);
+      send(connection, { t: "alive" });
       if (Array.isArray(seats)) for (const name of seats.slice(0, limits.seats)) if (typeof name === "string" && !seated(connection, name)) send(connection, { t: "left", to: name });
     },
     async turn(connection, message) {
@@ -167,6 +174,8 @@ export function liveRooms(library, identify, timing = {}) {
     const seat = seated(connection, name);
     if (!seat) { send(connection, { t: "left", to: name }); return null; }
     await check(connection, wait.busyCheck);
+    // Taken over by another connection while that was asked.
+    if (connection.seats.get(name) !== seat) return null;
     // Its document is another one by now, and it has been told to enter again.
     if (seat.room.gone || epoch !== seat.room.epoch) return null;
     seat.room.editor = connection.user.id;
@@ -189,6 +198,10 @@ export function liveRooms(library, identify, timing = {}) {
     ws.on("close", () => drop(connection));
     ws.on("message", (bytes, binary) => {
       connection.alive = true;
+      if (connection.patience) {
+        connection.patience = 0;
+        for (const seat of connection.seats.values()) seat.heard = Date.now();
+      }
       connection.bytes += bytes.length;
       if (binary || ++connection.waiting > 2000 || connection.bytes > limits.waiting) { ws.close(4400); return drop(connection); }
       // In the order they came: an edit must not pass the entry before it.
@@ -234,6 +247,7 @@ export function liveRooms(library, identify, timing = {}) {
 
   const beat = setInterval(() => {
     for (const connection of connections) {
+      if (connection.patience > Date.now()) continue;
       if (!connection.alive) { connection.ws.terminate(); continue; }
       connection.alive = false;
       connection.ws.ping();

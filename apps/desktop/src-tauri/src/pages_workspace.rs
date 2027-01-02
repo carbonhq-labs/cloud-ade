@@ -193,10 +193,10 @@ fn select_at(args: Value, sink: Sink, endpoint: &str, home: &Path) -> Result<(),
         Some(workspace) => {
             let (token, member) = (text("token").ok_or("Sign in again.")?, text("member").ok_or("Sign in again.")?);
             valid(&workspace)?;
-            if active().is_some_and(|l| l.workspace == workspace && l.member == member && l.link.token == token) {
+            let name = text("name").unwrap_or_default();
+            if active().is_some_and(|l| l.workspace == workspace && l.member == member && l.name == name && l.link.token == token) {
                 return Ok(());
             }
-            let name = text("name").unwrap_or_default();
             Some(Arc::new(Library { name, ..Library::new(endpoint, token, workspace, member, home, sink)? }))
         }
     };

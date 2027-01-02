@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { apply, diff, joinLatest, patches, same, stamp, timeOf } from "./jsonPatch.mjs";
+import { apply, change, diff, joinLatest, patches, same, stamp, timeOf } from "./jsonPatch.mjs";
 import { places, repair } from "./canvasTree.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("./fixtures/json-patch.json", import.meta.url), "utf8"));
@@ -37,7 +37,7 @@ test("every example lands as written, here as in the canvas engine", () => {
 
 test("what is not a change is refused", () => {
   for (const ops of [null, {}, [["x", ["a"]]], [["s", [], 1]], [["s", ["a"]]], [["d", ["a"], 1]], [["s", ["__proto__", "a"], 1]], [["s", ["a", 1], 1]],
-    [["o", ["a"], [], [["b"]]]], [["o", ["a"], [], [["b", null, { id: "c" }]]]], [["o", ["a"], ["__proto__"], []]]]) assert.equal(patches(ops), false, JSON.stringify(ops));
+    [["o", ["a"], [], [["b"]]]], [["o", ["a"], [], [["b", null, { id: "c" }]]]], [["o", ["a"], ["__proto__"], []]], [["o", ["a"], [], [["b", null], ["b", null]]]]]) assert.equal(patches(ops), false, JSON.stringify(ops));
   assert.equal(patches([["s", ["a"], null], ["d", ["a", "b"]], ["o", ["l"], ["x"], [["y", null], ["z", "y", { id: "z" }]]]]), true);
   const value = {};
   apply(value, [["s", ["constructor", "prototype", "bad"], 1], ["s", ["toString", "bad"], 1]]);
@@ -50,6 +50,15 @@ test("a change keeps what it brought, whatever happens to the document after", (
   apply(value, ops);
   apply(value, [["s", ["a", "list", "x", "n"], 2]]);
   assert.equal(ops[0][2].list[0].n, 1);
+});
+
+test("a change taken back leaves the document as it was", () => {
+  for (const { name, from, ops } of examples.patches) {
+    const value = structuredClone(from);
+    const undo = ops.map(op => change(value, op)).filter(Boolean);
+    for (const back of undo.reverse()) back();
+    assert.deepEqual(value, from, name);
+  }
 });
 
 test("the time of a change covers what holds it and what it holds", () => {

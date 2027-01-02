@@ -69,7 +69,12 @@ pub(super) fn follow(handle: &Handle) {
     let heard = handle.clone();
     let people = Closure::<dyn Fn()>::new(move || {
         let Some(json) = design_web::held("people") else { return };
-        heard.change(move |s, _| if let Some(ed) = s.editor_mut() { ed.people.hear(&json); });
+        // Nothing of it is on the page yet: the next frame's step says whether the board changes.
+        heard.change_if(move |s, tx| {
+            if let Some(ed) = s.editor_mut() { ed.people.hear(&json); }
+            tx.wake_after(std::time::Duration::ZERO);
+            false
+        });
     });
     let _ = super::window().add_event_listener_with_callback("design-people", people.as_ref().unchecked_ref());
     people.forget();

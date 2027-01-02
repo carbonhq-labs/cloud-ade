@@ -170,6 +170,7 @@ export function CanvasLibrary({
   projects,
   collapsed,
   visible,
+  onShared,
   onAttach,
   onSidebarWidth,
   onPeekHover,
@@ -181,6 +182,8 @@ export function CanvasLibrary({
   projects: Project[];
   collapsed: boolean;
   visible: boolean;
+  /** Whether a workspace's canvas is on screen, whose layers then own the sidebar's shortcut. */
+  onShared?: (shown: boolean) => void;
   onAttach: (onPicked?: (path: string) => void) => void;
   onSidebarWidth: (width: number) => void;
   onPeekHover?: (over: boolean) => void;
@@ -210,6 +213,8 @@ export function CanvasLibrary({
   const [sharedEnd, setSharedEnd] = useState<HTMLElement | null>(null);
   const sharedRail = useMemo(() => ({ start: sharedStart, end: sharedEnd, sidebar: 0, onSidebar: () => {} }), [sharedStart, sharedEnd]);
   const sharedOpen = shared && !library.active && opened?.server === shared ? opened : null;
+  const sharedShown = visible && !!sharedOpen;
+  useEffect(() => onShared?.(sharedShown), [onShared, sharedShown]);
   const openShared = ({ id, title }: Pick<WorkspaceItem, "id" | "title">) => { if (shared) setOpened({ id, title, server: shared }); };
   const kept = useKeptTabs(library);
   const [visited, setVisited] = useState(visit);
@@ -407,7 +412,7 @@ export function CanvasLibrary({
           </div>
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
             <CanvasRailSlot.Provider value={sharedRail}>
-              <SharedCanvas key={sharedOpen.id} server={workspace.server} id={sharedOpen.id} />
+              <SharedCanvas key={sharedOpen.id} server={workspace.server} id={sharedOpen.id} shown={visible} />
             </CanvasRailSlot.Provider>
           </div>
         </div>
