@@ -424,3 +424,54 @@ html[data-mode="dark"] .live-atom .assistant-prose { background: #202021; color:
 .live-atom .atom-sender time { padding-left: 4px; }
 .live-atom .user-message:has(+ .user-message) .user-bubble { border-bottom-right-radius: 5px; }
 .live-atom .user-message + .user-message .user-bubble { border-top-right-radius: 5px; }
+
+html[data-mode="dark"] .managed-header { background: var(--surface-raised); }
+:is(.managed-composer, .conversation-footer:has(> .atom-thread-progress)) .conversation-composer [data-composer-toolbar] {
+  flex-wrap: nowrap;
+  &::before { content: none; }
+  & .conversation-branch, & .conversation-machine-name { display: none; }
+  & .conversation-machine, & > .ml-auto { order: 0; flex-shrink: 0; }
+  & .conversation-machine { height: 28px; gap: 2px; }
+  & [data-composer-model] { flex: 0 1 auto; }
+}
+.atom-thread-tools {
+  min-height: 0;
+  overflow-y: auto;
+  padding-block: 8px;
+  & h3 { font-weight: 500; margin: 22px 0 7px; color: var(--muted-foreground); }
+  & h3:first-child { margin-top: 0; }
+  & textarea {
+    width: 100%;
+    padding: 9px;
+    resize: none;
+    overflow-y: auto;
+    background: var(--muted);
+    border-radius: var(--radius-lg);
+    font-size: var(--text-ui);
+    line-height: 1.4;
+  }
+}
+.atom-machine-row {
+  display: flex;
+  width: 100%;
+  padding: 7px 8px;
+  align-items: center;
+  gap: 9px;
+  text-align: start;
+  border-radius: var(--radius-md);
+  & small { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+  &:hover, &:focus-visible { background: var(--veil-raised); }
+  & progress { accent-color: var(--accent-add); }
+}
+.atom-output-card {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  text-align: start;
+  &:hover, &:focus-visible { background: var(--sidebar-accent); }
+  & > span:first-child { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; background: var(--muted); }
+  & > span:last-child { padding: 7px 9px; }
+}

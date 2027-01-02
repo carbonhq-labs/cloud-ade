@@ -102,7 +102,8 @@ pub async fn init(
         args.extend(["--settings", settings]);
     }
 
-    args.extend(["--append-system-prompt", APPEND_SYSTEM_PROMPT]);
+    let prompt = super::session_prompt(session_id, APPEND_SYSTEM_PROMPT).await;
+    args.extend(["--append-system-prompt", prompt]);
 
     // The literal `stdio` is a special case, not a tool name: the flag otherwise
     // takes an MCP tool, and it is undocumented in `--help`. Without it the CLI

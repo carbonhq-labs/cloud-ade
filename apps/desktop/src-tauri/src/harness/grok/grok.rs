@@ -353,7 +353,8 @@ async fn open_session(
             .await;
     }
 
-    let mut meta = json!({"sessionId": session_id, "rules": SYSTEM_PROMPT});
+    let rules = super::session_prompt(session_id, SYSTEM_PROMPT).await;
+    let mut meta = json!({"sessionId": session_id, "rules": rules});
     if let Some((key, value)) = stance_meta(mode) {
         meta[key] = json!(value);
     }

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="260" viewBox="0 0 720 260" role="img" aria-labelledby="title desc">
+  <title id="title">Offline task summary</title>
+  <desc id="desc">examples/task.json is read by examples/summarize.mjs, which validates the context and prints a JSON summary with goal, next, message counts, last message and services.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="720" height="260" rx="16" fill="#f8fafc"/>
+  <g font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#0f172a">
+    <text x="360" y="34" font-size="18" font-weight="600" text-anchor="middle">Offline task summary</text>
+
+    <g transform="translate(24 62)">
+      <rect width="180" height="150" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+      <path d="M0 12a12 12 0 0 1 12-12h156a12 12 0 0 1 12 12v22H0z" fill="#e2e8f0"/>
+      <text x="90" y="23" font-size="13" font-weight="600" text-anchor="middle">examples/task.json</text>
+      <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#334155">
+        <text x="16" y="60">goal</text>
+        <text x="16" y="84">messages [2]</text>
+        <text x="16" y="108">next</text>
+        <text x="16" y="132">services [3]</text>
+      </g>
+    </g>
+
+    <line x1="212" y1="137" x2="262" y2="137" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="237" y="126" font-size="11" fill="#475569" text-anchor="middle">read</text>
+
+    <g transform="translate(270 62)">
+      <rect width="180" height="150" rx="12" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+      <text x="90" y="30" font-size="13" font-weight="600" text-anchor="middle">summarize.mjs</text>
+      <g font-size="12" fill="#3730a3" text-anchor="middle">
+        <text x="90" y="62">validate fields</text>
+        <text x="90" y="86">count roles</text>
+        <text x="90" y="110">pick last message</text>
+        <text x="90" y="134" fill="#64748b" font-size="11">Node only, no network</text>
+      </g>
+    </g>
+
+    <line x1="458" y1="137" x2="508" y2="137" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="483" y="126" font-size="11" fill="#475569" text-anchor="middle">print</text>
+
+    <g transform="translate(516 62)">
+      <rect width="180" height="150" rx="12" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+      <path d="M0 12a12 12 0 0 1 12-12h156a12 12 0 0 1 12 12v22H0z" fill="#d1fae5"/>
+      <text x="90" y="23" font-size="13" font-weight="600" text-anchor="middle">JSON on stdout</text>
+      <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#065f46">
+        <text x="16" y="56">goal, next</text>
+        <text x="16" y="77">messages.total 2</text>
+        <text x="16" y="98">  user 1 · assistant 1</text>
+        <text x="16" y="119">lastMessage</text>
+        <text x="16" y="140">services [3]</text>
+      </g>
+    </g>
+
+    <text x="360" y="240" font-size="11" fill="#64748b" text-anchor="middle">Invalid input: reason on stderr, exit status 1</text>
+  </g>
+</svg>

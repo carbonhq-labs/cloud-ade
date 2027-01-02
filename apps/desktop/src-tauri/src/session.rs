@@ -4244,6 +4244,8 @@ async fn deliver_prompt(
     prepared.images.extend(crops);
     let text = prepared.text;
     let sent = crate::mcp_mentions::with_hint(&text, mcp_servers);
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    let sent = crate::atoms::rules::with_instructions(session_id, harness, sent).await;
     let note = attachments::annotations_note(&annotations);
     let sent = match (sent.trim().is_empty(), note.is_empty()) {
         (_, true) => sent,
@@ -4605,6 +4607,8 @@ async fn ingest_event(ctx: &Ingest<'_>, mut agent_event: AgentEvent, app: &Sink,
     canvas_use.publish(ctx.session_id, ctx.session_cwd, app).await;
     if let Some(next) = next_status {
         publish_status(ctx.session_id, next, app).await;
+        #[cfg(any(feature = "serve", feature = "desktop"))]
+        if at_boundary && !reserved { crate::orchestration::pool::wake(); }
     }
     if let Some(at) = limit_reset {
         crate::auto_continue::schedule(ctx.session_id, &at, app).await;

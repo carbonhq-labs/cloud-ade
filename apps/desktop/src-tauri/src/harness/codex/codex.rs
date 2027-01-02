@@ -100,6 +100,7 @@ impl Thread {
 /// the turns after it, which is why a resume needs no separate copy of them.
 #[derive(Clone, Debug)]
 pub struct TurnSettings {
+    instructions: &'static str,
     mcp_config: Option<Value>,
     pub model: String,
     pub effort: Option<&'static str>,
@@ -175,6 +176,7 @@ impl TurnSettings {
         let (approval_policy, sandbox) = approval_for(permission_mode);
 
         Self {
+            instructions: DEVELOPER_INSTRUCTIONS,
             mcp_config: None,
             model: model.arg.clone(),
             effort: effort.map(Effort::as_arg),
@@ -233,7 +235,7 @@ impl TurnSettings {
             // `serviceTier` answered with whatever the thread's last turn had
             // set, not with what was asked for.
             "serviceTier": self.service_tier,
-            "developerInstructions": DEVELOPER_INSTRUCTIONS,
+            "developerInstructions": self.instructions,
         });
         if let Some(config) = &self.mcp_config { params["config"] = config.clone(); }
         params
@@ -258,6 +260,7 @@ pub async fn init(
     // returns leaving a child nothing can reach. An unreadable log is a
     // refusal that owes the caller no process.
     let mut settings = TurnSettings::new(model, effort, permission_mode, fast);
+    settings.instructions = super::session_prompt(session_id, DEVELOPER_INSTRUCTIONS).await;
     let mut config = mcp.codex_config(session_cwd).await?;
     // The project's other source folders, as writable roots. A dotted key, so
     // the reader's own `sandbox_workspace_write` keeps its other settings.
@@ -1207,6 +1210,15 @@ mod tests {
             ("never", "danger-full-access")
         );
         assert_eq!(approval_for(ApprovalPolicy::DontAsk).0, "never");
+    }
+
+    #[test]
+    fn thread_start_and_resume_keep_the_selected_instructions() {
+        let model = crate::models::find_model(&crate::models::ModelId::new("gpt-6.1-sol")).unwrap();
+        let mut settings = TurnSettings::new(&model, None, ApprovalPolicy::Auto, false);
+        assert_eq!(settings.thread_params()["developerInstructions"], DEVELOPER_INSTRUCTIONS);
+        settings.instructions = "Atom rules";
+        assert_eq!(settings.thread_params()["developerInstructions"], "Atom rules");
     }
 
     /// A control change rides the next turn, and the sandbox is the half with

@@ -1,6 +1,7 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import type { ReactNode } from "react";
-import { Inbox, Folder, MessageCircle } from "lucide-react";
+import { Inbox, Folder } from "lucide-react";
 import { useBoardOwner } from "@/components/board/BoardOwner";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
@@ -88,7 +89,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
     <PreviewList title={tr("Threads")} items={children}>
       {child => <div key={child.sessionId} className="flex h-7 items-center gap-2">
         <span className="grid size-4 shrink-0 place-items-center">
-          {busy(child) ? <ThreadActivity sessionId={child.sessionId} label={tr("Working")} /> : <MessageCircle size={13} />}
+          {busy(child) ? <ThreadActivity sessionId={child.sessionId} label={tr("Working")} /> : <ThreadIcon className="size-[13px] shrink-0" />}
         </span>
         <span className="managed-title thread-fade flex-1 text-ui leading-5">{child.title}</span>
       </div>}

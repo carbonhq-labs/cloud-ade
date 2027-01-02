@@ -45,6 +45,7 @@ export default function ChangesView({
   revision,
   writeRevision,
   sideHost,
+  threadTitle,
   compact = !!sideHost,
   latestRange,
   summaryDiff,
@@ -54,6 +55,7 @@ export default function ChangesView({
   cwd: string;
   /// What a directory with no repository says, for a caller that is not a session.
   notRepo?: string;
+  threadTitle?: string;
   sideHost?: HTMLElement | null;
   compact?: boolean;
   latestRange: { baseline: string | null; head: string | null };
@@ -218,7 +220,13 @@ export default function ChangesView({
   // for a frame or two. A repository with no commit yet is not this case: it
   // answers with the empty tree, so its files list as additions.
   // Keep repository and selection state mounted while the diff moves between tab strips.
-  const present = (body: ReactNode) => sideHost ? createPortal(body, sideHost) : body;
+  const present = (body: ReactNode) => {
+    const content = threadTitle ? <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="truncate border-b border-hairline px-3 py-2 text-ui font-medium">{threadTitle}</div>
+      {body}
+    </div> : body;
+    return sideHost ? createPortal(content, sideHost) : content;
+  };
   if (head.settled && head.tree === null && !working.changes) {
     return present(
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-ui text-muted-foreground">

@@ -1,6 +1,7 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import { useContext, type ComponentProps, type ReactNode } from "react";
-import { CircleCheck, CircleDot, GitCommitHorizontal, Globe, MessageSquare, PanelsTopLeft, PenTool } from "lucide-react";
+import { CircleCheck, CircleDot, GitCommitHorizontal, Globe, PanelsTopLeft, PenTool } from "lucide-react";
 import { PreviewNavigation } from "@/components/WorkspacePreview";
 import PrStateIcon, { prStateLabel } from "@/components/PrStateIcon";
 import { Anchor } from "@/components/chat/Markdown";
@@ -136,7 +137,7 @@ function Link(props: ComponentProps<"a">) {
   if (ref?.kind === "session") {
     const target = data.items.find(t => t.sessionId === ref.id);
     if (target) return <Reference href={href} name="Thread" title={target.title}
-      icon={<MessageSquare size={12}/>} onOpen={() => open(target.sessionId)}>{children}</Reference>;
+      icon={<ThreadIcon className="size-3 shrink-0"/>} onOpen={() => open(target.sessionId)}>{children}</Reference>;
   }
   const issue = thread.issues?.find(i => i.url === href || (ref?.kind === "issue" && i.identifier === ref.id) ||
     label === i.identifier || label === i.identifier.split("/").at(-1) || label === "#" + i.id);

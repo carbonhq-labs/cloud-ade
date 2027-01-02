@@ -8,7 +8,7 @@ import { invoke } from "@/lib/transport";
 import { Button } from "../ui/button";
 import HtmlArtifact from "./HtmlArtifact";
 
-function PublishedArtifact({ id, sessionId }: { id: string; sessionId: string }) {
+export function PublishedArtifact({ id, sessionId }: { id: string; sessionId: string }) {
   const tr = useTranslate();
   const [artifact, setArtifact] = useState<ChatArtifact>();
   const [failed, setFailed] = useState(false);

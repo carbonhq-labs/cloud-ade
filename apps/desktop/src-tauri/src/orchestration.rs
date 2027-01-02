@@ -29,6 +29,9 @@ pub(crate) mod questions;
 #[cfg(any(feature = "serve", feature = "desktop"))]
 #[path = "orchestration/collect.rs"]
 mod collect;
+#[cfg(any(feature = "serve", feature = "desktop"))]
+#[path = "orchestration/pool.rs"]
+pub(crate) mod pool;
 
 use crate::{
     drafts::{self, StoredDraft, DRAFTS_CHANGED},
@@ -279,6 +282,10 @@ async fn route(request: Request, app: &Sink) -> Result<Response> {
     // Read here and nowhere deeper: only the socket has a caller to read, and
     // the server's own relays (a task's result going home) are held to none.
     let ceiling = ceiling_for(&request).await?;
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    if let Some(response) = pool::submit(&request, app, ceiling.as_ref()).await? {
+        return Ok(response);
+    }
     if let Request::OnMachine(on) = request {
         return on_machine(&on.machine, *on.request, ceiling.as_ref()).await;
     }
@@ -1220,6 +1227,15 @@ pub async fn answer_host(cmd: &str, args: serde_json::Value) -> Result<serde_jso
         return reply;
     }
     match cmd {
+        "atom_cloud_call" => {
+            let id = args["id"].as_str().ok_or("Missing machine")?;
+            let cmd = args["cmd"].as_str().ok_or("Missing command")?;
+            if !id.starts_with("cloud-") || !matches!(cmd, "atom_capacity" | "atom_load" | "atom_launch" | "orchestrate" | "task_completions" | "task_completion_delivered") {
+                return Err("Unsupported cloud call".into());
+            }
+            crate::servers::server_invoke(id.into(), cmd.into(), args["args"].clone()).await
+                .map_err(|e| e.as_str().map(str::to_owned).unwrap_or_else(|| e.to_string()))
+        }
         "canvas_view" => crate::canvas_commands::window_request(args).await,
         "secret_browser" => crate::secrets::answer_browser(args).await,
         "request" => {

@@ -2,6 +2,7 @@ import { useTranslate } from "@/lib/i18n";
 import { useEffect, useEffectEvent, useContext, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Ellipsis, Plus, Search, Settings, SquarePen, Upload } from "lucide-react";
 import { localOnlyBuild, useCloudAccount, selectWorkspace } from "@/lib/workspaceCloud";
+import { workSummary } from "./atomWork";
 import { WorkspaceData } from "./data";
 import { ThreadActivity } from "./ThreadActivity";
 import AgentIcon from "@/components/AgentIcon";
@@ -188,14 +189,25 @@ function Action({ label, icon, onClick }: { label: string; icon: ReactNode; onCl
 /// What each Atom last said, kept because its chat leaves memory when nobody reads it.
 const lastPreviews = new Map<string, string>();
 
-function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected" | "onSelect"> & { atom: Atom }) {
+function AtomRow({ atom, selected, onSelect, summary }: Pick<PreviewHeroProps, "selected" | "onSelect" | "summary"> & { atom: Atom }) {
   const tr = useTranslate();
+  const activity = summary?.(atom);
   const latest = useSessionDerived(atom.sessionId, atomPreview);
   if (latest) lastPreviews.set(atom.sessionId, latest);
   const preview = latest ?? lastPreviews.get(atom.sessionId);
   const last = useSessionDerived(atom.sessionId, events => events.at(-1)?.ts);
   const workspace = useContext(WorkspaceData);
   const item = workspace?.items.find(t => t.sessionId === atom.sessionId);
+  const progress = workspace?.work && workSummary(atom.sessionId, workspace.items, workspace.work);
+  const pending = workspace?.pool?.owner === atom.sessionId ? workspace.pool.pending : undefined;
+  const needs = (progress?.requests ?? 0) + (pending?.filter(j => j.approval || j.failed).length ?? atom.pending?.blocked ?? 0);
+  const running = progress?.counts.Running ?? 0;
+  const queued = (progress?.counts.Queued ?? 0) + (pending?.filter(j => !j.approval && !j.failed).length ?? atom.pending?.queued ?? 0);
+  const detail = [
+    running && running + " " + tr("running"), queued && queued + " " + tr("queued"),
+    progress?.unread && progress.unread + " " + tr("unread"),
+    progress?.counts.Stopped && progress.counts.Stopped + " " + tr("stopped"),
+  ].filter(Boolean).join(" · ");
   const loadedStatus = useSessionDerived(atom.sessionId, (_, session) => session?.status);
   const active = (workspace?.status[atom.sessionId] ?? loadedStatus ?? item?.status) === "in_progress";
   // What Cloud kept of a sleeping Atom's chat carries no times.
@@ -214,15 +226,15 @@ function AtomRow({ atom, selected, onSelect }: Pick<PreviewHeroProps, "selected"
       <button aria-current={selected === atom.sessionId} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
         onClick={() => onSelect(atom.sessionId)}>
         <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-[5px]">
-          <AtomAvatar look={atom.look} size={32} presence={active ? "working" : "idle"} />
+          <AtomAvatar look={atom.look} size={32} presence={activity?.presence ?? (needs ? "waiting" : active || running ? "working" : "idle")} />
           <AgentIcon harness={atom.harness} className="absolute right-px bottom-px size-2.5" />
         </span>
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex items-center justify-between gap-2 text-sm leading-5 text-foreground/80">
             <span className="flex min-w-0 items-center gap-1"><span className="truncate">{atom.name}</span><AtomMachine atom={atom} /></span>
-            {active ? <ThreadActivity sessionId={atom.sessionId} label={tr("Working")} /> : <span className="text-xs text-muted-foreground">{age}</span>}
+            {activity?.badge ?? (needs ? <span className="shrink-0 text-xs text-accent-command">{needs} {needs === 1 ? tr("needs you") : tr("need you")}</span> : active ? <ThreadActivity sessionId={atom.sessionId} label={tr("Working")} /> : <span className="text-xs text-muted-foreground">{age}</span>)}
           </span>
-          <span className="thread-fade text-xs leading-4 text-muted-foreground">{(preview || atom.role || "Start a conversation").replace(/\[([^\]]+)\]\((?:thread|report):[^)]+\)/g, "$1")}</span>
+          <span className="thread-fade text-xs leading-4 text-muted-foreground">{activity?.detail ?? (detail || preview || atom.role || "Start a conversation").replace(/\[([^\]]+)\]\((?:thread|report):[^)]+\)/g, "$1")}</span>
         </span>
       </button>
     </HoverCard.Trigger>

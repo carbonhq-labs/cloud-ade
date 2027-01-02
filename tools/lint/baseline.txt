@@ -47,7 +47,6 @@ apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 5a981011b79b7fb0
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) 6003c5b3ed616829
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c16413119039203f
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c3075908a2b70d6e
-apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c37c7f1c2c84880a
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) c4d37a5a60de5376
 apps/desktop/src/App.tsx react-hooks(exhaustive-deps) ca50d3b98c41603d
 apps/desktop/src/App.tsx typescript(no-misused-promises) 424636724f8ef332

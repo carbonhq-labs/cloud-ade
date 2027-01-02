@@ -18,6 +18,14 @@ Atoms are always-on assistants (CBN-355), reached from the rail above Spaces. A 
 
 **A chat that never started is started at server start** (`restore_chats`). Create and reset record the new session id before its first turn makes the session, so a server stopped between the two would leave an Atom no routine or handoff can reach.
 
+## What the agent receives
+
+[The Atom system prompt](../src-tauri/src/atoms/system_prompt.md) governs the conversation. [The operating guide](../src-tauri/src/atoms/ATOM.md) gives the commands and the rules for memory, delegation, routines and Board. The server uses the registered Atom session ID to choose the prompt. A child or an assigned thread keeps its own coding instructions.
+
+Claude Code and pi receive the prompt at process launch. Codex receives it in developer instructions on start and resume. Grok and compatible fx agents take rules when the session is created and keep them on resume. Generic ACP agents, Vibe and older fx builds rely on the file instructions named at bootstrap. For Grok, fx, Vibe and generic ACP, Carbon includes a short guide revision in the message sent to the agent. This asks it to read the current file after an update without resetting the chat or changing the visible transcript.
+
+Rules has two separate fields. Carbon adds instructions for the Atom to its messages. It adds Thread instructions to the initial brief when the request enters the pool. Neither field is part of the static system prompt. The model decides which reports merit an update. Each delegated task still delivers its own result.
+
 ## Shared folder
 
 Choose **Open shared folder** in the Atoms sidebar to open the folder in Finder. Atoms can read and write plans, documents and other files at `../shared/` from their own folder. In a handoff, give the other Atom the path relative to the shared folder.

@@ -1,3 +1,4 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate, translate } from "@/lib/i18n";
 import { GH_INSTALL } from "@/lib/platform";
 import { useContext, useRef, useState, type ReactNode } from "react";
@@ -5,7 +6,7 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { invoke, LOCAL, serverOfPath } from "@/lib/transport";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Check, Ellipsis, Eye, Settings, GitPullRequest, GitPullRequestDraft, GitMerge, Link, GitBranch, MessageSquare, Plus, ArrowUpRight,
+  Check, Ellipsis, Eye, Settings, GitPullRequest, GitPullRequestDraft, GitMerge, Link, GitBranch, Plus, ArrowUpRight,
   ChevronDown,
   ChevronRight,
   CircleDashed,
@@ -373,11 +374,11 @@ function PrRow({ cwd, prs, refresh, select, newThread, dictation, act, acting }:
             <DropdownMenuItem onSelect={() => void copy(pr.url)}><Link/>{tr("Copy GitHub link")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void copy(pr.headRefName)}><GitBranch/>{tr("Copy branch name")}</DropdownMenuItem>
           </PullSub>
-          <PullSub label={tr("Threads")} icon={<MessageSquare/>}>
+          <PullSub label={tr("Threads")} icon={<ThreadIcon/>}>
             {thread && workspace?.items.filter(t => t.sessionId === thread.sessionId ||
               t.projectPath === thread.projectPath && sessionBranch(t) === pr.headRefName).map(t =>
               <DropdownMenuItem className="max-w-64" key={t.sessionId} onSelect={() => open(t.sessionId)}>
-                <MessageSquare/><span className="truncate">{t.title || t.branch}</span>
+                <ThreadIcon/><span className="truncate">{t.title || t.branch}</span>
               </DropdownMenuItem>)}
             <DropdownMenuSeparator/>
             <DropdownMenuItem onSelect={() => newThread(pr)}><Plus/>{tr("New thread with PR")}</DropdownMenuItem>

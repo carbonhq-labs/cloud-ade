@@ -625,9 +625,9 @@ async fn open_session(
     // A resume needs the proxy entries again; ACP does not retain client transports.
 
     if is_new_session {
-        let answer =
-            open_with_servers(client, "session/new", new_session_params(&hello, session_cwd), mcp_servers)
-                .await?;
+        let prompt = super::session_prompt(session_id, SYSTEM_PROMPT).await;
+        let params = new_session_params(&hello, session_cwd, prompt);
+        let answer = open_with_servers(client, "session/new", params, mcp_servers).await?;
         let id = answer
             .get("sessionId")
             .and_then(Value::as_str)
@@ -654,15 +654,15 @@ async fn open_session(
     Ok((recorded, answer))
 }
 
-/// `session/new`'s params, carrying [`SYSTEM_PROMPT`] where fx said it takes one.
+/// Send Carbon's instructions only when fx advertises system prompt support.
 ///
 /// Gated on the capability rather than sent blind: an fx that predates it is
 /// one nobody has watched answer an unknown field, and a refused open kills the
 /// session before it starts.
-fn new_session_params(hello: &Value, session_cwd: &str) -> Value {
+fn new_session_params(hello: &Value, session_cwd: &str, prompt: &str) -> Value {
     let mut params = json!({"cwd": session_cwd});
     if hello["agentCapabilities"]["sessionCapabilities"]["systemPrompt"].is_object() {
-        params["systemPrompt"] = json!([{"type": "text", "text": SYSTEM_PROMPT}]);
+        params["systemPrompt"] = json!([{"type": "text", "text": prompt}]);
         params["systemPromptMode"] = json!("append");
     }
     params
@@ -1551,10 +1551,12 @@ mod tests {
     #[test]
     fn the_rules_ride_session_new_where_fx_advertises_a_system_prompt() {
         let hello = &answers()[0]["result"];
-        let params = new_session_params(hello, "/tmp/x");
+        let params = new_session_params(hello, "/tmp/x", SYSTEM_PROMPT);
         assert_eq!(params["systemPromptMode"], "append");
         let text = params["systemPrompt"][0]["text"].as_str().unwrap();
         assert!(text.contains("You run inside Carbon"));
+        let atom = new_session_params(hello, "/tmp/x", "Atom rules");
+        assert_eq!(atom["systemPrompt"][0]["text"], "Atom rules");
 
         let old = include_str!("fixtures/cancel.jsonl")
             .lines()
@@ -1562,7 +1564,7 @@ mod tests {
             .and_then(|line| line.strip_prefix("<< "))
             .expect("cancel.jsonl carries an initialize reply");
         let old: Value = serde_json::from_str(old).unwrap();
-        assert_eq!(new_session_params(&old["result"], "/tmp/x"), json!({"cwd": "/tmp/x"}));
+        assert_eq!(new_session_params(&old["result"], "/tmp/x", SYSTEM_PROMPT), json!({"cwd": "/tmp/x"}));
     }
 
     /// `fast` is a config option on 0.0.14: off at `session/new`, on after the

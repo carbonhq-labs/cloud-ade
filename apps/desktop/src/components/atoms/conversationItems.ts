@@ -6,7 +6,7 @@ import { activeMessageEvents } from "@/lib/messageEdit";
 import { sessionMedia } from "@/lib/transcript";
 import type { AgentEvent } from "@/types/events";
 
-export type ConversationItem = { kind: "file" | "link" | "image" | "video"; target: string; label: string; line?: number };
+export type ConversationItem = { kind: "artifact" | "file" | "link" | "image" | "video"; target: string; label: string; line?: number };
 
 export function conversationItems(events: AgentEvent[], folder: string): ConversationItem[] {
   const active = activeMessageEvents(events);
@@ -23,6 +23,11 @@ export function conversationItems(events: AgentEvent[], folder: string): Convers
     const text = payload.type === "user_message" ? (parseAtomReply(payload.text)?.message ?? payload.text)
       : payload.type === "assistant_text" ? payload.text : payload.type === "turn_completed" ? payload.finalText : null;
     if (!text) continue;
+    if (payload.type !== "user_message") {
+      for (const match of text.matchAll(/^\x60{3}carbon-artifact[ \t]*\r?\n([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\s*\x60{3}/gmi)) {
+        items.set(match[1], { kind: "artifact", target: match[1], label: "Artifact" });
+      }
+    }
     const cwd = payload.type === "user_message" ? payload.cwd ?? folder : folder;
     for (const part of withPaths(highlightSegments(text, { commands: false }))) {
       if ((part.kind === "link" || part.kind === "url") && part.href) {

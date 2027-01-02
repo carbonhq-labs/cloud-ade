@@ -1,7 +1,8 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Clapperboard, Loader2, MessageSquare, Upload } from "lucide-react";
+import { Clapperboard, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hooks/useHotkey";
 import { basename } from "@/lib/format";
@@ -116,7 +117,7 @@ function VideoCard({ video, onOpen }: { video: LocatedVideo; onOpen: () => void 
       <span className="mt-2 block truncate text-ui font-medium" title={video.title}>{video.title}</span>
     </button>
     <span className="mt-1 flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
-      <MessageSquare className="size-3 shrink-0" />
+      <ThreadIcon className="size-3 shrink-0" />
       <span className="truncate">{video.sourceTitle || (video.sourceSessionId ? tr("From a session") : tr("Imported"))}</span>
       {video.edited && <span className="shrink-0">{tr("· Edited")}</span>}
     </span>

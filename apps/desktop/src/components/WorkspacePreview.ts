@@ -1,7 +1,7 @@
 import type { ComposerAnswer } from "@/hooks/useQuestionComposer";
 import { createContext, useContext, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { MarkState } from "./Orb";
-import type { Atom } from "./atoms/types";
+import type { Atom, AtomPresence } from "./atoms/types";
 import type { SubagentRun, Turn, WorkItem } from "@/lib/transcript";
 import type { SettingsTab } from "./settings/SettingsNavigation";
 import type { SessionIndexItem, ToolResult } from "@/types/events";
@@ -34,6 +34,7 @@ export type PreviewThreadActionsProps = {
 };
 
 export type PreviewHeroProps = {
+  summary?: (atom: Atom) => { presence: AtomPresence; badge?: ReactNode; detail: string } | undefined;
   atoms: Atom[];
   selected: string | null;
   onSelect: (sessionId: string) => void;
@@ -56,7 +57,7 @@ export type PreviewSearchProps = {
   selected: string | null;
   onClose: () => void;
   onNew: (prompt: string) => void;
-  onOpen: (id: string, target?: "pr" | "tab" | { file: string } | { pull: number }) => void;
+  onOpen: (id: string, target?: "pr" | "tab" | "threads" | "changes" | { file: string } | { pull: number }) => void;
   onFlags: (id: string, flags: { pinned?: boolean; aside?: boolean; archived?: boolean }) => void;
   onUnread: (id: string) => void;
   onAtom: (item: SessionIndexItem | null) => void;
@@ -93,7 +94,9 @@ export const WorkspacePreview = createContext<{
   ThreadPanel: ComponentType<{
     sessionId: string;
     transcript: (id: string) => ReactNode;
-    composer: (item: SessionIndexItem, busy: boolean, focus: (element: HTMLElement | null) => void) => ReactNode;
+    status?: (item: SessionIndexItem) => ReactNode;
+    grouping?: import("./workspace/ThreadList").ThreadGrouping;
+    composer: (item: SessionIndexItem, busy: boolean, focus: (element: HTMLElement | null) => void, toolbar?: ReactNode) => ReactNode;
     onStart: () => void;
     onStop: (id: string) => void;
     onDetach: (id: string) => Promise<void>;
@@ -124,6 +127,9 @@ export const WorkspacePreview = createContext<{
     subscribe: (notify: () => void) => () => void;
     answerFor: (sessionId: string) => ComposerAnswer | ((text: string) => boolean | Promise<boolean>) | undefined;
   };
+  AtomMessage?: ComponentType<{ messageId: string; children: ReactNode }>;
+  onAssign?: (item: SessionIndexItem) => (() => void) | undefined;
+  openSurface?: (target: import("@/lib/surfaceOpen").SurfaceTarget) => boolean;
   AtomStatus?: ComponentType<{ sessionId: string }>;
   Settings: ComponentType;
   Activity: ComponentType<{

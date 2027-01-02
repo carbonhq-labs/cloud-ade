@@ -398,12 +398,12 @@ async fn connect_or(saved: &Saved) -> Result<Socket, Unreached> {
 pub async fn call(saved: &Saved, cmd: &str, args: Value) -> Result<Value, String> {
     let mut connection = Connection::open(saved).await?;
     let answer = connection.call(cmd, args).await;
-    connection.socket.close(None).await.ok();
+    connection.close().await;
     answer
 }
 
 pub(crate) struct Connection {
-    socket: Socket,
+    socket: Option<Socket>,
     name: String,
     id: u64,
 }
@@ -411,23 +411,32 @@ pub(crate) struct Connection {
 impl Connection {
     /// Reuses one authenticated socket for a batch of sequential requests.
     pub(crate) async fn open(saved: &Saved) -> Result<Self, String> {
+        if saved.id.starts_with("cloud-") && saved.url.starts_with("cloud://") {
+            return Ok(Self { socket: None, name: saved.id.clone(), id: 0 });
+        }
         let socket = connect(saved).await.map_err(|e| format!("{}: {e}", saved.name))?;
-        Ok(Self { socket, name: saved.name.clone(), id: 0 })
+        Ok(Self { socket: Some(socket), name: saved.name.clone(), id: 0 })
     }
 
     pub(crate) async fn close(mut self) {
-        self.socket.close(None).await.ok();
+        if let Some(socket) = &mut self.socket { socket.close(None).await.ok(); }
     }
 
     /// Request ids stay distinct even if a timed-out reply arrives on the next call.
     pub(crate) async fn call(&mut self, cmd: &str, args: Value) -> Result<Value, String> {
+        let Some(socket) = &mut self.socket else {
+            let call = crate::serve::host_call("atom_cloud_call", json!({ "id": self.name, "cmd": cmd, "args": args }));
+            return tokio::time::timeout(CALL, call).await.map_err(|_| "Cloud call timed out")?
+                .ok_or("Open Carbon to reach this cloud machine.")?
+                .map_err(|e| e.as_str().map(str::to_owned).unwrap_or_else(|| e.to_string()));
+        };
         self.id += 1;
         let id = json!(self.id);
         let answer = async {
-            self.socket.send(Message::text(json!({ "id": id, "cmd": cmd, "args": args }).to_string()))
+            socket.send(Message::text(json!({ "id": id, "cmd": cmd, "args": args }).to_string()))
                 .await
                 .map_err(|e| e.to_string())?;
-            while let Some(message) = self.socket.next().await {
+            while let Some(message) = socket.next().await {
                 let Some(text) = crate::serve::frame_in(message.map_err(|e| e.to_string())?) else { continue };
                 let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
                 if frame.get("id") != Some(&id) {

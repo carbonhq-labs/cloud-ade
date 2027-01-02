@@ -94,6 +94,7 @@ export default memo(function TurnBlock(props: TurnBlockProps) {
 /// each thing a tool made, in order. No tool row, no summary line, nothing folds.
 function MessageTurn({ turn, resultByCallId, editsByCallId, onOpenSession, footer, stamps }: TurnBlockProps) {
   const tr = useTranslate();
+  const Message = useWorkspacePreview()?.AtomMessage;
   const stampFor = (key: string) => {
     const stamp = stamps?.get(key);
     return stamp && <TimeStamp key={`${key}-stamp`} {...stamp} />;
@@ -102,10 +103,12 @@ function MessageTurn({ turn, resultByCallId, editsByCallId, onOpenSession, foote
     switch (item.kind) {
       case "prompt":
         return <UserMessage key={item.key} {...userProps(turn)} reactable onOpenSession={onOpenSession} />;
-      case "text":
+      case "text": {
+        const body = <AssistantMessage text={item.text} reactionMessageId={item.messageId} />;
         return <div key={item.key} className="atom-message">
-          <AssistantMessage text={item.text} reactionMessageId={item.messageId} />
+          {Message ? <Message messageId={item.messageId}>{body}</Message> : body}
         </div>;
+      }
       case "media":
         return <MediaRow key={item.key} media={item.media} />;
       case "generation":

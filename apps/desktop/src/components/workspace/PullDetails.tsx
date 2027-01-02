@@ -1,7 +1,8 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import { hiddenFile, useHiddenFiles } from "@/lib/viewPreferences";
 import { useContext, useEffect, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, MessageSquare, Settings, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Settings, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { openCloudSettings, useCloudAccount, hasPrivateWorkflows, request } from "@/lib/workspaceCloud";
 import { readWorkflow } from "../cloud/PrivateWorkflow";
@@ -93,7 +94,7 @@ export function PullOverview({ pr, info, children, copy, onChecks, onDiff, statu
         <BranchStats pr={pr} files={info?.files} onDiff={onDiff}/>
       </div>
       {children}
-      {thread && <><span><MessageSquare/>{tr("Thread")}</span><div>
+      {thread && <><span><ThreadIcon/>{tr("Thread")}</span><div>
         <button className="min-w-0" onClick={() => open(thread.sessionId)}>
           {Machine && <Machine sessionId={thread.sessionId} display="icon"/>}
           <span className="truncate">{thread.title || thread.branch}</span>

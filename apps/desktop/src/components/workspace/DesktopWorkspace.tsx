@@ -1,8 +1,12 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { translate as tr, useLanguage } from "@/lib/i18n";
 import { draftTitle } from "@/hooks/useDrafts";
 import { useContext, useEffect, useEffectEvent, useMemo, useState, type ComponentProps, type ContextType } from "react";
-import { ArrowUpRight, Cloud, FolderMinus, Laptop, Server, MessagesSquare, Send, Square, UserRoundX } from "lucide-react";
-import { WorkspacePreview, type PreviewHomeRowProps, type PreviewSearchProps } from "@/components/WorkspacePreview";
+import { ArrowUpRight, Cloud, FolderMinus, Laptop, Server, Send, Square, UserRoundX } from "lucide-react";
+import { Navigation, QueueRow, ToolPanel, ThreadHeader, AtomStatus } from "./AtomThreads";
+import { DropdownMenuItem } from "../ui/dropdown-menu";
+import { groups } from "./atomWork";
+import { PreviewNavigation, WorkspacePreview, type PreviewHomeRowProps, type PreviewSearchProps } from "@/components/WorkspacePreview";
 import { ThreadPull } from "@/components/sidebar/ThreadContent";
 import { WorkspaceHomeRow } from "./WorkspaceHomeRow";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
@@ -110,18 +114,43 @@ function SearchMenu(props: PreviewSearchProps) {
     }} />;
 }
 
-function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, composer, onStart, onStop }: ComponentProps<UI["ThreadPanel"]>) {
+function ThreadPanel({ sessionId, status: rowStatus, grouping, onOpen, onArchive, onDetach, transcript, composer, onStart, onStop }: ComponentProps<UI["ThreadPanel"]>) {
   const data = useData();
   const { items, status, error, prFor, machineProjects } = data;
   const nameOf = (t: Thread) => projectFor(data, t.projectPath)?.name || folderNameOf(t.projectPath);
   const dock = useContext(WorkspacePreview)!.threadDock;
   const [focus, setFocus] = useState<string>();
+  const open = useContext(PreviewNavigation);
   const active = dock.active(sessionId);
+  const atom = data.atoms.find(a => a.sessionId === sessionId);
+  const pool = atom && data.pool?.owner === sessionId ? data.pool : undefined;
   const list = children(items, sessionId).sort((a, b) => b.modified.localeCompare(a.modified));
   const current = list.find(t => t.sessionId === active);
   const busy = (t: Thread) => (status[t.sessionId] ?? t.status) === "in_progress";
+  if (pool && !current && pool.tab !== "Threads") return <ToolPanel atom={atom!} pool={pool} threads={list}/>;
+  if (pool) grouping = {
+    pending: (group, term, project) => pool.pending.filter(job =>
+      group === (job.approval || job.failed ? "Blocked" : "Queued") &&
+      (!project || job.project === project) &&
+      (!pool.machine || (job.route?.machine === "home" ? pool.server : job.route?.machine) === pool.machine) &&
+      (!pool.harness || job.route?.harness === pool.harness) &&
+      [job.title, job.reason, job.route?.plan, job.project].join(" ").toLowerCase().includes(term)
+    ).map(job => <QueueRow key={job.id} job={job} pool={pool}/>),
+    order: groups, tools: controls => <Navigation pool={pool} controls={controls}/>,
+    name: t => data.work?.get(t.sessionId)?.group ?? "Finished",
+    selected: pool.group, select: name => pool.show(name, pool.machine, pool.harness),
+    search: t => [serverName(serverOfPath(t.cwd)), t.harness, data.modelLabel(t), pool.routes[t.sessionId]?.plan].join(" "),
+    priority: { name: "Blocked", jumpLabel: tr("Jump to blocked threads") },
+  };
+  const threads = pool?.machine ? list.filter(t => serverOfPath(t.cwd) === pool.machine && (!pool.harness || t.harness === pool.harness)) : list;
   const mark = (t: Thread) => prFor(t.projectPath, sessionBranch(t));
   const detail = current && <>
+    {pool && <ThreadHeader item={current} changes={() => open(current.sessionId, "changes")} menu={<>
+      <DropdownMenuItem onSelect={() => onOpen(current.sessionId)}>{tr("Open as its own thread")}</DropdownMenuItem>
+      {busy(current) && <DropdownMenuItem onSelect={() => onStop(current.sessionId)}>{tr("Stop thread")}</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={() => void onDetach(current.sessionId).catch(e => error(String(e)))}>{tr("Remove from Atom")}</DropdownMenuItem>
+      <DropdownMenuItem disabled={busy(current)} onSelect={() => void onArchive(current.sessionId).catch(e => error(String(e)))}>{tr("Archive thread")}</DropdownMenuItem>
+    </>}/>}
     <div className="relative min-h-0 flex-1">{transcript(current.sessionId)}</div>
     {composer(current, busy(current), element => {
       if (element && focus === current.sessionId) {
@@ -130,7 +159,7 @@ function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, compo
       }
     })}
   </>;
-  return <ThreadList detail={detail} threads={list} projects={machineProjects} busy={busy} start={onStart} startLabel="Draft a thread request"
+  return <ThreadList detail={detail} grouping={grouping} threads={threads} projects={machineProjects} busy={pool ? t => data.work?.get(t.sessionId)?.group === "Running" : busy} start={onStart} startLabel="Draft a thread request"
     searchText={t => {
       const pr = mark(t);
       const pulls = pr ? [pr, ...pr.others ?? []] : [];
@@ -141,7 +170,15 @@ function ThreadPanel({ sessionId, onOpen, onArchive, onDetach, transcript, compo
     meta={t => {
       const pr = mark(t);
       const projectName = nameOf(t);
+      const state = data.work?.get(t.sessionId);
       return <>
+        {rowStatus?.(t)}
+        {state && <>
+          {state.attention && <span className="inline-flex shrink-0 items-center gap-1 text-accent-command"><ThreadActivity state="waiting"/>{tr(state.attention)}</span>}
+          {state.unread && <span className="text-accent-add">{tr("Unread")}</span>}
+          <span className="inline-flex shrink-0 items-center gap-1"><Machine sessionId={t.sessionId}/>{serverName(serverOfPath(t.cwd))}</span>
+          {!!state.queued && <span>{state.queued} {tr("queued")}</span>}
+        </>}
         {projectName && <span className="shrink-0">{projectName}</span>}
         {pr && <ThreadPull pr={pr} />}
         <Model item={t} />
@@ -186,7 +223,8 @@ export function useDesktopWorkspace(atoms: Atom[] | undefined, items: Thread[]) 
   const [tabs,setTabs] = useState<Record<string, { ids: string[]; selected?: string; listClosed?: boolean }>>({});
   return useMemo((): UI => {
     const isAtom = (id: string) => !!atoms?.some(a => a.sessionId === id);
-    const isManaged = (t: Thread) => !!t.parentSessionId && !t.archived && isAtom(t.parentSessionId);
+    const assigned = new Set(atoms?.flatMap(a => a.assigned ?? []));
+    const isManaged = (t: Thread) => !t.archived && (!!t.parentSessionId ? isAtom(t.parentSessionId) : assigned.has(t.sessionId));
     const select = (owner: string, selected?: string) => setTabs(prev => {
       const ids = prev[owner]?.ids ?? [];
       return { ...prev, [owner]: { ids: selected && !ids.includes(selected) ? [...ids,selected] : ids, selected, listClosed: !!selected && prev[owner]?.listClosed } };
@@ -194,7 +232,7 @@ export function useDesktopWorkspace(atoms: Atom[] | undefined, items: Thread[]) 
     const active = (owner: string) => items.find(t => t.parentSessionId === owner && !t.archived && t.sessionId === tabs[owner]?.selected)?.sessionId;
     return {
       demo: false, question: questions, Hero: ThreadHero, Search: SearchMenu, Activity: ThreadActivity, SessionPreview, Machine, Badge, HomeRow,
-      Settings: WorkspaceIdentity, Notices, ThreadPanel, isAtom, isManaged, atomSession: id => atoms?.find(a => a.id === id)?.sessionId,
+      Settings: WorkspaceIdentity, Notices, ThreadPanel, AtomStatus, isAtom, isManaged, atomSession: id => atoms?.find(a => a.id === id)?.sessionId,
       pullTab: () => undefined,
       threadDock: {
         subscribe, version: () => tabs, active, list: select,
@@ -219,7 +257,7 @@ export function useDesktopWorkspace(atoms: Atom[] | undefined, items: Thread[]) 
             }),
           }));
           if (state?.listClosed && current) return childTabs;
-          return [{ key: "threads", label: tr("Threads"), icon: <MessagesSquare size={14}/>, active: !current,
+          return [{ key: "threads", label: tr("Threads"), icon: <ThreadIcon className="size-3.5 shrink-0"/>, active: !current,
             pick: () => select(owner), close: () => {
               if (!open.length) return;
               setTabs(prev => ({ ...prev, [owner]: { ...state, selected: current ?? open[0].sessionId, listClosed: true } }));

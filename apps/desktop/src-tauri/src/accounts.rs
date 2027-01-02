@@ -447,7 +447,7 @@ pub fn auth_options(harness: Harness, provider: Option<&str>) -> Vec<AuthOption>
     }
 }
 
-async fn probe(harness: Harness, cwd: &str) -> anyhow::Result<Vec<Account>> {
+pub(crate) async fn probe(harness: Harness, cwd: &str) -> anyhow::Result<Vec<Account>> {
     let connected = crate::provider_connections::connected(harness).await;
     if !connected.is_empty() {
         let mut rows = Vec::new();

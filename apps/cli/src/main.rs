@@ -776,6 +776,14 @@ fn new(args: New) -> Result<(), String> {
     });
 
     let response = send(request)?;
+    if let Response::AtomQueued { request_id, reason } = &response {
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&response).map_err(|e| e.to_string())?);
+        } else {
+            eprintln!("Queued request {request_id}: {reason}. Do not resubmit. See Threads in the Atom.");
+        }
+        return Ok(());
+    }
     if args.json {
         match &response {
             Response::Created { configuration: Some(_), .. }

@@ -1564,6 +1564,8 @@ pub struct SessionWaited {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Response {
+    /// Accepted by the Atom's home. A queued request has no child id yet.
+    AtomQueued { request_id: String, reason: String },
     Discovery { data: DiscoveryData },
     /// `{ state, logPath, tail }`, `state` being `none` for a session with no
     /// setup, or `running`, `done` or `failed`.
