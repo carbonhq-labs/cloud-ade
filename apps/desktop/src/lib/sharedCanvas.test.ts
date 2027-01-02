@@ -1,63 +1,50 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/transport", () => ({ invoke, LOCAL: "local" }));
-import { sendKeptCanvases, sharedCanvas } from "./sharedCanvas";
+const { invoke, hear } = vi.hoisted(() => ({ invoke: vi.fn(), hear: { say: (_: unknown) => {} } }));
+vi.mock("@/lib/transport", () => ({
+  invoke, LOCAL: "local",
+  listen: async (_: string, handler: (event: unknown) => void) => { hear.say = handler; return () => { hear.say = () => {}; }; },
+}));
+vi.mock("@/lib/spaceSession", () => ({ workspaceOf: (server: string) => server.replace("workspace-", "") }));
+import { sharedCanvas } from "./sharedCanvas";
 
-/// A service holding one canvas, and the copy of it here.
-function world(copy: string, body = "old") {
-  const service = { body, revision: 5 };
-  const sent: string[] = [];
-  invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
-    if (command === "shared_canvas_unsent") return ["c"];
-    if (command === "read_item") return { ...service, trashed: false };
-    if (command === "shared_canvas_sync") return copy;
-    if (command === "update_item") {
-      if (args.revision !== service.revision) throw new Error("Revision conflict.");
-      Object.assign(service, { body: args.body, revision: service.revision + 1 });
-      sent.push(args.body as string);
-      return { ...service };
-    }
-  });
-  return { service, sent, draw: (next: string) => { copy = next; } };
-}
+beforeEach(() => { vi.useFakeTimers(); invoke.mockReset().mockResolvedValue(true); });
+afterEach(() => vi.useRealTimers());
+const calls = (command: string) => invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
 
-it("sends edits left from a board that is closed", async () => {
-  const { service, sent } = world("drawn offline");
-  await sendKeptCanvases("workspace-w");
-  expect([service.body, sent.length]).toEqual(["drawn offline", 1]);
-});
-
-it("sends an open board and its kept edits one after the other", async () => {
-  const { service, sent, draw } = world("one");
-  const board = sharedCanvas("workspace-w", "c");
-  await Promise.all([board.open(), board.look(), sendKeptCanvases("workspace-w")]);
-  expect(sent).toEqual(["one"]);
-  draw("two");
-  await board.look();
-  expect(service.body).toBe("one");
-  board.touch();
-  await board.look();
-  expect(service.body).toBe("two");
-});
-
-it("does not send a refused canvas again on every look", async () => {
-  const { draw } = world("one");
-  const board = sharedCanvas("workspace-w", "c");
+it("hears only of its own canvas", async () => {
+  const changed = vi.fn();
+  const board = sharedCanvas("workspace-w", "c", changed);
   await board.open();
-  await board.look();
-  const answer = invoke.getMockImplementation()!;
-  let tries = 0;
-  invoke.mockImplementation(async (command: string, args: unknown) => {
-    if (command === "update_item") { tries++; throw new Error("The workspace’s storage is full."); }
-    return answer(command, args);
-  });
-  draw("two");
-  board.touch();
-  await expect(board.look()).rejects.toThrow("full");
-  await expect(board.look()).rejects.toThrow("full");
-  expect(tries).toBe(1);
-  board.touch();
-  await expect(board.look()).rejects.toThrow("full");
-  expect(tries).toBe(2);
+  const payload = { workspace: "w", id: "c", online: true, error: null, you: null, people: [] };
+  hear.say({ server: "local", payload: { ...payload, id: "other" } });
+  hear.say({ server: "local", payload: { ...payload, workspace: "other" } });
+  hear.say({ server: "remote", payload });
+  expect(changed).not.toHaveBeenCalled();
+  hear.say({ server: "local", payload });
+  expect(changed).toHaveBeenCalledOnce();
+  board.close();
+});
+
+it("sends the newest place alone while one is on its way", async () => {
+  let answer = (_: boolean) => {};
+  invoke.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  const board = sharedCanvas("workspace-w", "c", () => {});
+  for (const at of [1, 2, 3]) board.show({ at });
+  answer(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(calls("show_canvas")).toEqual([{ id: "c", state: { at: 1 } }, { id: "c", state: { at: 3 } }]);
+  answer(true);
+  await vi.advanceTimersByTimeAsync(0);
+  board.close();
+});
+
+it("says it is still open, and takes its seat again where the server lost it", async () => {
+  const board = sharedCanvas("workspace-w", "c", () => {});
+  invoke.mockResolvedValueOnce(false);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(invoke.mock.calls.map(([name]) => name)).toEqual(["show_canvas", "open_canvas", "show_canvas"]);
+  board.close();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(invoke).toHaveBeenCalledTimes(3);
 });

@@ -346,6 +346,8 @@ Your edits save at once and show on the open board. There is no draft to save or
 
 Use `--project PATH` and `--folder FOLDER` to target another location, and `carbon canvas projects` to find attached projects. `rename NEW_NAME`, `move`, `archive` and `restore` act on the canvas `--canvas` names. Everything but `view` works headless, also with `--machine`.
 
+`carbon canvas --workspace` works on the canvases everyone in the person's Carbon Cloud workspace shares: `list`, `search`, `create`, `rename`, `tools` and `tool`. Name one by its title or ID. Others may have it open. They see your edits at once, under your own name, so read a frame before you change it and leave their work alone. Deleting one, and moving one between levels, is for a person to do in Carbon.
+
 When you implement a design in a codebase, take exact values from `inspect` and `exportCode`, and translate them into the project's components and tokens. Use screenshots to check the result, not to measure it.
 
 ## Markdown Pages

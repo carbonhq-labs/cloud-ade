@@ -1,6 +1,7 @@
 // The page Carbon frames for one canvas. The address carries what it needs after the #, which
 // never reaches a server: the token, the colours and the id of the design.
 import init from './app.js'
+import { others } from './people.js'
 
 const file = document.querySelector('script[data-wasm]').dataset
 const find = (id) => document.getElementById(id)
@@ -70,8 +71,10 @@ window.addEventListener('message', ({ source, data }) => {
   else if (data.kind === 'focus') document.querySelector('canvas')?.focus()
   else if (data.kind === 'wheel') wheel(data)
   else if (data.kind === 'crop') crop(data)
+  else if (data.kind === 'people') people.hear(data)
   else if (data.kind === 'shown') {
     shown = data.shown
+    people.show(shown)
     if (shown) send()
   }
 })
@@ -117,6 +120,8 @@ const retries = new Set()
 function retryNow() { for (const resume of [...retries]) resume() }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) retryNow() })
 
+const people = others(find('people'), say)
+
 window.open = url => { say({ kind: 'link', url: String(url) }); return null }
 
 /** The editor calls these. */
@@ -146,7 +151,15 @@ window.designPage = {
   /** What Carbon's top bar shows: the editor draws none of its own. */
   bar: json => say({ kind: 'bar', bar: JSON.parse(json) }),
   /** Where Carbon may float its composer. */
-  board: ([x, y, width, height]) => say({ kind: 'board', board: { x, y, width, height } }),
+  board: ([x, y, width, height]) => {
+    people.board({ x, y, width, height })
+    say({ kind: 'board', board: { x, y, width, height } })
+  },
+  /** For a canvas others have open too: what to tell them, and where theirs stands here. */
+  here: json => people.here(JSON.parse(json)),
+  outlines: json => people.outlines(JSON.parse(json)),
+  placed: ([x, y, zoom]) => people.placed({ x, y, zoom }),
+  follow: on => say({ kind: 'follow', on }),
   /** What Carbon's Ask overlay needs: whether to show, what is on the page and where the page lies. */
   ask: on => say({ kind: 'ask', on }),
   layers: json => say({ kind: 'layers', ...JSON.parse(json) }),

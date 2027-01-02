@@ -946,6 +946,7 @@ function App() {
   const atomsShown = useRef(false);
   atomsShown.current = atomsOpen && !settingsOpen;
   const canvasLibrary = useCanvasLibrary(projects, canvasHome && !settingsOpen);
+  const [sharedCanvasShown, setSharedCanvasShown] = useState(false);
   const canvasEditorOpen = canvasHome && !settingsOpen && !!canvasLibrary.active;
   const canvasFile = canvasLibrary.active;
   const canvasDock = useCanvasChat(canvasFile ? canvasKey(canvasFile) : null);
@@ -2930,7 +2931,7 @@ function App() {
   };
   useHotkey("sidebar.toggle", toggleSidebar);
   // Full-window pages suspend the shell shortcuts and share the same sidebar switch.
-  useHotkey("sidebar.toggle", toggleSidebar, { enabled: !profileOpen && !canvasEditorOpen && (spacesOpen || canvasHome || settingsOpen || atomChatOpen || brainOpen), page: true });
+  useHotkey("sidebar.toggle", toggleSidebar, { enabled: !profileOpen && !canvasEditorOpen && !sharedCanvasShown && (spacesOpen || canvasHome || settingsOpen || atomChatOpen || brainOpen), page: true });
   // Takes the sidebar with it: the field lives there, and a chord that opened a
   // search nobody can see would be worse than no chord. `autoFocus` covers the
   // field this press mounts; the select covers the one already on screen, which
@@ -4631,7 +4632,7 @@ function App() {
               } } : null}>
               <CanvasComposerSlot.Provider value={canvasComposer}>
                 <CanvasLibrary visit={canvasHomeVisit} library={canvasLibrary} projects={projects} collapsed={collapsed}
-                  visible={canvasHome && !settingsOpen}
+                  visible={canvasHome && !settingsOpen} onShared={setSharedCanvasShown}
                   onPeekHover={preview === "design" ? over => hoverPeek("design", over) : undefined}
                   onPeekNavigate={preview === "design" ? () => {
                     setDesignOpen(true);

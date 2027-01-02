@@ -281,7 +281,8 @@ function syncBoard(force = false) {
   selectBoard(scope, () => invoke<void>("board_session", args, LOCAL), force);
 }
 
-type SpacesWorkspace = { id: string; name: string; member: string };
+/// `person` is what others in it see this member as.
+type SpacesWorkspace = { id: string; name: string; member: string; person?: string };
 /// The workspace Spaces last opened, so its copies here still open while Cloud can't be reached.
 const spacesKey = "carbon.spaces." + endpoint;
 let spaces: SpacesWorkspace | null = null;
@@ -291,16 +292,16 @@ function syncSpaces(force = false) {
   const before = readLocalStorage<SpacesWorkspace | null>(spacesKey, null);
   const w = currentWorkspace(account, true);
   const next = !hasSession ? null : !overview ? before
-    : overview.spaces && w?.plan ? { id: w.id, name: w.name, member: overview.user.id } : null;
-  if (next?.id !== spaces?.id || next?.name !== spaces?.name || next?.member !== spaces?.member) spaces = next;
+    : overview.spaces && w?.plan ? { id: w.id, name: w.name, member: overview.user.id, person: overview.user.name } : null;
+  if (next?.id !== spaces?.id || next?.name !== spaces?.name || next?.member !== spaces?.member || next?.person !== spaces?.person) spaces = next;
   if (next && overview) {
     // Edits waiting to be sent belong to the person who made them.
     if (before && before.member !== next.member) dropWorkspaceDrafts();
     writeLocalStorage(spacesKey, next);
   }
   if (!managedCloud || !("__TAURI_INTERNALS__" in window)) return;
-  const args = next ? { workspace: next.id, member: next.member, token } : { workspace: null };
-  selectSpaces(next ? next.id + ":" + next.member + ":" + token : "", () => invoke<void>("space_session", args, LOCAL), force);
+  const args = next ? { workspace: next.id, member: next.member, name: next.person ?? "", token } : { workspace: null };
+  selectSpaces(next ? [next.id, next.member, next.person, token].join(":") : "", () => invoke<void>("space_session", args, LOCAL), force);
 }
 
 function dropWorkspaceDrafts() {

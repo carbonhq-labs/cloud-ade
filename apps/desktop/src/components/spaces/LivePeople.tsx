@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -7,6 +7,7 @@ import { useTranslate } from "@/lib/i18n";
 import type { LivePage } from "@/lib/livePage";
 import { colorOf, nameOf, type Present } from "@/lib/liveSpaces";
 import { initial } from "@/lib/shorten";
+import "./live-people.css";
 
 const SHOWN = 6;
 const nothing = () => () => {};
@@ -83,8 +84,24 @@ function goTo(scroller: HTMLElement, { block, part = 0, ratio }: View) {
   if (Math.abs(to - scroller.scrollTop) > 2) scroller.scrollTop = to;
 }
 
+/// A connection that comes straight back is nothing to act on.
+export const PATIENCE_MS = 4000;
+
+/// Who this window follows, until that person has been gone for a while. They come back as somebody new.
+export function useFollowed(people: Person[], online: boolean) {
+  const [followed, follow] = useState<string | null>(null);
+  const leader = people.find(({ key }) => key === followed);
+  const gone = online && !!followed && !leader;
+  useEffect(() => {
+    if (!gone) return;
+    const timer = setTimeout(() => follow(null), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, [gone]);
+  return { followed, leader, follow };
+}
+
 /// Shows others what this window looks at, and keeps it on what the followed person looks at.
-export function useFollowing(live: LivePage | undefined, scroll: RefObject<HTMLElement | null>, source: RefObject<HTMLElement | null>, mode: string, person: Person | undefined, stop: () => void) {
+export function useFollowing(live: LivePage | undefined, scroll: RefObject<HTMLElement | null>, source: RefObject<HTMLElement | null>, mode: string, { followed: key, leader: person, follow }: ReturnType<typeof useFollowed>) {
   const online = !!live?.online;
   useEffect(() => {
     const scroller = mode === "source" ? source.current : scroll.current;
@@ -109,17 +126,14 @@ export function useFollowing(live: LivePage | undefined, scroll: RefObject<HTMLE
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latest?.seat, state, mode, scroll, source]);
 
-  const stopping = useRef(stop);
-  stopping.current = stop;
-  const key = person?.key;
   useEffect(() => {
     const scroller = scroll.current;
     if (!key || !scroller) return;
-    const end = () => stopping.current();
+    const end = () => follow(null);
     const kinds = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const kind of kinds) scroller.addEventListener(kind, end, { passive: true });
     return () => { for (const kind of kinds) scroller.removeEventListener(kind, end); };
-  }, [key, scroll]);
+  }, [key, scroll, follow]);
 }
 
 /// Others' carets over the source field, drawn in a copy of its text that wraps the same way.

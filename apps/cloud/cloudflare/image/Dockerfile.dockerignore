@@ -27,6 +27,12 @@
 !apps/cloud/spaceFiles.mjs
 !apps/cloud/documentMerge.mjs
 !apps/cloud/liveRooms.mjs
+!apps/cloud/liveRoom.mjs
+!apps/cloud/pageRoom.mjs
+!apps/cloud/documentRoom.mjs
+!apps/cloud/jsonPatch.mjs
+!apps/cloud/canvasShape.mjs
+!apps/cloud/canvasTree.mjs
 !apps/cloud/pageForm.mjs
 !apps/cloud/pageFormat.mjs
 !apps/cloud/boat.mjs

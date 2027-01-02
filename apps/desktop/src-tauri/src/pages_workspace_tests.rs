@@ -7,6 +7,9 @@ use tokio::{
 
 use super::*;
 
+/// Libraries that are in use besides the active one, as no more than one is outside tests.
+pub(super) static ALSO: Mutex<Vec<Arc<Library>>> = Mutex::new(Vec::new());
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot much of a picture";
 
 async fn ask(library: &Arc<Library>, command: &str, args: Value) -> Result<Value, String> {
@@ -19,6 +22,12 @@ fn a_title_becomes_a_safe_file_name() {
     assert_eq!(file_name("../.."), "-----");
     assert_eq!(file_name("  "), "Untitled");
     assert!(file_name(&"é".repeat(300)).len() <= 100);
+}
+
+#[test]
+fn rooms_are_asked_for_the_way_the_service_counts_them() {
+    let form = include_str!("../../../cloud/pageForm.mjs");
+    assert!(form.contains(&format!("export const pageVersion = {};", live::ROOMS)));
 }
 
 /// The Node 24 Cloud fixture: a workspace with an owner and a member.
@@ -291,9 +300,6 @@ async fn two_people_share_a_workspace() {
 
     // With the service gone, what was opened stays readable and nothing claims to be saved.
     ask(&member, "read_page", json!({ "id": id })).await.unwrap();
-    let canvas = ask(&member, "create_canvas", json!({ "title": "Board" })).await.unwrap();
-    let working = home.join("canvas/shared").join(text(&canvas["id"]));
-    std::fs::create_dir_all(&working).unwrap();
     ask(&member, "items", json!({})).await.unwrap();
     let again = person("member", home.clone());
     drop(cloud.process.stdin.take());
@@ -304,22 +310,9 @@ async fn two_people_share_a_workspace() {
     assert!(lost.contains("can’t reach"), "{lost}");
     assert_eq!(ask(&again, "state", json!({})).await.unwrap()["online"], false);
 
-    // Losing access takes the copies with it, except for a canvas edit that was never sent.
-    let edited = home.join("canvas/shared/edited");
-    std::fs::create_dir_all(&edited).unwrap();
-    std::fs::write(edited.join("Canvas.canvas.json"), "mine").unwrap();
-    std::fs::write(edited.join("agreed.json"), "theirs").unwrap();
-    use crate::canvas_host::shared;
-    shared::belong_to("member").await.unwrap();
-    assert_eq!(shared::unsent(&sink).await.ok(), Some(vec!["edited".to_owned()]));
+    // Losing access takes the copies with it.
     again.clear().await;
-    assert!(edited.exists());
-    shared::belong_to("member").await.unwrap();
-    assert!(edited.exists());
-    shared::belong_to("somebody else").await.unwrap();
-    assert!(!edited.exists());
     assert!(ask(&again, "read_page", json!({ "id": id })).await.is_err());
-    assert!(!working.exists());
     drop(sink);
     std::fs::remove_dir_all(home).unwrap();
 }
@@ -374,5 +367,179 @@ async fn an_open_page_hears_others_and_connects_again() {
     active().unwrap().say(99, &[]);
     assert!(text(&events.recv().await.unwrap()["error"]).contains("Update Carbon"));
     ACTIVE.write().unwrap().take();
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// Runs Carbon's canvas editor too: build it first, in `apps/canvas`.
+#[tokio::test]
+#[ignore = "Runs the Node 24 Cloud fixture and carbon-canvas with a home of its own. Run this test alone."]
+async fn two_people_draw_on_one_canvas() {
+    let home = own_home();
+    let cloud = Cloud::start().await;
+    let endpoint = cloud.endpoint();
+    let mut people = Vec::new();
+    for who in ["owner", "member"] {
+        let (heard, events) = tokio::sync::mpsc::unbounded_channel();
+        let sink = Sink::new(move |event, payload| {
+            if event == "canvas_live" {
+                let _ = heard.send(payload);
+            }
+        });
+        let mut library = Arc::into_inner(cloud.person(who, home.join(who), &endpoint)).unwrap();
+        (library.name, library.sink) = (who.into(), sink.clone());
+        let member = library.member.clone();
+        canvases::belong_to(&library.shared, &member, who, &sink).await.map_err(String::from).unwrap();
+        people.push((Arc::new(library), events));
+    }
+    ALSO.lock().unwrap().extend(people.iter().map(|(library, _)| library.clone()));
+    let canvas = ask(&people[0].0, "create_canvas", json!({ "title": "Board" })).await.unwrap();
+    let id = text(&canvas["id"]);
+    let mut copies = Vec::new();
+    for (library, _) in &people {
+        copies.push(PathBuf::from(text(&ask(library, "open_canvas", json!({ "id": id })).await.unwrap()["path"])));
+    }
+    async fn until(events: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, what: &str, holds: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await.unwrap_or_else(|_| panic!("never heard: {what}")).unwrap();
+            if holds(&event) {
+                return event;
+            }
+        }
+    }
+    async fn reads(path: &Path, word: &str) {
+        for _ in 0..200 {
+            if fs::read_to_string(path).await.unwrap().contains(word) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{word} never reached {}", path.display());
+    }
+    let draw = |at: usize, html: &str| {
+        let (library, id, html) = (people[at].0.clone(), id.clone(), html.to_owned());
+        async move { library.draw_as(&id, "session", "Claude", "writeHtml", json!({ "html": html })).await.map_err(String::from).unwrap() }
+    };
+    let (first, second) = (draw(0, "<div>From the owner</div>"), draw(1, "<div>From the member</div>"));
+    let both = until(&mut people[1].1, "everyone here", |e| e["online"] == true && e["people"].as_array().is_some_and(|p| !p.is_empty())).await;
+    assert_eq!((&both["id"], &both["error"], &both["you"]["name"]), (&json!(id), &Value::Null, &json!("member")));
+    first.await;
+    second.await;
+    for copy in &copies {
+        reads(copy, "From the owner").await;
+        reads(copy, "From the member").await;
+    }
+    let agent = until(&mut people[0].1, "the member's agent", |e| e["people"].as_array().is_some_and(|p| p.iter().any(|p| p["agent"] == "Claude" && p["name"] == "member"))).await;
+    assert_eq!(agent["online"], true);
+    people[0].0.show_canvas(&id, json!({ "at": [1, 2] }));
+    until(&mut people[1].1, "the cursor", |e| e["people"].as_array().is_some_and(|p| p.iter().any(|p| p["state"]["at"] == json!([1, 2])))).await;
+
+    // What is asked for next is whole: the service has written it, and so can it be moved.
+    people[1].0.settle_canvas(&id).await.map_err(String::from).unwrap();
+    let body = text(&ask(&people[0].0, "read_item", json!({ "id": id })).await.unwrap()["body"]);
+    assert!(body.contains("From the owner") && body.contains("From the member"));
+
+    // Drawn while the service is away, it waits in the copy, through a restart of the editor too.
+    let (library, events) = &mut people[1];
+    library.canvases.end();
+    crate::canvas_host::run(&copies[1], "session", "Claude", "writeHtml", json!({ "html": "<div>Later</div>" }), &library.sink).await.unwrap();
+    crate::canvas_host::stop().await;
+    library.send_kept().await;
+    until(events, "back in the room", |e| e["online"] == true).await;
+    library.settle_canvas(&id).await.map_err(String::from).unwrap();
+    assert!(text(&ask(library, "read_item", json!({ "id": id })).await.unwrap()["body"]).contains("Later"));
+    // Nothing left to send, so losing access leaves nothing behind.
+    library.clear().await;
+    assert!(!copies[1].exists());
+
+    // In the trash it takes no more edits, and says why.
+    ask(&people[0].0, "open_canvas", json!({ "id": id })).await.unwrap();
+    ask(&people[0].0, "trash", json!({ "id": id, "trashed": true })).await.unwrap();
+    until(&mut people[0].1, "the reason", |e| e["online"] == false && e["error"].is_string()).await;
+    ALSO.lock().unwrap().clear();
+    crate::canvas_host::stop().await;
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// Passes bytes on no faster than this many a second, each way.
+async fn slow(endpoint: String, rate: usize) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let to = endpoint.trim_start_matches("http://").to_owned();
+    async fn pass(mut from: impl tokio::io::AsyncRead + Unpin, mut to: impl tokio::io::AsyncWrite + Unpin, rate: usize) {
+        let mut piece = vec![0; rate / 10];
+        while let Ok(count @ 1..) = from.read(&mut piece).await {
+            tokio::time::sleep(Duration::from_secs_f64(count as f64 / rate as f64)).await;
+            if to.write_all(&piece[..count]).await.is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown().await;
+    }
+    tokio::spawn(async move {
+        loop {
+            let (near, _) = listener.accept().await.unwrap();
+            let (read, write) = near.into_split();
+            let (back, forth) = tokio::net::TcpStream::connect(&to).await.unwrap().into_split();
+            tokio::spawn(pass(read, forth, rate));
+            tokio::spawn(pass(back, write, rate));
+        }
+    });
+    address
+}
+
+#[tokio::test]
+#[ignore = "Takes five minutes. Runs the Node 24 Cloud fixture and carbon-canvas with a home of its own. Run this test alone."]
+async fn a_large_canvas_gets_through_a_slow_connection() {
+    const RATE: usize = 40_000;
+    let home = own_home();
+    let cloud = Cloud::start().await;
+    let near = cloud.endpoint();
+    let far = slow(near.clone(), RATE).await;
+    let drops = Arc::new(Mutex::new(Vec::new()));
+    let mut people = Vec::new();
+    for (who, endpoint) in [("owner", &near), ("member", &far)] {
+        let drops = drops.clone();
+        let sink = Sink::new(move |event, payload| {
+            if event == "space_live" && payload["up"] == false {
+                drops.lock().unwrap().push(who);
+            }
+        });
+        let mut library = Arc::into_inner(cloud.person(who, home.join(who), endpoint)).unwrap();
+        (library.name, library.sink) = (who.into(), sink.clone());
+        canvases::belong_to(&library.shared, &library.member, who, &sink).await.map_err(String::from).unwrap();
+        people.push(Arc::new(library));
+    }
+    ALSO.lock().unwrap().extend(people.iter().cloned());
+    let (owner, member) = (&people[0], &people[1]);
+    let id = text(&ask(owner, "create_canvas", json!({ "title": "Board" })).await.unwrap()["id"]);
+    let mut copies = Vec::new();
+    for library in &people {
+        copies.push(PathBuf::from(text(&ask(library, "open_canvas", json!({ "id": id })).await.unwrap()["path"])));
+    }
+    let long = |word: &str| json!({ "html": format!("<div>{word} {}</div>", "word ".repeat(RATE * 90 / 5)) });
+    let opened = |library: Arc<Library>| {
+        let id = id.clone();
+        tokio::spawn(async move {
+            loop {
+                library.show_canvas(&id, json!({}));
+                tokio::time::sleep(Duration::from_secs(20)).await;
+            }
+        })
+    };
+    let windows = [opened(owner.clone()), opened(member.clone())];
+    for (from, to, word) in [(0, 1, "Downward"), (1, 0, "Upward")] {
+        let (library, path) = (&people[from], &copies[to]);
+        crate::canvas_host::run(&copies[from], "session", "Claude", "writeHtml", long(word), &library.sink).await.unwrap();
+        let began = std::time::Instant::now();
+        while !fs::read_to_string(path).await.unwrap().contains(word) {
+            assert!(began.elapsed() < Duration::from_secs(150), "{word} never arrived, connections lost: {:?}", drops.lock().unwrap());
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        println!("{word} after {:?}", began.elapsed());
+    }
+    assert!(drops.lock().unwrap().is_empty(), "connections lost: {:?}", drops.lock().unwrap());
+    windows.iter().for_each(|window| window.abort());
+    ALSO.lock().unwrap().clear();
+    crate::canvas_host::stop().await;
     std::fs::remove_dir_all(home).unwrap();
 }

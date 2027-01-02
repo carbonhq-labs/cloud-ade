@@ -30,7 +30,7 @@ trap 'rm -rf "$work"' EXIT
 cargo build --locked --release -p design-web-editor --target $target
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$work/app" --out-name app \
   "${CARGO_TARGET_DIR:-target}/$target/release/design_web_editor.wasm"
-cp apps/web-editor/boot.js "$work/app/boot.js"
+cp apps/web-editor/boot.js apps/web-editor/people.js "$work/app/"
 "$esbuild" "$work/app/boot.js" --bundle --format=esm --minify --log-override:duplicate-object-key=silent --outfile="$work/app.js"
 # Brotli at its best makes the program about a fifth smaller than gzip does.
 node -e '

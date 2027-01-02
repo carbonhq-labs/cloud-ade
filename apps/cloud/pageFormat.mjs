@@ -22,9 +22,18 @@ export function parsePageParagraph(token, helpers) {
   return helpers.createNode("paragraph", undefined, empty ? [] : helpers.parseInline(tokens));
 }
 
+/** Tiptap's own parser drops a code block whose fence is set in, with everything in it. */
+const Kit = StarterKit.extend({
+  addExtensions() {
+    return this.parent().map(extension => extension.name !== "codeBlock" ? extension : extension.extend({
+      parseMarkdown: (token, helpers) => helpers.createNode("codeBlock", { language: token.lang || null }, token.text ? [helpers.createTextNode(token.text)] : []),
+    }));
+  },
+});
+
 /** What a page is made of. A change here raises `pageVersion`. The editor adds how things look and behave, never another kind of node. */
 export const pageExtensions = ({ image = Image, math = {}, undoRedo = {} } = {}) => [
-  StarterKit.configure({ paragraph: false, underline: false, undoRedo, link: { openOnClick: false, protocols: ["carbon-page", "carbon-asset"] } }),
+  Kit.configure({ paragraph: false, underline: false, undoRedo, link: { openOnClick: false, protocols: ["carbon-page", "carbon-asset"] } }),
   Paragraph.extend({ parseMarkdown: parsePageParagraph }),
   Markdown.configure({ markedOptions }),
   TableKit.configure({ table: { resizable: false }, tableCell: false, tableHeader: false }),
@@ -45,6 +54,27 @@ const parts = () => {
   return made;
 };
 
+/** The parser leaves words that follow a block in a list item without a paragraph, and a shared document drops a whole list for that. */
+function settled(node, schema) {
+  if (!node.content) return node;
+  const content = node.content.map(child => settled(child, schema));
+  const type = schema.nodes[node.type];
+  if (type.inlineContent || !content.some(child => schema.nodes[child.type].isInline)) return { ...node, content };
+  const blocks = [];
+  let words = null;
+  for (const child of content) {
+    if (!schema.nodes[child.type].isInline) { words = null; blocks.push(child); continue; }
+    if (!words) blocks.push(words = { type: "paragraph", content: [] });
+    words.content.push(child);
+  }
+  return { ...node, content: blocks };
+}
+
+function pageOf(markdown) {
+  const { schema, manager } = parts();
+  return Node.fromJSON(schema, settled(manager.parse(markdown), schema));
+}
+
 /** The page's Markdown, out of the room's shared document. */
 export function readPage(doc, form) {
   if (form === "source") return doc.getText("source").toString();
@@ -56,9 +86,7 @@ export function readPage(doc, form) {
 export function writePage(doc, form, markdown, origin) {
   doc.transact(() => {
     if (form === "source") return writeText(doc.getText("source"), markdown);
-    const { schema, manager } = parts();
-    const next = Node.fromJSON(schema, manager.parse(markdown));
-    updateYFragment(doc, doc.getXmlFragment("page"), next, { mapping: new Map(), isOMark: new Map() });
+    updateYFragment(doc, doc.getXmlFragment("page"), pageOf(markdown), { mapping: new Map(), isOMark: new Map() });
   }, origin);
 }
 

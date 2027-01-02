@@ -13,7 +13,6 @@ import { useWorkspaceItems } from "@/hooks/useWorkspaceItems";
 import { relativeTime } from "@/lib/format";
 import { translate, useTranslate } from "@/lib/i18n";
 import { projectLabel } from "@/lib/servers";
-import { settleCanvas } from "@/lib/sharedCanvas";
 import { invoke, type ServerId } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { moveToPersonal, removeItem, renameItem, trashItem } from "@/lib/workspaceItems";
@@ -147,10 +146,7 @@ export function WorkspaceCanvases({ workspace, active, query, trash, layout, col
           <Button variant="ghost" disabled={busy} onClick={() => { setLeaving(null); onFailure(""); }}>{tr("Cancel")}</Button>
           <Button disabled={busy} onClick={() => {
             if (!leaving) return;
-            void run(async () => {
-              await settleCanvas(server, leaving.item.id);
-              return moveToPersonal(server, leaving.item.id, { keep: leaving.keep, projectPath: leaving.project });
-            }).then((done) => {
+            void run(() => moveToPersonal(server, leaving.item.id, { keep: leaving.keep, projectPath: leaving.project })).then((done) => {
               if (done) { setLeaving(null); onMoved(); }
             });
           }}>{leaving?.keep ? tr("Copy") : tr("Move")}</Button>

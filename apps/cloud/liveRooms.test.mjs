@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import * as Y from "yjs";
+import { canvasVersion } from "./documentRoom.mjs";
 import { noteWritten } from "./documentMerge.mjs";
 import { livePath } from "./liveRooms.mjs";
 import { pageVersion, readPage, richLimit, writePage } from "./pageFormat.mjs";
@@ -317,6 +318,34 @@ test("a seat that fell silent is told, and nobody is announced who did not get i
   again.say({ t: "enter", item: id, seat, epoch: mine.epoch, vector: "////////" });
   await until("refused", () => again.heard.some(m => m.t === "refused"));
   assert.ok(!mine.people.has(seat));
+});
+
+test("a long send is waited for, and every beat is answered", async t => {
+  const { mine, a: me } = await two(t, "One", { ...quick, seat: 100, ping: 40 });
+  me.say({ t: "alive" });
+  await until("answered", () => me.heard.some(m => m.t === "alive"));
+  me.say({ t: "alive", sending: 5_000_000 });
+  await wait(20);
+  me.ws._socket.pause();
+  await wait(400);
+  mine.write("One typed");
+  me.ws._socket.resume();
+  await until("saved", () => mine.saved === 1);
+  assert.ok(!mine.notes.some(m => m.t === "left"));
+});
+
+test("one workspace's large canvases leave room for the others'", async t => {
+  const { f, a: me } = await two(t);
+  const data = "x".repeat(7.9 * 1024 * 1024);
+  const body = JSON.stringify({ version: 2, document: { nodes: {} }, assets: { one: { data } } });
+  const entered = [];
+  for (let i = 0; i < 5; i++) {
+    const { item } = await f.owner.ask("create", { kind: "canvas", title: "Big", body });
+    const seat = randomUUID();
+    me.say({ t: "enter", item: item.id, seat, version: canvasVersion });
+    entered.push(await until("answered", () => me.heard.find(m => m.to === seat && ["room", "refused"].includes(m.t))));
+  }
+  assert.deepEqual(entered.map(m => m.status ?? m.t), ["room", "room", "room", "room", 503]);
 });
 
 test("a room nobody got into ends, also where its page is refused", async t => {

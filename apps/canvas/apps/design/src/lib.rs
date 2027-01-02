@@ -14,6 +14,7 @@ mod workflow_tests;
 mod agent_motion;
 mod app_icon;
 mod ask;
+pub(crate) mod people;
 mod breadcrumb;
 mod code_clipboard;
 mod figma_import;

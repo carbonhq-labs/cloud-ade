@@ -88,7 +88,9 @@ A file with an `elements` list is version 1. `carbon-canvas` answers `legacy`, a
 
 ## Shared canvases
 
-The service keeps the text. This machine edits a copy in `shared/<id>/`, beside the text both last agreed on, and `shared_canvas_sync` joins the two. The service takes the new form only from a version that knows it, so **deploy `apps/cloud` before an app that writes it**.
+The service keeps the text and everyone who has one open draws on it at once ([live.md](live.md#canvases)). The service takes only a canvas version it knows, so **deploy `apps/cloud` before an app that writes a new one**.
+
+`carbon canvas --workspace` runs the same tools on one, by title or id. It waits until this copy is what the others have, and they see the agent under its own name.
 
 Design's **Workspace** level lists them ([WorkspaceCanvases.tsx](../src/components/canvases/WorkspaceCanvases.tsx), [pages.md](pages.md#personal-and-workspace)). A card's picture is drawn here from the text, through `canvas_picture`. Moving one out asks for a project, since a Personal canvas is a file in one.
 

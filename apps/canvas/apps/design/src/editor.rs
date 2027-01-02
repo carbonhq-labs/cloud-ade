@@ -216,6 +216,8 @@ pub struct Editor {
     pub gesture: Gesture,
     /// The dragged box's offset in page points, and the same in screen points for its outline.
     pub drag_live: Live<[f32; 2]>,
+    /// The others on a canvas a workspace shares.
+    pub people: crate::people::People,
     pub drag_screen: Live<[f32; 2]>,
     pub resize_region: rune::RetainedRegion,
     pub overlay_region: rune::RetainedRegion,
@@ -825,6 +827,7 @@ impl Editor {
             widest_frame: std::cell::Cell::new(f32::INFINITY),
             gesture: Gesture::Idle,
             drag_live: Live::new([0.0, 0.0]),
+            people: Default::default(),
             drag_screen: Live::new([0.0, 0.0]),
             resize_region: rune::RetainedRegion::new(),
             overlay_region: Default::default(),

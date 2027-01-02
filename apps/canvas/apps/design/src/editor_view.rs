@@ -1511,10 +1511,12 @@ fn overlay(t: &Theme, ed: &Editor, scale: f32) -> El {
     let labels_frame_gens = ed.frame_gens.values().copied().fold(0u64, u64::wrapping_add);
     let selection = ed.selected.as_ref().filter(|_| !ed.live_canvas);
     let playable = if ed.live_canvas { ed.prototype.as_ref().map(|p| p.current.clone()) } else { ed.play_frame() };
+    // A frame someone else carries wears their name, and its own would stay where it was.
+    let carried: Vec<NodeId> = ed.people.carried().cloned().collect();
     let labels_version = (
         (&ed.design.id, &ed.page, ed.canvas_gen, labels_frame_gens),
         (ed.zoom.to_bits(), selection, ed.tool == Tool::Select, resizing, ed.live_canvas, &playable),
-        (t.dark, bg.to_bits(), view_key, dither_frame, &busy),
+        (t.dark, bg.to_bits(), view_key, dither_frame, &busy, &carried),
     );
     layer = layer.child(memo("overlay/frame-labels", labels_version, || {
         let mut group = el().key("overlay/frame-labels").absolute(0.0, 0.0).w_full().h_full();
@@ -1579,7 +1581,7 @@ fn overlay(t: &Theme, ed: &Editor, scale: f32) -> El {
             }
         }
         for (idx, (id, x, y, w)) in candidates.iter().enumerate() {
-            if selection == Some(id) {
+            if selection == Some(id) || carried.contains(id) {
                 continue;
             }
             // The name stops short of the working mark at the frame's right edge.
@@ -2120,7 +2122,8 @@ fn canvas(t: &Theme, ed: &Editor, scale: f32, zoom_held: bool, zoom_out: bool, r
         Gesture::Moving { id, .. } | Gesture::Reordering { id, .. } if ed.nested_instance(id) => Some(id.as_str()),
         _ => None,
     };
-    let dragged = if ed.prototype.is_some() { Vec::new() } else { ed.dragged() };
+    let mut dragged = if ed.prototype.is_some() { Vec::new() } else { ed.dragged() };
+    if ed.prototype.is_none() { dragged.extend(ed.people.carried().cloned()); }
     // The text being edited is drawn by its field, over whatever is behind it.
     let edited = if ed.prototype.is_some() || ed.motion_frame.is_some() { Vec::new() } else { edited_text(ed) };
     let skip = lifted.map(Skip::Layer).or((!edited.is_empty()).then_some(Skip::Text(&edited)));
@@ -2228,7 +2231,7 @@ fn canvas(t: &Theme, ed: &Editor, scale: f32, zoom_held: bool, zoom_out: bool, r
             let reveal = ed.agent_motion.reveal(id);
             if !dragging && reveal.is_none() { return None; }
             let mut wrapper = el().absolute(0., 0.);
-            if dragging { wrapper = wrapper.live_offset(&drag_live); }
+            if dragging { wrapper = wrapper.live_offset(ed.people.offset(id).unwrap_or(&drag_live)); }
             if let Some(alpha) = reveal { wrapper = wrapper.live_opacity(alpha); }
             Some(wrapper)
         };

@@ -66,6 +66,18 @@ pub(super) fn follow(handle: &Handle) {
     // Known before the first frame, or the tools would start in the middle and slide over.
     if let Some(width) = design_web::held("chat").and_then(|width| width.parse().ok()) { CHAT.set(width); }
     ask::offer(design_web::held("asks").is_some());
+    let heard = handle.clone();
+    let people = Closure::<dyn Fn()>::new(move || {
+        let Some(json) = design_web::held("people") else { return };
+        // Nothing of it is on the page yet: the next frame's step says whether the board changes.
+        heard.change_if(move |s, tx| {
+            if let Some(ed) = s.editor_mut() { ed.people.hear(&json); }
+            tx.wake_after(std::time::Duration::ZERO);
+            false
+        });
+    });
+    let _ = super::window().add_event_listener_with_callback("design-people", people.as_ref().unchecked_ref());
+    people.forget();
     let handle = handle.clone();
     let sent = Closure::<dyn Fn()>::new(move || {
         let Some(id) = design_web::held("command") else { return };

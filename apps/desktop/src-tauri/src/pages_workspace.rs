@@ -18,6 +18,8 @@ use tokio::{
 };
 use ts_rs::TS;
 
+#[path = "pages_workspace/canvases.rs"]
+mod canvases;
 #[path = "pages_workspace/live.rs"]
 mod live;
 
@@ -146,12 +148,17 @@ pub(crate) struct Library {
     link: Link,
     workspace: String,
     member: String,
+    /// What others see beside this person's comments on a canvas.
+    name: String,
     cache: PathBuf,
     files: PathBuf,
+    /// Where canvases are copied to work on.
+    shared: PathBuf,
     sink: Sink,
     state: Mutex<State>,
     opening: Mutex<HashMap<String, Pieces>>,
     live: live::Live,
+    canvases: canvases::Canvases,
 }
 
 static ACTIVE: RwLock<Option<Arc<Library>>> = RwLock::new(None);
@@ -171,7 +178,10 @@ fn active() -> Option<Arc<Library>> {
 pub(crate) async fn select(args: Value, sink: Sink) -> Result<(), String> {
     let home = crate::store::get_home_app_dir().await.map_err(|e| e.to_string())?;
     if let Some(member) = args["member"].as_str() {
-        crate::canvas_host::shared::belong_to(member).await.map_err(|e| e.to_string())?;
+        if let Some(library) = active().filter(|library| library.member != member) {
+            library.canvases.end();
+        }
+        canvases::belong_to(&canvases::shared(&home), member, args["name"].as_str().unwrap_or_default(), &sink).await?;
     }
     select_at(args, sink, endpoint(), &home)
 }
@@ -183,18 +193,28 @@ fn select_at(args: Value, sink: Sink, endpoint: &str, home: &Path) -> Result<(),
         Some(workspace) => {
             let (token, member) = (text("token").ok_or("Sign in again.")?, text("member").ok_or("Sign in again.")?);
             valid(&workspace)?;
-            if active().is_some_and(|l| l.workspace == workspace && l.member == member && l.link.token == token) {
+            let name = text("name").unwrap_or_default();
+            if active().is_some_and(|l| l.workspace == workspace && l.member == member && l.name == name && l.link.token == token) {
                 return Ok(());
             }
-            Some(Arc::new(Library::new(endpoint, token, workspace, member, home, sink)?))
+            Some(Arc::new(Library { name, ..Library::new(endpoint, token, workspace, member, home, sink)? }))
         }
     };
-    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
+    let before = std::mem::replace(&mut *ACTIVE.write().unwrap_or_else(|e| e.into_inner()), next.clone());
+    if let Some(before) = before {
+        before.canvases.end();
+    }
     if let Some(library) = next {
         tokio::spawn(async move {
             library.make_room(Path::new("")).await;
+            let mut kept = true;
             while library.current() {
                 library.look().await;
+                // Each stays at it from then on, however often the connection goes.
+                if kept && library.held().online == Some(true) {
+                    kept = false;
+                    library.send_kept().await;
+                }
                 tokio::time::sleep(POLL).await;
             }
         });
@@ -205,9 +225,12 @@ fn select_at(args: Value, sink: Sink, endpoint: &str, home: &Path) -> Result<(),
 /// Removes what workspaces left on this computer, when the person signs out. Canvas edits the service
 /// has not taken stay for when they are back, and go if somebody else signs in.
 pub(crate) async fn forget(sink: &Sink) {
-    ACTIVE.write().unwrap_or_else(|e| e.into_inner()).take();
-    crate::canvas_host::shared::forget_sent(sink).await;
+    let library = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(library) = library {
+        library.canvases.end();
+    }
     if let Ok(home) = crate::store::get_home_app_dir().await {
+        canvases::forget_sent(&canvases::shared(&home), None, sink).await;
         let library = home.join("workspace-library");
         for workspace in folders(&library).await {
             for member in folders(&workspace).await {
@@ -286,16 +309,23 @@ impl Library {
             link: Link::new(endpoint, &token).map_err(|e| e.to_string())?,
             cache: home.join("workspace-library").join(&workspace).join(&member),
             files,
+            shared: canvases::shared(home),
             workspace,
             member,
+            name: String::new(),
             sink,
             state: Mutex::default(),
             opening: Mutex::default(),
             live: Default::default(),
+            canvases: Default::default(),
         })
     }
 
     fn current(self: &Arc<Self>) -> bool {
+        #[cfg(test)]
+        if tests::ALSO.lock().unwrap().iter().any(|library| Arc::ptr_eq(library, self)) {
+            return true;
+        }
         active().is_some_and(|library| Arc::ptr_eq(&library, self))
     }
 
@@ -417,7 +447,8 @@ impl Library {
             state.listing = None;
             state.revision = None;
         }
-        crate::canvas_host::shared::forget_sent(&self.sink).await;
+        self.canvases.end();
+        canvases::forget_sent(&self.shared, Some(&self.workspace), &self.sink).await;
         crate::canvas_host::forget_drawn(&self.cache.join("pictures")).await;
         let _ = fs::remove_dir_all(&self.cache).await;
         let _ = fs::remove_dir_all(&self.files).await;
@@ -947,6 +978,8 @@ async fn run(library: &Arc<Library>, command: &str, args: Value, sink: Sink, age
         "update_page" => {
             library.update_document(&need("id")?, number("revision")?, text("title"), text("markdown"), args["favorite"].as_bool(), agent).await?
         }
+        "open_canvas" => json!(library.open_canvas(&need("id")?).await?),
+        "show_canvas" => json!(library.show_canvas(&need("id")?, args["state"].clone())),
         "live" => json!({ "connection": library.say(number("version")?, args["messages"].as_array().map_or(&[], Vec::as_slice)) }),
         // What was written out of reach of the room. The service settles it against what others wrote meanwhile.
         "catch_up_page" => {
@@ -1076,7 +1109,7 @@ async fn move_in(library: &Arc<Library>, args: &Value, source: &str, sink: Sink)
         "canvas" => {
             let (project, folder, name) = (text("projectPath"), text("folder"), text("name"));
             let body = crate::canvas_host::text(project.into(), folder.into(), name.into(), &sink).await.map_err(|e| format!("{e:?}"))?;
-            let body = crate::canvas_host::shared::current(&body).await.map_err(|e| e.to_string())?;
+            let body = library.signed(&crate::canvas_host::current(&body).await.map_err(|e| e.to_string())?)?;
             let item = library.create(json!({ "id": library.attempt(source).await, "kind": "canvas", "title": name, "body": body })).await?;
             let archive = crate::canvas_library::Action::Archive { folder: folder.into(), name: name.into() };
             if let Err(error) = crate::canvas_commands::change_library(project.into(), archive, &sink).await {
@@ -1092,6 +1125,7 @@ async fn move_in(library: &Arc<Library>, args: &Value, source: &str, sink: Sink)
 
 /// Brings an item back to Personal, or copies it there where `keep` leaves the workspace's in place.
 async fn move_out(library: &Arc<Library>, id: &str, keep: bool, args: &Value, sink: Sink) -> Answer<Value> {
+    library.settle_canvas(id).await?;
     let mut answer = library.ask("read", json!({ "id": id })).await?;
     let item: WorkspaceItem = read(answer["item"].take())?;
     if !keep {
@@ -1171,6 +1205,7 @@ async fn move_out(library: &Arc<Library>, id: &str, keep: bool, args: &Value, si
         }
         "canvas" => {
             let project = args["projectPath"].as_str().ok_or_else(|| "Choose a project for this canvas.".to_owned())?;
+            let body = library.unsigned(&body)?;
             let root = crate::canvas_library::document_root(project.into()).await.map_err(|e| e.to_string())?;
             let at = |name: &str| crate::canvas_library::document_path(&root, "", name, false).map_err(|e| e.to_string());
             let mut earlier = library.noted(&source).await;
@@ -1195,6 +1230,7 @@ async fn move_out(library: &Arc<Library>, id: &str, keep: bool, args: &Value, si
             if !keep {
                 let path = at(&name)?;
                 library.leave(&item, async || { let _ = fs::remove_file(&path).await; }).await?;
+                library.drop_canvas(id).await;
             }
             library.note(&source, None).await;
             Ok(json!({ "folder": "", "name": name }))
@@ -1357,6 +1393,53 @@ pub(super) async fn request(request: carbon_proto::PageRequest, agent: Option<&s
         _ => return Err("This works on Personal Pages only.".into()),
     };
     Ok(run(&library, name, args, library.sink.clone(), agent).await?)
+}
+
+/// `carbon canvas --workspace`: what an agent does on a canvas others may have open.
+pub(crate) async fn canvas(request: carbon_proto::canvas::CanvasRequest, agent: Option<&str>) -> Result<Value, String> {
+    use carbon_proto::canvas::CanvasCommand as Ask;
+    let library = active().ok_or("No workspace is open. Sign in to Carbon Cloud in the app on this machine first.")?;
+    let found = async |query: &str| -> Result<Vec<WorkspaceItem>, String> {
+        let listing = library.listing("").await?;
+        let query = query.to_lowercase();
+        Ok(listing.items.iter().filter(|item| item.kind == "canvas" && !item.trashed && item.title.to_lowercase().contains(&query)).cloned().collect())
+    };
+    let named = async || -> Result<WorkspaceItem, String> {
+        let name = request.canvas.as_deref().ok_or("Specify the canvas with --canvas NAME")?;
+        let mut all = found("").await?;
+        if let Some(at) = all.iter().position(|item| item.id == name) {
+            return Ok(all.swap_remove(at));
+        }
+        all.retain(|item| item.title == name);
+        match all.len() {
+            0 => Err(format!("The workspace has no canvas named “{name}”. `carbon canvas --workspace list` names them")),
+            1 => Ok(all.remove(0)),
+            _ => Err(format!("Several canvases are named “{name}”. Use an ID: {}", all.iter().map(|item| item.id.as_str()).collect::<Vec<_>>().join(", "))),
+        }
+    };
+    let short = |item: &WorkspaceItem| json!({ "id": item.id, "name": item.title, "creator": item.creator_name, "editor": item.editor_name, "modified": item.modified });
+    match &request.command {
+        Ask::List { archived: false } => Ok(found("").await?.iter().map(short).collect()),
+        Ask::Search { query, archived: false } => Ok(found(query).await?.iter().map(short).collect()),
+        Ask::Create => {
+            let title = request.canvas.as_deref().unwrap_or("Untitled");
+            let item = library.create(json!({ "id": uuid::Uuid::now_v7().to_string(), "kind": "canvas", "title": title, "body": crate::canvas_library::BLANK })).await?;
+            Ok(short(&item))
+        }
+        Ask::Rename { name } => {
+            let item = named().await?;
+            Ok(short(&library.saved("update", json!({ "id": item.id, "revision": item.revision, "title": name.trim() })).await?))
+        }
+        Ask::Tools { name } => crate::canvas_commands::tools(name.as_deref(), &library.sink).await.map_err(|e| e.to_string()),
+        Ask::Tool { name, arguments, .. } => {
+            let item = named().await?;
+            let session = request.session_id.as_deref().unwrap_or("terminal");
+            Ok(library.draw_as(&item.id, session, agent.unwrap_or("Carbon"), name, arguments.clone()).await?)
+        }
+        Ask::Archive | Ask::Restore => Err("Only a person can delete or restore workspace items, in Carbon.".into()),
+        Ask::View(_) => Err("A person opens a workspace's canvas in Design, under Workspace.".into()),
+        _ => Err("A workspace's canvases have no folders, projects or archive.".into()),
+    }
 }
 
 #[cfg(test)]
