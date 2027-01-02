@@ -1,4 +1,6 @@
-import { cut, now, requireThat } from "./plans.mjs";
+import { createHash } from "node:crypto";
+import { readPosts, teammateMentions } from "./board.mjs";
+import { cut, field, now, requireThat } from "./plans.mjs";
 
 /** What teammates sent each member. A row goes with the membership it belongs to. */
 export const inboxSchema = postgres => `
@@ -66,4 +68,46 @@ export async function forget(store, { workspace, target, members }) {
   for (const member of new Set(members)) {
     await store.run("DELETE FROM inbox WHERE workspace=? AND target=? AND member=?", workspace, target, member);
   }
+}
+
+const onBoard = "board:";
+
+async function list(store, workspace, user) {
+  const stored = await store.all(`SELECT i.id,i.kind,i.target,i.title,i.excerpt,i.source,i.created,i.seen,i.actor,
+    (SELECT name FROM "user" u WHERE u.id=i.actor) AS name FROM inbox i WHERE i.workspace=? AND i.member=?
+    AND (i.kind NOT IN ('comment','mention') OR EXISTS (SELECT 1 FROM space_items s
+      WHERE s.workspace=i.workspace AND s.id=i.target AND s.pending=0 AND s.trashed=0)) ORDER BY i.id DESC`, workspace, user.id);
+  const mentions = await teammateMentions(store, workspace, user, kept);
+  return [
+    ...stored.map(({ seen, actor, name, ...row }) => ({ ...row, id: String(row.id), created: Number(row.created), unread: !seen,
+      actor: { id: actor, name: name ?? null } })),
+    ...mentions.map(post => ({ id: onBoard + post.id, kind: "mention", target: post.thread, title: post.channel, excerpt: line(post.text, 240),
+      source: onBoard + post.id, channel: post.channel, created: Math.floor(Date.parse(post.created) / 1000), unread: post.unread,
+      actor: { id: post.member, name: post.name } })),
+  ].sort((a, b) => b.created - a.created);
+}
+
+/** What teammates sent the person asking, newest first. Board mentions are read from the Board, whose read state they share. */
+export async function inbox(store, user, data, verify = store.paid) {
+  const workspace = field(data.workspace, "workspace");
+  requireThat(data.expectedMember === undefined || data.expectedMember === user.id, "Account changed.", 403);
+  if (data.command === "read") {
+    const { ids } = data;
+    requireThat(Array.isArray(ids) && ids.length <= 2 * kept && ids.every(id => typeof id === "string"), "Choose notifications.");
+    const posts = ids.filter(id => id.startsWith(onBoard)).map(id => id.slice(onBoard.length));
+    const rows = ids.filter(id => !id.startsWith(onBoard));
+    requireThat(rows.every(id => /^[1-9]\d{0,8}$/.test(id)), "Choose notifications.");
+    return store.atomic(async () => {
+      await verify(await store.access(workspace, user.id, false, true));
+      if (rows.length) await store.run(`UPDATE inbox SET seen=1 WHERE workspace=? AND member=? AND id IN (${rows.map(() => "?").join(",")})`,
+        workspace, user.id, ...rows.map(Number));
+      await readPosts(store, workspace, user.id, posts);
+      return {};
+    });
+  }
+  requireThat(data.command === "list", "Unknown Inbox action.");
+  await verify(await store.access(workspace, user.id));
+  const rows = await list(store, workspace, user);
+  const version = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+  return version === data.known ? { unchanged: true, version } : { version, rows };
 }

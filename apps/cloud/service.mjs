@@ -1,5 +1,6 @@
 import { organizationBoard, person as boardPerson } from "./board.mjs";
 import { appearance, uploadLimit } from "./appearance.mjs";
+import { inbox } from "./inbox.mjs";
 import { reviews } from "./reviews.mjs";
 import { auditRows, recordActivity, projectSettings, setGitDefaults, setInstructions, setOrganization, setWorkflow, usageRows } from "./settings.mjs";
 import { projectConfig } from "./projectConfig.mjs";
@@ -126,7 +127,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
   const collaborate = await shared(store, fleet);
   const library = spaces(store, files);
   const catalog = { preview: !!previewCode, compute: !driver.disabled, publishing, lifecycle: !driver.disabled, jobs: fleet.jobEnabled,
-    spaces: !stateless, artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, usageHistory: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
+    spaces: !stateless, inbox: true, artifacts: true, artifactCapture: setupEnabled && !!driver.captureArtifact, activityReport: true, usageHistory: true, taskActivity: activityEnabled, apiAccess: activityEnabled,
     codeReviews, checkoutReviews: setupEnabled && !!driver.reviewCheckout, automationEvents: setupEnabled && !!driver.requiresModel, delegation,
     inspection: setupEnabled && !!driver.inspect, handoff: setupEnabled && !!driver.capture && !!driver.restore, portPreviews: !!ports,
     projectSetup: true, setupBuilds: setupEnabled && driver.savedSnapshots !== false,
@@ -189,6 +190,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     const id = field(data.workspace, "workspace");
     if (action === "board") return organizationBoard(store, user, data);
     if (action === "spaces") return library.dispatch(user, data);
+    if (action === "inbox") return inbox(store, user, data);
     const w = await store.access(id, uid, ["checkout", "portal", "sync", "role", "rename", "sharingDefault", "deleteWorkspace", "issueSource", "workflow"].includes(action));
     w.admin = w.owner === uid || await store.admin(id, uid);
     if (["apiKeyList","apiKeyCreate","apiKeyRevoke"].includes(action)) return api.manage(action, id, uid, data);

@@ -15,6 +15,15 @@ async function fixture(t) {
   return { f, mia, sam, item, rows, comment };
 }
 
+/** Calls the Inbox over HTTP as `who`. */
+async function call(f, who, data, status = 200) {
+  const response = await fetch(f.base + "/inbox", { method: "POST", headers: { ...who.headers, "content-type": "application/json" },
+    body: JSON.stringify({ workspace: f.workspace, ...data }) });
+  const body = await response.json();
+  assert.equal(response.status, status, JSON.stringify(body));
+  return body;
+}
+
 test("a notification reaches each member once, and never the person who caused it", async t => {
   const { f, mia, sam, item, rows, comment } = await fixture(t);
   assert.deepEqual(await comment([mia, mia, f.owner, sam]), [mia.id, sam.id]);
@@ -79,4 +88,69 @@ test("text is cut to a line, and only the newest rows are kept", async t => {
   const left = await rows(mia);
   assert.deepEqual([left.length, left[0].source], [kept, "comment:3"]);
   assert.equal((await rows(sam)).length, 1);
+});
+
+test("the list says who, what and when, and reading is the member's own", async t => {
+  const { f, mia, sam, item, comment } = await fixture(t);
+  await comment([mia, sam]);
+  await comment([mia], { kind: "share_thread", target: "share-1", title: "Fix login", source: "share:1", excerpt: undefined });
+  const first = await call(f, mia, { command: "list" });
+  assert.deepEqual(first.rows.map(({ id, created, ...row }) => row), [
+    { kind: "share_thread", target: "share-1", title: "Fix login", excerpt: "", source: "share:1", unread: true, actor: { id: f.owner.id, name: "Olive" } },
+    { kind: "comment", target: item.id, title: "Plan", excerpt: "Looks good", source: "comment:1", unread: true, actor: { id: f.owner.id, name: "Olive" } },
+  ]);
+  assert.ok(Math.abs(first.rows[0].created - Date.now() / 1000) < 60);
+  assert.deepEqual(await call(f, mia, { command: "list", known: first.version }), { unchanged: true, version: first.version });
+  // Someone else's row id changes nothing for them.
+  await call(f, sam, { command: "read", ids: first.rows.map(row => row.id) });
+  assert.equal((await call(f, sam, { command: "list" })).rows[0].unread, true);
+  await call(f, mia, { command: "read", ids: [first.rows[1].id] });
+  assert.deepEqual((await call(f, mia, { command: "list" })).rows.map(row => row.unread), [true, false]);
+  for (const ids of [undefined, [1], ["x"], ["board:1"], Array(401).fill("1")]) await call(f, mia, { command: "read", ids }, 400);
+  await call(f, mia, { command: "other" }, 400);
+});
+
+test("rows leave with the page, and with access to the workspace", async t => {
+  const { f, mia, item, rows, comment } = await fixture(t);
+  await comment([mia]);
+  await f.owner.ask("trash", { id: item.id, trashed: true });
+  assert.deepEqual((await call(f, mia, { command: "list" })).rows, []);
+  await f.owner.ask("trash", { id: item.id, trashed: false });
+  assert.equal((await call(f, mia, { command: "list" })).rows.length, 1);
+  await f.owner.ask("remove", { id: item.id, revision: item.revision });
+  assert.deepEqual(await rows(mia), []);
+  await call(f, mia, { command: "list", expectedMember: f.owner.id }, 403);
+  await call(f, await f.person("Otto"), { command: "list" }, 403);
+  await f.store.removeMember(f.workspace, mia.id);
+  await call(f, mia, { command: "list" }, 403);
+  await f.store.run("UPDATE workspaces SET expires=1 WHERE id=?", f.workspace);
+  await call(f, f.owner, { command: "list" }, 402);
+});
+
+test("Board mentions come from the Board and share its read state", async t => {
+  const { f, mia, sam, rows } = await fixture(t);
+  const board = async (who, name, command, data = {}) => (await import("./board.mjs")).organizationBoard(f.store, { id: who.id, name },
+    { workspace: f.workspace, command, ...data });
+  const { owner: { handle } } = await board(mia, "Mia", "board_overview");
+  const root = await board(sam, "Sam", "board_post", { channel: "general", text: "Release notes" });
+  const reply = await board(sam, "Sam", "board_reply", { id: root.id, text: `@${handle} can you check?` });
+  await board(sam, "Sam", "board_post", { channel: "general", text: `\`@${handle}\` in code, and @${handle}x` });
+  await board(mia, "Mia", "board_post", { channel: "general", text: `Me, @${handle}` });
+  await board(mia, "Mia", "board_post", { channel: "general", text: `My Atom, @${handle}`, profile: "buildie" });
+  const list = async () => (await call(f, mia, { command: "list" })).rows;
+  const [row, ...others] = await list();
+  assert.deepEqual(others, []);
+  assert.deepEqual([row.id, row.kind, row.target, row.channel, row.title, row.excerpt, row.actor, row.unread],
+    ["board:" + reply.id, "mention", root.id, "general", "general", `@${handle} can you check?`, { id: sam.id, name: "Sam" }, true]);
+  assert.deepEqual(await rows(mia), [], "a Board mention is not stored twice");
+  const before = (await board(mia, "Mia", "board_revision")).revision;
+  await call(f, mia, { command: "read", ids: [row.id] });
+  assert.equal((await list())[0].unread, false);
+  assert.ok((await board(mia, "Mia", "board_revision")).revision > before, "an open Board redraws");
+  assert.equal((await board(mia, "Mia", "board_mentions")).find(post => post.id === reply.id).unread, false);
+  const again = await board(sam, "Sam", "board_reply", { id: root.id, text: `@${handle} ping` });
+  await board(mia, "Mia", "board_mark_read", { threadId: root.id, upTo: again.id });
+  assert.deepEqual((await list()).map(entry => entry.unread), [false, false]);
+  await board(f.owner, "Olive", "board_archive_channel", { path: "general" });
+  assert.deepEqual(await list(), []);
 });

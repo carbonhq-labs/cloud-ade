@@ -1,5 +1,6 @@
 import { organizationBoard, person as boardPerson } from "./board.mjs";
 import { appearance, uploadLimit } from "./appearance.mjs";
+import { inbox } from "./inbox.mjs";
 import { liveRooms } from "./liveRooms.mjs";
 import { handleSpaceFile, spaceFile, spaces, spacesLimit } from "./spaces.mjs";
 import { createServer } from "node:http";
@@ -80,7 +81,7 @@ export async function hostedApi(config) {
   };
   const live = library && liveRooms(library, identify);
   library?.attachRooms(live);
-  const catalog = { spaces: !!library, live: !!live, activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
+  const catalog = { spaces: !!library, live: !!live, inbox: !loginOnly, activityReport: !loginOnly && !!app.chats, usageHistory: !loginOnly, apiAccess: !loginOnly, compute: false, local: !hosted, demo: false, providers: [],
     ...hosted && !loginOnly ? { macLogins: true, modelSettings: true, claudeSubscriptions: config.claudeSubscriptions === true, agentLogins: config.agentLogins ?? [] } : {},
     ...hosted ? { hosted: { ...enrollment, setup: !loginOnly, ...members && { membership: true } } } : { sandbox: enrollment },
     ...limitedBeta ? { agents: {}, plans: [], sizes: [] } : { agents: { claude_code: agents.claude_code }, plans, sizes } };
@@ -169,7 +170,7 @@ export async function hostedApi(config) {
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
       const membership = members && /^members\/(inspect|join|invite|revoke|role|remove)$/.exec(action);
-      requireThat((!loginOnly && action === "board") || (library && action === "spaces") || membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
+      requireThat((!loginOnly && ["board", "inbox"].includes(action)) || (library && action === "spaces") || membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
         task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
         (action === "usage" && !limitedBeta) || ["appearance","wallpaper","overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
       const session = await auth.api.getSession({ headers: new Headers({ authorization: req.headers.authorization ?? "" }) });
@@ -223,6 +224,7 @@ export async function hostedApi(config) {
       const workspace = field(body?.workspace, "workspace");
       if (action === "spaces") return json(await library.dispatch(session.user, body));
       if (action === "board") return json(await organizationBoard(store, session.user, body, billing.verifiedAccess));
+      if (action === "inbox") return json(await inbox(store, session.user, body, billing.verifiedAccess));
       if (action === "usage") {
         const w = await store.access(workspace, id);
         await billing.verifiedAccess(w);

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hostedFixture } from "./fixture-hosted.mjs";
-import { secret } from "./store.mjs";
+import { notify } from "./inbox.mjs";
+import { open, secret } from "./store.mjs";
 
 test("hosted invitations are verified, single use and scoped to the current membership",
   { skip: !process.env.CARBON_TEST_PG_SOCKET }, async t => {
@@ -63,6 +64,21 @@ test("hosted invitations are verified, single use and scoped to the current memb
     await board(admin, "board_post", { channel: "general", text: "Welcome" });
     assert.equal((await board(owner, "board_feed", { channel: "general" })).posts[0].text, "Welcome");
     await board(member, "board_overview", {}, 403);
+    // The API's own login writes, reads and prunes these, and nothing wider.
+    const api = open(undefined, f.db("api"));
+    const shared = { workspace, members: [admin.id, member.id], actor: owner.id, kind: "share_thread", target: "share", title: "Fix login", source: "share:1" };
+    try { assert.deepEqual([await notify(api, shared), await notify(api, shared)], [[admin.id], []]); }
+    finally { await api.close(); }
+    const inbox = (actor, command, args = {}, status) => actor.post("inbox", { workspace, command, ...args }, status);
+    assert.equal((await admin.post("overview")).inbox, true);
+    const [row] = (await inbox(admin, "list")).rows;
+    assert.deepEqual([row.title, row.actor.name, row.unread], ["Fix login", "owner", true]);
+    await board(owner, "board_post", { channel: "general", text: "@" + (await admin.post("overview")).boardHandle });
+    const [mention] = (await inbox(admin, "list")).rows.filter(entry => entry.kind === "mention");
+    await inbox(admin, "read", { ids: [row.id, mention.id] });
+    assert((await inbox(admin, "list")).rows.every(entry => !entry.unread));
+    assert.deepEqual((await inbox(owner, "list")).rows, []);
+    await inbox(member, "list", {}, 403);
     await owner.action("role", { member: admin.id, role: "owner" }, 400);
     await owner.action("role", { member: admin.id, role: "admin" });
     const audit = await admin.post("activity", { workspace });
@@ -112,6 +128,8 @@ test("hosted invitations are verified, single use and scoped to the current memb
     assert.deepEqual((await member.post("overview")).workspaces, []);
     await member.post("desktop/read", { workspace, project: "project", id: "task" }, 403);
     await owner.action("remove", { member: admin.id });
+    await inbox(admin, "list", {}, 403);
+    assert.equal(await f.owner.store.one("SELECT 1 FROM inbox WHERE member=?", admin.id), undefined);
     await admin.action("invite", { emails: member.email }, 403);
     assert.deepEqual((await directory()).members.map(m => m.id), [owner.id]);
   });
