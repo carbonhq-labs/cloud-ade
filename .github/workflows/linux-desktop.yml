@@ -109,7 +109,8 @@ jobs:
           cmake -S minisign-0.11 -B minisign-build
           cmake --build minisign-build
           echo "$RUNNER_TEMP/minisign-build" >> "$GITHUB_PATH"
-      - run: pnpm install --frozen-lockfile --filter carbon...
+      # The app imports shared code from apps/cloud, which finds its packages there.
+      - run: pnpm install --frozen-lockfile --filter carbon... --filter carbon-cloud
       - name: Test release manifests and downloads
         run: |
           python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
