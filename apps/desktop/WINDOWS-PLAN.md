@@ -18,7 +18,7 @@ Run the commands below from the repository root in a Developer PowerShell.
 Stop at the first failure.
 
 ```powershell
-pnpm install --frozen-lockfile --filter carbon
+pnpm install --frozen-lockfile --filter carbon --filter carbon-cloud
 Set-Location apps/cli
 cargo build --locked --release --target-dir ../target/cli
 Set-Location ../desktop/src-tauri

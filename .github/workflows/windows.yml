@@ -200,7 +200,8 @@ jobs:
           workspaces: apps/desktop/src-tauri
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: pnpm install --frozen-lockfile --filter carbon
+      # The app imports shared code from apps/cloud, which finds its packages there.
+      - run: pnpm install --frozen-lockfile --filter carbon --filter carbon-cloud
         if: steps.setup.outputs.cache-hit != 'true'
       # The Mac release's free, local-only build. Both are read at compile time
       # by Vite and by `option_env!`, so they must be set before either build.
