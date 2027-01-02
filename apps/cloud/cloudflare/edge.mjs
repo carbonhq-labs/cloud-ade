@@ -6,7 +6,7 @@ const auth = new Set([signIn, "/api/auth/sign-out", "/onboarding/start", "/onboa
   "/onboarding/workspace", "/onboarding/setup"]);
 const actions = new Set(["/overview", "/usage", "/activity", "/activityReport", "/checkout", "/portal", "/team/revoke",
   "/members/invite", "/members/inspect", "/members/join", "/members/revoke", "/members/role", "/members/remove",
-  "/apiKeyCreate", "/apiKeyList", "/apiKeyRevoke"]);
+  "/apiKeyCreate", "/apiKeyList", "/apiKeyRevoke", "/sharedList", "/sharedRead", "/sharedDelete"]);
 const tasks = new Set(["/desktop/create", "/desktop/reply", "/desktop/receipt", "/desktop/read",
   "/workflows/submit", "/workflows/receipt", "/api/v1/tasks"]);
 const reads = new Set(["/plans", "/health", "/return", "/api/v1/usage"]);
@@ -63,6 +63,7 @@ function route(path, preview, method) {
   if (path === "/skills") return { service: "SETUP", method: "POST", max: (16 << 20) - 1 };
   if (path === "/provision") return { service: "SETUP", method: "POST", max: 128 * 1024 - 1 };
   if (path === "/board") return { service: "API", method: "POST", max: 100 * 1024 - 1 };
+  if (path === "/sharedWrite") return { service: "API", method: "POST", max: 2 * 1024 * 1024 - 1 };
   if (path === "/spaces/live") return { service: "API", method: "GET", live: true };
   if (path === "/spaces") return { service: "API", method: "POST", max: 20 * 1024 * 1024 - 1 };
   if (spaceFile.test(path)) return { service: "API", method: method === "GET" ? "GET" : "POST", max: 8 * 1024 * 1024, file: true };

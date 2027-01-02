@@ -5,7 +5,7 @@ import { Cloud, FileText, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { request, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
+import { hasIssues, request, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 
 type Item = { labels?: string[]; number?: number; id: string; kind: string; title: string; revision: number; creator: string; state: string; assignee: string | null };
 type Draft = Partial<Item> & { body?: string };
@@ -14,9 +14,9 @@ const styles = "text-ui [&_button]:rounded-full [&_button]:transition-colors [&_
 /// The issues a workspace keeps on Carbon Cloud.
 export function SharedIssues({ inline = false, search = "" }: { inline?: boolean; search?: string }) {
   const tr = useTranslate();
-  const { w, overview } = useCloudAccount();
+  const { w, overview } = useCloudAccount(true);
   const [open, setOpen] = useState(false);
-  if (!w?.plan || !overview) return null;
+  if (!w?.plan || !overview || !hasIssues(overview)) return null;
   const content = <Library key={w.id} w={w} user={overview.user.id} search={search} />;
   if (inline) return <section className={`my-3 rounded-xl border border-border p-3 ${styles}`}>
     <h2 className="mb-2 truncate font-medium">{w.name} · {tr("All issues")}</h2>{content}

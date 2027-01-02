@@ -509,6 +509,21 @@ it("saves each General row, and only when it changed", async () => {
   expect(refresh).toHaveBeenCalledTimes(3);
 });
 
+it("lets the owner edit issue states and labels where hosted Cloud keeps issues", async () => {
+  const { render, overview, w, refresh } = fixture();
+  const save = vi.spyOn(flow, "saveSetting").mockResolvedValue({});
+  overview.issues = true;
+  await render("workspaceIssues");
+  document.querySelector<HTMLTextAreaElement>('[name="labels"]')!.value = "Bug\n Feature \n";
+  await click("Save");
+  expect(save.mock.calls).toEqual([["org", "workflow", { prefix: "ST", states: ["Backlog", "Done"], labels: ["Bug", "Feature"] }]]);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  w.owner = false;
+  await render("workspaceIssues");
+  expect(button("Save")).toBeUndefined();
+  expect(text()).toContain("Backlog");
+});
+
 it("lets the owner pick the default machine size, even while Cloud is off", async () => {
   const { render, w, overview } = fixture();
   const save = vi.spyOn(flow, "saveSetting").mockResolvedValue({});
