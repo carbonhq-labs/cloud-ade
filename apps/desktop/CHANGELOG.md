@@ -35,6 +35,10 @@ reads:
 
 ## Unreleased
 
+### New
+
+- **An Inbox above your profile.** It gathers the threads that finished or need you, and what teammates in your Cloud workspace sent you: Board mentions, issues assigned to you and changes to issues you created. Click a row to open it. A desktop notification tells you when something arrives while Carbon is in the background.
+
 ### Improved
 
 - **Carbon stays quiet in the background on Windows.** Creating a worktree or installing packages no longer keeps a processor core busy, and unchanged shared Atom files are no longer read again every few seconds.

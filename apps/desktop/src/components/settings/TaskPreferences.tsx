@@ -113,7 +113,7 @@ export function NotificationSettings() {
       <div className="settings-card settings-rows">
         <Toggle name="completed" label={tr("Task finished")} description={tr("An agent finishes its turn.")} />
         <Toggle name="asking" label={tr("Needs input")} description={tr("An agent asks for permission, a secret or an answer.")} />
-        {!localOnlyBuild && <Toggle name="teammates" label={tr("Teammates")} description={tr("Someone in your workspace mentions you, comments, shares something or changes an issue of yours. Carbon tells you only while it is in the background.")} />}
+        {!localOnlyBuild && <Toggle name="teammates" label={tr("Teammates")} description={tr("Something from your workspace reaches your Inbox while Carbon is in the background.")} />}
       </div>
     </section>
     <section className="settings-section">

@@ -46,11 +46,13 @@ export function useInbox(boardOn: boolean, onBanner: (rows: TeammateRow[]) => vo
     if (!scope) return;
     // Every row met in this workspace, so one that leaves and comes back is never announced twice.
     let met: Set<string> | undefined;
+    let over = false;
     sync.current = async () => {
       const mine = ++turn.current;
+      const stale = () => over || mine !== turn.current;
       try {
         const answer = await request<Answer>("inbox", { workspace, expectedMember: member, command: "list", known: known.current });
-        if (mine !== turn.current) return;
+        if (stale()) return;
         known.current = answer.version;
         if (!("rows" in answer)) {
           setHeld(held => held.failed ? { ...held, failed: false } : held);
@@ -64,7 +66,7 @@ export function useInbox(boardOn: boolean, onBanner: (rows: TeammateRow[]) => vo
         met = new Set([...met ?? [], ...rows.map(row => row.id)]);
         setHeld({ scope, rows, failed: false });
       } catch {
-        if (mine === turn.current) setHeld(held => ({ scope, rows: held.scope === scope ? held.rows : none, failed: true }));
+        if (!stale()) setHeld(held => ({ scope, rows: held.scope === scope ? held.rows : none, failed: true }));
       }
     };
     const refresh = () => void sync.current();
@@ -72,7 +74,7 @@ export function useInbox(boardOn: boolean, onBanner: (rows: TeammateRow[]) => vo
     const timer = setInterval(refresh, pollMs);
     window.addEventListener("focus", refresh);
     return () => {
-      turn.current++;
+      over = true;
       sync.current = async () => {};
       clearInterval(timer);
       window.removeEventListener("focus", refresh);

@@ -69,7 +69,7 @@ export default function InboxButton({ agents, rows, workspace, failed, open, onO
                 open && "bg-sidebar-accent text-foreground")}
             >
               <InboxGlyph18 />
-              {unread > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent-command" />}
+              {unread > 0 && <span aria-hidden className={cn("absolute top-1.5 right-1.5 size-1.5 rounded-full", unread > readable ? "bg-accent-command" : "bg-accent-add")} />}
             </Button>
           </Popover.Trigger>
         </TooltipTrigger>
@@ -117,7 +117,7 @@ export default function InboxButton({ agents, rows, workspace, failed, open, onO
           </ul> : <div className="px-4 pt-4 pb-7 text-center">
             <p className="text-ui">{tr("You’re all caught up")}</p>
             <p className="mt-1 text-xs text-muted-foreground">{workspace
-              ? tr("Mentions, comments, shares, issue updates and agents that need you show up here.")
+              ? tr("What teammates send you and agents that need you show up here.")
               : tr("Agents that finish or need you show up here.")}</p>
           </div>}
         </Popover.Content>

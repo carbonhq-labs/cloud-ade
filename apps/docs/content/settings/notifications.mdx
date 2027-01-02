@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: How Carbon tells you a session finished, needs permission or asked a question — a macOS banner, an in-app card, or nothing — plus the ready-to-merge card, ⌘G, the sidebar marks and the dock badge.
+description: How Carbon tells you a session finished, needs permission or asked a question — a macOS banner, an in-app card, or nothing — plus the Inbox, the ready-to-merge card, ⌘G, the sidebar marks and the dock badge.
 sidebar:
   order: 7
 ---
@@ -61,6 +61,19 @@ A card going away does not mean the work is done. A session still waiting on you
 
 Turn off **Sounds** in [Settings → Personalization](/settings/personalization) to silence the in-app card and celebration sounds, along with dictation tones. Banner sounds are set in macOS, under System Settings → Notifications → Carbon.
 
+## The Inbox
+
+The tray button above your profile, at the bottom left, opens your Inbox. It shows a dot while something is unread.
+
+- **Your agents** — every thread that finished and you haven't looked at, or that is waiting on you. These match the marks in the sidebar.
+- **Your workspace** — in the Carbon Cloud workspace you have selected: someone mentions you on the Board, assigns you an issue, or changes an issue you created.
+
+Click a row to open what it is about. That marks it read, on your other computers too. **Mark all as read** clears the rest, except agents still waiting on you: those leave once you answer. What you did yourself never appears.
+
+When something arrives from your workspace while Carbon is in the background, you get a desktop notification. Turn these off with **Teammates** in Settings → Notifications.
+
+Without a Carbon Cloud account, the Inbox shows your agents only.
+
 ## Sidebar marks and the dock badge
 
 Each sidebar row carries a mark on its left edge:
@@ -77,5 +90,6 @@ macOS asks whether Carbon may send notifications the first time it posts a banne
 ## Limits
 
 - A banner disappears after a minute if you don't click it.
+- The Inbox keeps the newest 200 items from each workspace. It checks for new ones about every 30 seconds.
 - A background subagent that reports back after its turn can raise a second **Done** for the same session.
 - Shortcuts here can be changed in Settings → Shortcuts.

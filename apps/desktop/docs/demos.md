@@ -27,6 +27,8 @@ Today: [more-panel.html](../demo/more-panel.html) for the More tab's checklist b
 
 [browser-toolbar.html](../demo/browser-toolbar.html) mounts the browser pane's URL row in the full view over a dark and a light page, in the right panel at 512px and 320px, and with nothing open: no servers, three, and a long list that scrolls. The bridge logs what each control sends, and the `⋯` native menu is drawn as a list whose items fire their real actions.
 
+[inbox.html](../demo/inbox.html) opens the Inbox beside the real rail with a row of every kind: a waiting and a finished agent, a Page mention and comment, a Board mention, an issue assigned, moved and edited, a shared thread and a shared Atom. The buttons cover all read, no Cloud account, only a waiting agent, empty, offline and 200 rows. A row names what it would open and turns read.
+
 [update-rail.html](../demo/update-rail.html) mounts the real rail with the blue update button above usage, and the sidebar's update row beside it, in every update state: none, downloading with and without a size, ready, blocked by a running turn, and a failed install.
 
 [changelog-credits.html](../demo/changelog-credits.html) mounts Settings → Changelog over a faked feed (CBN-336): roadmap vote counts under items, and a release shaped like a feed from before them. Contributors are no longer drawn (#75).
