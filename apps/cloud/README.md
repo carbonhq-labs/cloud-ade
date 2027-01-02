@@ -297,6 +297,9 @@ After explicit billing approval only, run `node check-setup-boat.mjs --bill-boat
 - Under Projects, the owner selects GitHub repositories and Linear teams. Only source identifiers and names are shared. All issues reads and edits each external tracker with the current member's own account. Workspace issues and assignments live in Carbon.
 - **Workspace issues work on the hosted service too** (`issues.mjs`, over `/sharedList`, `/sharedRead`, `/sharedWrite` and `/sharedDelete`). Every member creates, edits, assigns and labels them. Only the creator and the owner delete one. The machine service answers the same four calls for the pages, folders and canvases apps shared before Spaces; the hosted one finds issues alone. `write` and `remove` in `issues.mjs` are the only code that changes an issue, except for `unassign`, which clears the assignments of someone who leaves.
 
+- **Each member has an Inbox** (`inbox.mjs`, over `/inbox`). `list` answers what teammates sent, newest first, or `unchanged` when the caller already holds that version. `read` marks rows by id. Code that does something worth telling calls `notify` inside its own transaction, and `forget` where the item goes away or someone loses it. Each member gets one row per `source`, never one about their own action, and keeps the newest 200. A row also goes with its member, workspace or Page. Board mentions are read from the Board and share its read state.
+- An issue tells the person it is newly assigned to, and its creator when somebody else changes it. One save raises one row at most for each of them.
+
 ### Organization Activity
 
 **Settings → Organization → Activity** combines visible Cloud tasks and reviews with local sessions. A touch is a completed agent turn or review. Agent hours use turn durations when available. Older Cloud records use elapsed time when a start and completion are available. Feedback loops count agent follow-ups on PR feedback, conflicts and failed checks.

@@ -74,6 +74,8 @@ test("members of a hosted workspace share its issues through the edge", options,
   assert.deepEqual([row.id, row.number, row.title, row.state, row.assignee, row.creator, row.labels],
     [id, 1, "Fix the count", "Todo", owner.id, mia.id, ["Bug"]]);
   assert.equal(row.body, undefined);
+  const { rows: [told] } = await owner.ask("inbox", { command: "list" });
+  assert.deepEqual([told.kind, told.target, told.title, told.actor.name, told.unread], ["issue", id, "Fix the count", "mia", true]);
   const issue = await owner.ask("sharedRead", { id });
   assert.equal(issue.body, "One line");
   assert.deepEqual(await mia.ask("sharedRead", { id, known: 1 }), { unchanged: true, revision: 1 });

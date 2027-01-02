@@ -34,6 +34,19 @@ Two Tauri facts. `core:window:allow-set-badge-count` is **not** in `core:default
 
 **Focus is read imperatively, never as state** ([focus.ts](../src/lib/focus.ts)) — the one caller that matters sits inside a Tauri listener registered once with `[]` deps, where a state value is the mount-time one forever. The source is Tauri's `onFocusChanged`, not the DOM's `blur`: a webview blur whenever focus leaves the document, which a native menu or devtools do without the user leaving the app.
 
+## The Inbox
+
+**The Inbox is the list of what is still unread, in a panel beside the rail** ([InboxButton](../src/components/InboxButton.tsx), #464), its button just above the profile. It holds two kinds of row and they never share storage.
+
+- **The reader's own agents are derived, never stored** (`agentRows` in [inbox.ts](../src/lib/inbox.ts)). A row exists exactly while the sidebar marks that thread: both read `wantsReader` in [attention.ts](../src/lib/attention.ts), and a hidden thread's question sits on its parent here too. Opening the thread retires mark and row together. **Mark all as read leaves a waiting thread**, since only an answer clears it. The button's dot keeps the sidebar's colours: yellow while a thread waits, green for anything else unread. An Atom's finished turn is a row, as it is a mark, and still raises no Done notice (`setQuietSessions`).
+- **What teammates sent comes from `/inbox`** in the selected workspace ([apps/cloud/inbox.mjs](../../cloud/inbox.mjs)), asked every 30 seconds, on focus and when the panel opens. Read state is the service's, so it follows the person across computers. Without a workspace the panel shows the agents alone.
+
+**A teammate's row announces itself on one channel like everything else**: a desktop banner when Carbon is in the background, the rail's mark and nothing more when it is not. No in-app card, since nothing about it is blocking. [useInbox](../src/hooks/useInbox.ts) learns the first list silently, so launching Carbon or switching workspace never replays old news, and it remembers every id it has met, so a Page trashed and restored is not announced twice. Several at once are one banner, whose click opens the panel; a single one opens its item. `activateNotice` in `App` claims the click by its `inbox:` id. Settings → Notifications → Teammates turns the banners off. **Two computers each raise their own**, unless the first read it before the second asked.
+
+**A Board mention is read from the Board** and shares its read state, so it is never stored twice, and it is left out while the Board is off.
+
+**A new kind needs four things**: a name in `targets` in `inbox.mjs`, a sentence in `rowAction`, an icon in `InboxButton`, and a case in `App`'s `openTeammateRow`. That function answers false for a kind this build cannot open: the reader is told to update Carbon and the row stays unread. `share_thread` and `share_atom` have the first three and wait there for #466 and #467.
+
 ## The desktop banner
 
 **Posted from Rust, not from `tauri-plugin-notification`** ([notifications.rs](../src-tauri/src/notifications.rs)). The plugin cannot deliver a click on desktop and no configuration makes it: its desktop path spawn `show()` and drop the returned handle, and its `onAction` listener is wired to an event only mobile backends emit. Worth knowing because it *looks* like it works — macOS raise the app on click by itself, so the window comes forward and then sits on whatever session was already open.

@@ -22,6 +22,7 @@ export { FlagOutline18 } from "./FlagOutline18";
 export { FolderImportOutline18 } from "./FolderImportOutline18";
 export { FolderOpenOutline12 } from "./FolderOpenOutline12";
 export { Globe2Outline12 } from "./Globe2Outline12";
+export { InboxGlyph18 } from "./InboxGlyph18";
 export { LockOutline12 } from "./LockOutline12";
 export { PenOutline12 } from "./PenOutline12";
 export { PlusOutline12 } from "./PlusOutline12";

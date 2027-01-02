@@ -1,5 +1,6 @@
 import { boardSchema } from "./board.mjs";
 import { spacesSchema } from "./spaces.mjs";
+import { inboxSchema } from "./inbox.mjs";
 import { appearanceSchema } from "./appearance.mjs";
 import { sharedSchema, unassign } from "./issues.mjs";
 import { reviewSchema } from "./reviews.mjs";
@@ -74,6 +75,7 @@ export function open(file, databaseUrl) {
     CREATE INDEX IF NOT EXISTS machine_workspace ON machines(workspace);
     ${boardSchema(postgres)}
     ${spacesSchema}
+    ${inboxSchema(postgres)}
     ${settingsSchema}
     ${sharedSchema(postgres)}
     ${appearanceSchema}

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readable } from "./canvasShape.mjs";
 import { pick } from "./documentMerge.mjs";
+import { forget } from "./inbox.mjs";
 import { textOf } from "./itemText.mjs";
 import { field, now, Refusal, requireThat } from "./plans.mjs";
 
@@ -339,6 +340,7 @@ export function spaces(store, blobs, verify = store.paid) {
       current(row, data.revision);
       await discard(c.workspace, "item=?", row.id);
       await run("DELETE FROM space_items WHERE workspace=? AND id=?", c.workspace, row.id);
+      await forget(store, { workspace: c.workspace, target: row.id });
       return null;
     }
     return row.id;

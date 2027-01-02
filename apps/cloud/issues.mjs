@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { forget, notify } from "./inbox.mjs";
 import { field, now, requireThat } from "./plans.mjs";
 import { workflow } from "./settings.mjs";
 
@@ -46,6 +47,18 @@ export function issues(store, verify) {
     if (data.known !== undefined && row.revision === data.known) return { unchanged: true, revision: row.revision };
     return (await labelled(w, [row]))[0];
   }
+  /** Tells whoever is now assigned, and the creator of an issue somebody else changed. Nobody hears twice about one save. */
+  async function tell(w, user, old, issue) {
+    const event = { workspace: w.id, actor: user.id, kind: "issue", target: issue.id, title: issue.title };
+    const revision = (old?.revision ?? 0) + 1;
+    const assigned = issue.assignee && issue.assignee !== old?.assignee ? [issue.assignee] : [];
+    await notify(store, { ...event, members: assigned, source: `assigned:${issue.id}:${revision}` });
+    if (!old || assigned.includes(old.creator)) return;
+    const moved = issue.state !== old.state;
+    if (!moved && ["title", "body", "assignee", "labels"].every(key => issue[key] === old[key])) return;
+    await notify(store, { ...event, members: [old.creator], excerpt: moved ? issue.state : "",
+      source: `${moved ? "state" : "edited"}:${issue.id}:${revision}` });
+  }
   /** The one way an issue is created or changed. The caller holds the workspace's lock. */
   async function write(w, user, data) {
     const old = data.id ? await find(w, data.id) : null;
@@ -67,7 +80,9 @@ export function issues(store, verify) {
     if (old) await run("UPDATE shared_items SET title=?,body=?,state=?,assignee=?,revision=revision+1,updated=? WHERE id=?", title, body, state, assignee, now(), id);
     else await run("INSERT INTO shared_items VALUES(?,?,?,'issue',NULL,?,?,?,?,1,?)", id, w.id, user.id, title, body, state, assignee, now());
     const number = prev?.number ?? (await one("SELECT COALESCE(MAX(number),0)+1 AS n FROM issue_details WHERE workspace=?", w.id)).n;
-    await run("INSERT INTO issue_details VALUES(?,?,?,?) ON CONFLICT(issue) DO UPDATE SET labels=excluded.labels", w.id, id, number, JSON.stringify([...new Set(labels)]));
+    const tagged = JSON.stringify([...new Set(labels)]);
+    await run("INSERT INTO issue_details VALUES(?,?,?,?) ON CONFLICT(issue) DO UPDATE SET labels=excluded.labels", w.id, id, number, tagged);
+    await tell(w, user, old && { ...old, labels: prev?.labels ?? "[]" }, { id, title, body, state, assignee, labels: tagged });
     return { id };
   }
   async function remove(w, user, data) {
@@ -77,6 +92,7 @@ export function issues(store, verify) {
     // The details stay, so a later issue never takes this one's number.
     await run("UPDATE issue_details SET labels='[]' WHERE issue=?", row.id);
     await run("DELETE FROM shared_items WHERE id=?", row.id);
+    await forget(store, { workspace: w.id, target: row.id });
   }
 
   /** Answers one request of a member, for a service whose every check is `verify`. */

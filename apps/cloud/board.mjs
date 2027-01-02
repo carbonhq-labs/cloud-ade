@@ -53,6 +53,38 @@ export function person({ id, name }) {
   return { handle: (slug || "member") + "-" + id.slice(0, 6).toLowerCase(), name, avatar: null };
 }
 
+/** Whether `text` names `handle` outside code. */
+const names = (text, handle) => !!text.replace(/```[\s\S]*?```|`[^`\n]*`/g, "").toLowerCase()
+  .match(/(?<![\w./])@[\w/-]+/g)?.includes("@" + handle);
+
+const readCursors = async (store, workspace, uid) => new Map((await store.all("SELECT scope,cursor FROM board_reads WHERE workspace=? AND member=?",
+  workspace, uid)).map(row => [row.scope, row.cursor]));
+const seenUpTo = (reads, row) => Math.max(reads.get("channel:" + row.channel) ?? 0, reads.get("thread:" + (row.parent ?? row.id)) ?? 0);
+
+/** The newest posts teammates mention `user` in, for the Inbox. The caller has checked access. */
+export async function teammateMentions(store, workspace, user, limit) {
+  const { handle } = person(user);
+  const rows = await store.all(`SELECT p.id,p.parent,p.channel,p.member,p.name,p.profile,p.created,p.body FROM board_posts p
+    JOIN board_channels c ON c.workspace=p.workspace AND c.path=p.channel
+    WHERE p.workspace=? AND p.member<>? AND c.archived IS NULL AND lower(p.body) LIKE ? ORDER BY p.id DESC LIMIT ?`,
+    workspace, user.id, `%@${handle}%`, limit);
+  const reads = await readCursors(store, workspace, user.id);
+  return rows.filter(row => names(row.body, handle)).map(row => ({ id: external(row.id), thread: external(row.parent ?? row.id), channel: row.channel,
+    member: row.member, name: row.profile ?? row.name, text: row.body, created: row.created, unread: row.id > seenUpTo(reads, row) }));
+}
+
+/** Marks each post's thread read up to it. Call it inside a transaction that holds the workspace. */
+export async function readPosts(store, workspace, uid, ids) {
+  let changed = 0;
+  for (const id of ids.map(postId)) {
+    const { changes } = await store.run(`INSERT INTO board_reads SELECT workspace,?,'thread:' || COALESCE(parent,id),id FROM board_posts
+      WHERE workspace=? AND id=? ON CONFLICT(workspace,member,scope)
+      DO UPDATE SET cursor=excluded.cursor WHERE board_reads.cursor < excluded.cursor`, uid, workspace, id);
+    changed += Number(changes);
+  }
+  if (changed) await store.run("UPDATE boards SET revision=revision+1 WHERE workspace=?", workspace);
+}
+
 const queries = new Set(["board_overview", "board_feed", "board_thread", "board_mentions", "board_threads",
   "board_inbox", "board_tasks", "board_task", "board_revision", "board_events", "board_channel", "board_channel_impact",
   "board_roots", "board_lookup", "board_list", "board_history"]);
@@ -301,8 +333,7 @@ async function view(store, w, uid, owner, data, revision) {
   const workspace = w.id;
   const thread = command === "board_thread" || command === "board_task";
   const feed = command === "board_feed";
-  const reads = new Map((await all("SELECT scope,cursor FROM board_reads WHERE workspace=? AND member=?", workspace, uid))
-    .map(row => [row.scope, row.cursor]));
+  const reads = await readCursors(store, workspace, uid);
   const args = [workspace];
   let filter = thread || feed ? "" : " AND channel IN (SELECT path FROM board_channels WHERE workspace=? AND archived IS NULL)";
   if (filter) args.push(workspace);
@@ -329,11 +360,10 @@ async function view(store, w, uid, owner, data, revision) {
     const author = row.profile ? { id: principal(row.member, row.profile), kind: row.profile === "carbon" ? "carbon" : "atom",
       name: row.profile, via: row.name, handle: "@" + row.handle + "/" + row.profile } :
       { id: row.handle, kind: mine ? "owner" : "person", name: row.name, handle: "@" + row.handle };
-    const seen = Math.max(reads.get("channel:" + row.channel) ?? 0, reads.get("thread:" + (row.parent ?? row.id)) ?? 0);
+    const seen = seenUpTo(reads, row);
     const post = { id, channel: row.channel, text: row.body, labels: JSON.parse(row.labels), createdAt: row.created,
       author, settled: !!row.settled, unread: !mine && row.id > seen, replyCount: 0, replyAuthors: [], reactions: [], links: [] };
-    const mentioned = row.body.replace(/```[\s\S]*?```|`[^`\n]*`/g, "").toLowerCase()
-      .match(/(?<![\w./])@[\w/-]+/g)?.includes("@" + owner.handle);
+    const mentioned = names(row.body, owner.handle);
     if (mentioned) mentions.push(post);
     if (post.unread) unread.set(row.channel, (unread.get(row.channel) ?? 0) + 1);
     if (!row.parent) {

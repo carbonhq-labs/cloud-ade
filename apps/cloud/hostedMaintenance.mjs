@@ -48,11 +48,12 @@ export async function lockHostedTables(store) {
 
 export async function verifyDeletionPaths(store) {
   // Older databases can lack any of these groups. Partial upgrades must still fail closed.
-  const { reviews, appearance, board, spaces, tokens, issues } = await store.one(`SELECT
+  const { reviews, appearance, board, spaces, inbox, tokens, issues } = await store.one(`SELECT
     count(*) FILTER (WHERE tablename IN ('review_people','review_statuses'))=2 AS reviews,
     count(*) FILTER (WHERE tablename IN ('appearance','wallpapers'))=2 AS appearance,
     count(*) FILTER (WHERE tablename IN ('boards','board_channels','board_posts','board_reads','board_reactions'))=5 AS board,
     count(*) FILTER (WHERE tablename IN (${spaceTables.map(name => `'${name}'`).join(",")}))=${spaceTables.length} AS spaces,
+    count(*) FILTER (WHERE tablename='inbox')=1 AS inbox,
     count(*) FILTER (WHERE tablename='agent_tokens')=1 AS tokens,
     count(*) FILTER (WHERE tablename='shared_items')=1 AS issues
     FROM pg_tables WHERE schemaname='public'`);
@@ -101,6 +102,11 @@ export async function verifyDeletionPaths(store) {
       ...["space_versions", "space_favorites", "space_files"].map(table =>
         ({ table, definition: "FOREIGN KEY (workspace, item) REFERENCES space_items(workspace, id) ON DELETE CASCADE" })),
     );
+  }
+  if (inbox) {
+    await store.run("LOCK TABLE public.inbox IN ACCESS EXCLUSIVE MODE NOWAIT");
+    allowed.push("inbox");
+    expected.push({ table: "inbox", definition: 'FOREIGN KEY (workspace, member) REFERENCES members(workspace, "user") ON DELETE CASCADE' });
   }
   requireThat(!await store.one(`SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT (tablename=ANY(?::text[]))
     UNION ALL SELECT 1 FROM pg_rules WHERE schemaname='public'

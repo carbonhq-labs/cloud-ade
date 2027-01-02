@@ -26,6 +26,7 @@
 !apps/cloud/deckForm.mjs
 !apps/cloud/deckText.mjs
 !apps/cloud/itemText.mjs
+!apps/cloud/inbox.mjs
 !apps/cloud/issues.mjs
 !apps/cloud/spaces.mjs
 !apps/cloud/spaceFiles.mjs

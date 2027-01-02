@@ -1034,11 +1034,11 @@ for (const delivery of [false, true]) {
   });
 }
 
-test("an offline v7 migration adds workspace settings, audit subjects, domains and the shared library with their grants", options, async t => {
+test("an offline v7 migration adds workspace settings, audit subjects, domains, the shared library and the inbox with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
   await f.owner.store.exec("DROP TABLE workspace_instructions, git_defaults, workspace_profile, workspace_log_subjects, workspace_domains, domain_joins");
-  await f.owner.store.exec(`DROP TABLE ${[...spaceTables].reverse().join(", ")}`);
+  await f.owner.store.exec(`DROP TABLE inbox, ${[...spaceTables].reverse().join(", ")}`);
   await f.stop();
   const { workerSecret, dispatchSecret } = f.workerConfig;
   const migration = { ...f.setupConfig, role: "migrate", databaseUrl: f.db(), workerSecret, dispatchSecret, identitySecret: f.apiConfig.identitySecret };
@@ -1057,6 +1057,9 @@ test("an offline v7 migration adds workspace settings, audit subjects, domains a
   try {
     for (const table of spaceTables) await api.query(`SELECT * FROM ${table}`);
     await api.query("UPDATE space_items SET revision=revision+1 WHERE false");
+    await api.query(`INSERT INTO inbox(workspace,member,actor,kind,target,title,excerpt,source,created)
+      SELECT workspace,"user",'','','','','','',0 FROM members WHERE false`);
+    await api.query("SELECT nextval('inbox_id_seq')");
   } finally { await api.end(); }
 });
 

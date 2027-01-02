@@ -30,6 +30,7 @@ import { SessionToolBody, SessionToolIcon } from "@/components/layout/SessionToo
 import { EMPTY_DOCK, dockTab, closeDockTab, expandTab, isTerminalView, terminalView, terminalLabel, reconcileTerminals, type TerminalView, type TerminalTab, type SessionDock } from "@/lib/sessionDock";
 
 import { Button } from "@/components/ui/button";
+import InboxButton from "@/components/InboxButton";
 import SubscriptionUsageButton from "@/components/SubscriptionUsageButton";
 import ProfileMenu from "@/components/profile/ProfileMenu";
 import ProfilePage from "@/components/profile/ProfilePage";
@@ -263,6 +264,10 @@ import {
 } from "@/lib/digitChords";
 import { pushNotice } from "@/hooks/useNotices";
 import { useCloudNotifications } from "@/hooks/useCloudNotifications";
+import { useInbox } from "@/hooks/useInbox";
+import { agentRows, type TeammateRow } from "@/lib/inbox";
+import { openSharedIssue } from "@/lib/sharedIssue";
+import { workspaceServer } from "@/lib/spaceSession";
 import { checkChangelog, markChangelogSeen, type Release } from "@/lib/changelog";
 import WhatsNewCard from "@/components/WhatsNewCard";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
@@ -2828,7 +2833,7 @@ function App() {
   };
 
   const activateNotice = (id: string) => {
-    if (!takeCloudNotice(id)) goToSession(() => void openNotice(id));
+    if (!takeCloudNotice(id) && !inbox.take(id)) goToSession(() => void openNotice(id));
   };
   // A ref, since the listener is registered once and the handler reads state.
   const openFromNoticeRef = useRef(activateNotice);
@@ -3299,6 +3304,43 @@ function App() {
     setIssuesOpen(false);
     setFullPage("atoms");
   };
+  const ownAgents = useMemo(() => agentRows(workspaceItems, statusBySession, askingSessions), [workspaceItems, statusBySession, askingSessions]);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  /// Opens what a teammate's row is about. False for a kind this build cannot open, whose row stays unread.
+  const openTeammateRow = (row: TeammateRow) => {
+    const workspace = inboxAccount.w?.id;
+    if (!workspace) return false;
+    if (row.channel) {
+      const click = { ...atomsClick(), newTab: false };
+      const nav = ++navGen.current;
+      void invoke<BoardThread>("board_thread", { id: row.target }, LOCAL).then(({ root }) => {
+        if (nav !== navGen.current) return;
+        goAtoms(referencedThreadView(root), click);
+        showBoardWorkspace();
+      }).catch((error) => setError(String(error)));
+      return true;
+    }
+    if (row.kind === "comment" || row.kind === "mention") {
+      openPage({ id: row.target, server: workspaceServer(workspace) });
+      return true;
+    }
+    if (row.kind === "issue") {
+      openSharedIssue({ workspace, id: row.target });
+      openIssues();
+      return true;
+    }
+    return false;
+  };
+  const readTeammateRow = (row: TeammateRow) => {
+    if (!openTeammateRow(row)) return setError(tr("Update Carbon to open this."));
+    if (row.unread) void inbox.read([row.id]);
+  };
+  const inboxAccount = useCloudAccount(true);
+  const inbox = useInbox(boardOn, (rows) => rows.length === 1 ? readTeammateRow(rows[0]) : setInboxOpen(true));
+  const openInbox = (open: boolean) => {
+    setInboxOpen(open);
+    if (open) { closePeek(); inbox.refresh(); }
+  };
   const openBoard = () => {
     if (!boardRoute || (atomsOpen && !settingsOpen)) goAtoms(ATOMS_INBOX);
     showBoardWorkspace();
@@ -3729,6 +3771,16 @@ function App() {
         <>
           <UpdateRailButton status={updateStatus} blocked={anyRunning} failure={updateFailure(updateManual)} onInstall={() => void installUpdate()} />
           <SubscriptionUsageButton onAccounts={() => openSettings("models")} />
+          <InboxButton agents={ownAgents} rows={inbox.rows} workspace={inbox.workspace} failed={inbox.failed}
+            open={inboxOpen} onOpenChange={openInbox} onRow={readTeammateRow}
+            onAgent={({ sessionId, asking }) => {
+              if (!asking) markSessionRead(sessionId);
+              goToSession(() => void openNotice(sessionId));
+            }}
+            onReadAll={() => {
+              for (const agent of ownAgents) if (!agent.asking) markSessionRead(agent.sessionId);
+              void inbox.read(inbox.rows.filter(row => row.unread).map(row => row.id));
+            }} />
           <ProfileMenu profile={userProfile} current={settingsOpen ? settingsTab : undefined}
             onOpen={closePeek} onProfile={() => openSettings("profile")} onSettings={openSettings} />
         </>
