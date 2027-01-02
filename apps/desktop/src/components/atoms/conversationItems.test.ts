@@ -36,3 +36,13 @@ it("recognizes an absolute file path at the start of a message", () => {
   const events = [event(1, { type: "assistant_text", block: null, text: "/Users/me/report.pdf is ready." })];
   expect(conversationItems(events, "/project")).toEqual([{ kind: "file", target: "/Users/me/report.pdf", label: "report.pdf" }]);
 });
+
+it("indexes a published artifact once and ignores incomplete previews", () => {
+  const id = "13d2481e-49ed-41d4-98de-057aef296277";
+  const text = ["\x60\x60\x60carbon-artifact", id, "\x60\x60\x60"].join("\n");
+  const events = [text, text, text.slice(0, -4), text.replace(id, "../invalid")].map((value, i) =>
+    event(i, { type: "assistant_text", text: value, block: null }));
+  expect(conversationItems(events, "/project").filter(item => item.kind === "artifact")).toEqual([
+    { kind: "artifact", label: "Artifact", target: id },
+  ]);
+});

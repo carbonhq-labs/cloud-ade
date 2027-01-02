@@ -1,7 +1,8 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  House, PanelsTopLeft, PenTool, CircleDot, Archive, Atom as AtomIcon, CornerDownLeft, FileText, GitPullRequest, Link2, MessageSquare,
+  House, PanelsTopLeft, PenTool, CircleDot, Archive, Atom as AtomIcon, CornerDownLeft, FileText, GitPullRequest, Link2,
   MessageSquareDot, MessagesSquare, Pin, PinOff, RotateCw, SquarePen, Zap,
 } from "lucide-react";
 import { BrainGlyph18 } from "@/components/icons/nucleo";
@@ -67,7 +68,7 @@ export function ThreadSearch(props: Props) {
     for (const atom of atoms) {
       for (const child of props.managed(atom.sessionId)) {
         items.push({ group: "Atoms", label: child.title, detail: [props.code(child), atom.name].filter(Boolean).join(" · "), keywords: [props.code(child), atom.name].join(" "),
-          icon: <MessageSquare />, run: () => onOpen(child.sessionId) });
+          icon: <ThreadIcon />, run: () => onOpen(child.sessionId) });
       }
     }
   }
@@ -93,7 +94,7 @@ export function ThreadSearch(props: Props) {
   for (const thread of threads) {
     const { sessionId: id, title, pinned, branch, projectPath, modified } = thread;
     items.push({ group: "Threads", label: title, keywords: [folderNameOf(projectPath), branch].join(" "),
-      icon: pinned ? <Pin /> : <MessageSquare />, detail: relativeTime(modified),
+      icon: pinned ? <Pin /> : <ThreadIcon />, detail: relativeTime(modified),
       run: () => onOpen(id), newTab: thread.archived ? undefined : () => onOpen(id, "tab") });
   }
   const { cloud } = props;
@@ -102,7 +103,7 @@ export function ThreadSearch(props: Props) {
       const atom = thread.kind === "atom";
       items.push({
         group: atom && category !== "Threads" ? "Atoms" : "Threads", label: thread.name, keywords: thread.keywords,
-        detail: "Cloud · " + thread.projectName, icon: atom ? <AtomIcon /> : <MessageSquare />,
+        detail: "Cloud · " + thread.projectName, icon: atom ? <AtomIcon /> : <ThreadIcon />,
         run: () => cloud.open(thread.id),
       });
     }

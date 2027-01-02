@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Handoff task viewer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f8fafc; --panel: #ffffff; --text: #0f172a; --muted: #64748b; --border: #e2e8f0;
+    --accent: #4f46e5; --accent-soft: #eef2ff; --user: #0369a1; --user-soft: #e0f2fe;
+    --assistant: #047857; --assistant-soft: #d1fae5; --error: #b91c1c;
+    font: 14px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1120; --panel: #111827; --text: #e5e7eb; --muted: #94a3b8; --border: #1f2937;
+      --accent: #818cf8; --accent-soft: #1e1b4b; --user: #7dd3fc; --user-soft: #0c4a6e;
+      --assistant: #6ee7b7; --assistant-soft: #064e3b; --error: #fca5a5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .muted { color: var(--muted); }
+  .file { font-size: 13px; color: var(--muted); }
+  .file label { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .error { color: var(--error); font-size: 13px; margin: 8px 0 0; }
+  .error:empty { display: none; }
+  [role="tablist"] { display: flex; gap: 4px; margin: 20px 0 16px; border-bottom: 1px solid var(--border); }
+  [role="tab"] {
+    font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent;
+    padding: 8px 12px; margin-bottom: -1px; cursor: pointer;
+  }
+  [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  [role="tab"]:focus-visible, select:focus-visible, .file label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 20px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: var(--accent-soft); color: var(--accent); }
+  .chip.user { background: var(--user-soft); color: var(--user); }
+  .chip.assistant { background: var(--assistant-soft); color: var(--assistant); }
+  .services { display: flex; flex-wrap: wrap; gap: 6px; }
+  .services code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  input[type="search"] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; margin-left: 6px; width: 180px; }
+  .clear { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0; padding: 4px; cursor: pointer; }
+  .clear:disabled { color: var(--muted); cursor: default; opacity: 0.6; }
+  input[type="search"]:focus-visible, .clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; margin-left: 6px; }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  li { border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; }
+  li.user { border-left-color: var(--user); }
+  li.assistant { border-left-color: var(--assistant); }
+  li .role { font-size: 12px; font-weight: 600; text-transform: capitalize; }
+  li.user .role { color: var(--user); }
+  li.assistant .role { color: var(--assistant); }
+  li p { margin: 2px 0 0; }
+  .empty { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Handoff task viewer</h1>
+    <div class="file">
+      Showing <span id="source">examples/task.json</span> ·
+      <label>Open another JSON file<input id="file" type="file" accept="application/json,.json"></label>
+    </div>
+  </header>
+  <p id="error" class="error" role="alert"></p>
+
+  <div role="tablist" aria-label="Views">
+    <button role="tab" id="tab-summary" aria-controls="view-summary" aria-selected="true">Summary</button>
+    <button role="tab" id="tab-messages" aria-controls="view-messages" aria-selected="false" tabindex="-1">Messages</button>
+  </div>
+
+  <section id="view-summary" class="panel" role="tabpanel" aria-labelledby="tab-summary">
+    <dl>
+      <dt>Goal</dt><dd id="goal"></dd>
+      <dt>Next step</dt><dd id="next"></dd>
+      <dt>Messages</dt><dd class="stats" id="stats"></dd>
+      <dt>Last message</dt><dd id="last"></dd>
+      <dt>Services</dt><dd class="services" id="services"></dd>
+    </dl>
+  </section>
+
+  <section id="view-messages" class="panel" role="tabpanel" aria-labelledby="tab-messages" hidden>
+    <div class="toolbar">
+      <div class="controls">
+        <label for="role-filter">Role
+          <select id="role-filter">
+            <option value="all">All</option>
+            <option value="user">User</option>
+            <option value="assistant">Assistant</option>
+          </select>
+        </label>
+        <label for="search">Search
+          <input id="search" type="search" placeholder="Text in messages" autocomplete="off">
+        </label>
+        <button id="clear-search" class="clear" type="button" disabled>Clear</button>
+      </div>
+      <span id="count" class="muted" aria-live="polite"></span>
+    </div>
+    <ol id="messages"></ol>
+  </section>
+</main>
+
+<script type="application/json" id="task-data">
+{
+  "goal": "Finish the retry fix in the HTTP client.",
+  "messages": [
+    {"role":"user","text":"Keep the public API unchanged."},
+    {"role":"assistant","text":"The failing case is a 429 with Retry-After."}
+  ],
+  "next": "Review the staged diff and run the retry tests.",
+  "services": ["openai", "anthropic", "github"]
+}
+</script>
+<script>
+  const roles = ["user", "assistant"]
+  const servicePattern = /^[a-z0-9-]{1,48}$/
+  const $ = (id) => document.getElementById(id)
+  let task
+
+  function validate(context) {
+    const { goal, messages, next, services } = context ?? {}
+    if (typeof goal !== "string" || goal === "") throw new Error("goal must be a nonempty string")
+    if (!Array.isArray(messages)) throw new Error("messages must be an array")
+    for (const message of messages) {
+      if (!roles.includes(message?.role)) throw new Error("message role must be user or assistant")
+      if (typeof message.text !== "string") throw new Error("message text must be a string")
+    }
+    if (typeof next !== "string") throw new Error("next must be a string")
+    if (!Array.isArray(services) || !services.every((name) => typeof name === "string" && servicePattern.test(name)))
+      throw new Error("services must be names of 1-48 lowercase letters, digits or hyphens")
+    return context
+  }
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag)
+    if (text !== undefined) node.textContent = text
+    if (className) node.className = className
+    return node
+  }
+
+  function messageItem(message) {
+    const item = element("li", undefined, message.role)
+    item.dataset.role = message.role
+    item.append(element("span", message.role, "role"), element("p", message.text))
+    return item
+  }
+
+  function renderSummary() {
+    $("goal").textContent = task.goal
+    $("next").textContent = task.next || "None"
+    const count = (role) => task.messages.filter((message) => message.role === role).length
+    $("stats").replaceChildren(
+      element("span", task.messages.length + " total", "chip"),
+      element("span", count("user") + " user", "chip user"),
+      element("span", count("assistant") + " assistant", "chip assistant"),
+    )
+    const last = task.messages.at(-1)
+    $("last").replaceChildren(last ? element("span", last.role + ": " + last.text) : element("span", "None", "empty"))
+    $("services").replaceChildren(
+      ...(task.services.length ? task.services.map((name) => element("code", name)) : [element("span", "None", "empty")]),
+    )
+  }
+
+  function renderMessages() {
+    const role = $("role-filter").value
+    const query = $("search").value.trim().toLowerCase()
+    $("clear-search").disabled = $("search").value === ""
+    const shown = task.messages.filter(
+      (message) => (role === "all" || message.role === role) && message.text.toLowerCase().includes(query),
+    )
+    const empty = query
+      ? "No " + (role === "all" ? "" : role + " ") + 'messages match "' + $("search").value.trim() + '"'
+      : "No " + (role === "all" ? "" : role + " ") + "messages"
+    $("messages").replaceChildren(...(shown.length ? shown.map(messageItem) : [element("li", empty, "empty")]))
+    $("count").textContent = "Showing " + shown.length + " of " + task.messages.length + " messages"
+  }
+
+  function load(context, source) {
+    task = validate(context)
+    $("source").textContent = source
+    $("error").textContent = ""
+    renderSummary()
+    renderMessages()
+  }
+
+  function select(tab) {
+    for (const other of document.querySelectorAll('[role="tab"]')) {
+      const active = other === tab
+      other.setAttribute("aria-selected", String(active))
+      other.tabIndex = active ? 0 : -1
+      $(other.getAttribute("aria-controls")).hidden = !active
+    }
+    tab.focus()
+  }
+
+  const tabs = [...document.querySelectorAll('[role="tab"]')]
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => select(tab))
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+      if (step) select(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length])
+    })
+  }
+  $("role-filter").addEventListener("change", renderMessages)
+  $("search").addEventListener("input", renderMessages)
+  $("clear-search").addEventListener("click", () => {
+    $("search").value = ""
+    renderMessages()
+    $("search").focus()
+  })
+  $("file").addEventListener("change", async (event) => {
+    const file = event.target.files[0]
+    if (!file) return
+    try {
+      load(JSON.parse(await file.text()), file.name)
+    } catch (error) {
+      $("error").textContent = file.name + ": " + error.message
+    }
+    event.target.value = ""
+  })
+
+  load(JSON.parse($("task-data").textContent), "examples/task.json")
+</script>
+</body>
+</html>

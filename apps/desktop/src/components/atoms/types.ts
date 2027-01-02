@@ -34,7 +34,19 @@ export type Routine = RoutineSpec & {
 /** Why an automation or routine stopped: its Board channel was archived. */
 export type ChannelPause = { channel: string; at: string };
 
+export type AtomRules = {
+  machine: string | null;
+  harness: Harness | null;
+  limit: number | null;
+  waitForReset: boolean;
+  standing: string;
+  instructions: string;
+};
+
 export type Atom = {
+  rules?: AtomRules;
+  assigned?: string[];
+  pending?: { blocked: number; queued: number };
   id: string;
   name: string;
   role: string;

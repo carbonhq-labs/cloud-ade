@@ -6,6 +6,7 @@ pub(crate) mod asks;
 pub(crate) mod board;
 pub(crate) mod commands;
 pub(crate) mod routines;
+pub(crate) mod rules;
 pub(crate) mod shared;
 pub(crate) mod transfer;
 #[cfg(windows)]
@@ -49,6 +50,7 @@ const CHECK_CAPTURE: usize = 64 * 1024;
 /// How much of a check's output a routine's last run shows on the page.
 const CHECK_SHOWN: usize = 300;
 const RESET_PROMPT: &str = "This is a fresh chat. Read ATOM.md and AGENTS.md in your folder, run `ls memory/`, then say in one line that you are back.";
+const GUIDE: &str = include_str!("atoms/ATOM.md");
 /// A memory file larger than this is listed but not sent to the page.
 const MEMORY_FILE_MAX: u64 = 256 * 1024;
 /// The favorites grid's size. The server refuses a 25th, so every client
@@ -92,6 +94,10 @@ struct Atom {
     /// it again at the next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opening_mode: Option<ApprovalPolicy>,
+    #[serde(default)]
+    rules: rules::Rules,
+    #[serde(default)]
+    assigned: BTreeSet<String>,
 }
 
 type MessageReactions = BTreeMap<String, BTreeSet<MessageReaction>>;
@@ -379,6 +385,9 @@ pub(crate) struct AtomView {
     favorite: bool,
     /// Its channel, follows, profile and the listener's word on it.
     board: serde_json::Value,
+    rules: rules::Rules,
+    assigned: BTreeSet<String>,
+    pending: crate::orchestration::pool::Counts,
     reactions: MessageReactions,
     #[serde(skip_serializing_if = "Option::is_none")]
     moving: Option<transfer::Moving>,
@@ -588,7 +597,7 @@ fn valid_name(name: &str) -> Result<&str> {
 /// `AGENTS.md`; Codex reads `AGENTS.md` alone, so the bootstrap prompt names
 /// this file too.
 fn atom_md(name: &str, folder: &Path) -> String {
-    include_str!("atoms/ATOM.md")
+    GUIDE
         .replace("{name}", name)
         .replace("{folder}", &folder.display().to_string())
         .replace("{user}", &crate::board::access::Principal::owner().handle)
@@ -769,7 +778,9 @@ fn sender(atom: &Atom, title: &str) -> MessageSender {
 /// turn, and a server stopping then loses it while the check's hash, saved as
 /// sent, hides the change from every later run. `occurrence` names this run, so
 /// a retry of it is recognised rather than sent twice.
-async fn deliver(session_id: &str, prompt: &str, from: &str, id: &str) -> Result<()> {
+async fn deliver(
+    session_id: &str, prompt: &str, from: &str, id: &str, requester: Option<crate::orchestration::inbox::Requester>,
+) -> Result<()> {
     store::get_session_index_item(session_id)
         .await?
         .context("This Atom's chat is gone. Reset it to start a new one.")?;
@@ -781,7 +792,7 @@ async fn deliver(session_id: &str, prompt: &str, from: &str, id: &str) -> Result
     };
     let sender = MessageSender { session_id: session_id.to_owned(), title: from.to_owned(), machine: None };
     session::manager()
-        .accept_inbox(&receipt, &format!("[{from}]\n\n{prompt}"), Some(sender))
+        .accept_inbox_from(&receipt, &format!("[{from}]\n\n{prompt}"), Some(sender), requester)
         .await?;
     Ok(())
 }
@@ -844,6 +855,8 @@ async fn create_atom(service: &Service, new: NewAtom) -> Result<Atom> {
         moving: None,
         arrived: None,
         opening_mode,
+        rules: Default::default(),
+        assigned: Default::default(),
     };
     let mut shared = BTreeMap::new();
     for channel in &atom.board.follows {
@@ -906,6 +919,7 @@ async fn create_atom(service: &Service, new: NewAtom) -> Result<Atom> {
 async fn view(service: &Service) -> Result<Inventory> {
     let atoms = service.state.lock().await.atoms.clone();
     let identity = board::identity().await;
+    let mut pending = crate::orchestration::pool::summary().await;
     let mut views = Vec::with_capacity(atoms.len());
     for atom in atoms {
         let folder = service.folder(&atom.id);
@@ -915,6 +929,7 @@ async fn view(service: &Service) -> Result<Inventory> {
         let others = board::others(&subject, on).await;
         let board = board::view(&subject, identity.as_ref().map(|i| &i.0), on, others);
         views.push(AtomView {
+            pending: pending.remove(&atom.session_id).unwrap_or_default(),
             id: atom.id,
             name,
             role,
@@ -927,6 +942,8 @@ async fn view(service: &Service) -> Result<Inventory> {
             routines: atom.routines,
             favorite: atom.favorite,
             board,
+            rules: atom.rules,
+            assigned: atom.assigned,
             reactions: atom.reactions,
             moving: atom.moving,
         });
@@ -1049,6 +1066,8 @@ pub(crate) async fn start(home: &Path, sink: Sink) -> Result<()> {
         }
     }
     let _ = write_roster(service).await;
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    orchestration::pool::start(service.sink.clone());
     board::start(service);
     asks::start(service.home.clone());
     tokio::spawn(async move {
@@ -1277,7 +1296,7 @@ async fn fire_snapshot(service: &Service, atom_id: &str, session_id: &str, routi
             ));
         }
         let occurrence = format!("{routine_id}-{}", Utc::now().timestamp_millis());
-        deliver(session_id, &prompt, &format!("Routine: {}", routine.spec.name), &format!("atom-routine-{occurrence}")).await?;
+        deliver(session_id, &prompt, &format!("Routine: {}", routine.spec.name), &format!("atom-routine-{occurrence}"), None).await?;
         Ok((Outcome::Sent, None, new_hash))
     }
     .await;
@@ -1421,6 +1440,7 @@ pub(crate) async fn set_look(id: String, look: String) -> Result<(), Fail> {
 pub(crate) async fn delete(id: String) -> Result<(), Fail> {
     let service = service()?;
     let atom = service.settled_atom(&id).await?;
+    let _queue = crate::orchestration::pool::idle_queue(&atom.session_id).await?;
     // First, or the delete takes every hidden session it started with it.
     store::detach_children(&atom.session_id).await?;
     session::manager().delete(&atom.session_id).await?;
@@ -1588,6 +1608,7 @@ pub(crate) async fn forget_channel(channel: &str) -> Result<()> {
 pub(crate) async fn reset(id: String, harness: Option<Harness>) -> Result<(), Fail> {
     let service = service()?;
     let old = service.settled_atom(&id).await?;
+    let _queue = crate::orchestration::pool::idle_queue(&old.session_id).await?;
     let harness = harness.unwrap_or(old.harness);
     if !crate::binpath::agent_available(harness).await {
         return Err(anyhow!("{} isn't installed on this machine.", harness.label()).into());

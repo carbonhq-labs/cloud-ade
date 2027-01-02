@@ -1,6 +1,7 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleDashed, Link2, MessageCircle, RotateCcw, Undo2, X } from "lucide-react";
+import { CircleDashed, Link2, RotateCcw, Undo2, X } from "lucide-react";
 
 import { CirclePlayOutline12 } from "@/components/icons/nucleo";
 import { Button } from "@/components/ui/button";
@@ -160,7 +161,7 @@ export default function TaskDetail({
                 )}
                 {sessionId && onOpenSession && (
                     <Button type="button" size="sm" variant="ghost" {...OPENS_TAB} onClick={() => onOpenSession(sessionId)}>
-                        <MessageCircle />{tr("Open session")}
+                        <ThreadIcon />{tr("Open session")}
                     </Button>
                 )}
             </div>

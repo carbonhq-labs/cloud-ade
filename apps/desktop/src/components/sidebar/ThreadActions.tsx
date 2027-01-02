@@ -11,6 +11,9 @@ import { referenceHref } from "@/lib/board/context";
 import { invoke, LOCAL, serverOfPath } from "@/lib/transport";
 import type { ThreadView } from "@/hooks/useThreadView";
 import type { SessionIndexItem } from "@/types/events";
+import { useWorkspacePreview } from "@/components/WorkspacePreview";
+import { WorkspaceData } from "../workspace/data";
+import { atomServer } from "../atoms/atomServers";
 import { NameDialog } from "./ThreadHeader";
 
 type Action = "rename" | "folder" | "tag";
@@ -46,11 +49,15 @@ export function ThreadActions({ children, ...actions }: Omit<Actions, "edit"> & 
 export function ThreadMenuItems({ item, pin }: { item: SessionIndexItem; pin: React.ReactNode }) {
   const tr = useTranslate();
   const actions = useContext(Context);
+  const workspace = useContext(WorkspaceData);
+  const assign = useWorkspacePreview()?.onAssign?.(item);
   const menuClass = useContext(DropdownMenuClass);
   if (!actions) return null;
   const { grouping, onOpenTab, edit, onTransform, onError } = actions;
   const id = item.sessionId;
   const local = serverOfPath(item.cwd) === LOCAL;
+  const owners = workspace?.act && !item.archived && !item.parentSessionId
+    ? workspace.atoms.filter(atom => !atom.moving && atom.sessionId !== id && atomServer(atom) === serverOfPath(item.cwd)) : [];
   const labels = grouping.labels[id];
   const tags = new Set(Object.values(grouping.labels).flatMap(l => l.tags));
   const submenu = cn(menuClass, "max-h-72 w-48 overflow-y-auto [&_[role=menuitem]]:text-ui");
@@ -83,6 +90,16 @@ export function ThreadMenuItems({ item, pin }: { item: SessionIndexItem; pin: Re
         })}
       </ContextMenuSubContent>
     </ContextMenuSub>
+    {owners.length > 0 && <ContextMenuSub>
+      <ContextMenuSubTrigger><Atom/>{tr("Add to Atom")}</ContextMenuSubTrigger>
+      <ContextMenuSubContent className={submenu}>
+        {owners.map(atom => <Item key={atom.id} onSelect={() => void workspace?.act?.("atom_assign",
+          { id: atom.id, sessionId: id, add: true }, atomServer(atom)).catch(e => workspace.error(String(e)))}>
+          {atom.name}
+        </Item>)}
+      </ContextMenuSubContent>
+    </ContextMenuSub>}
+    {assign && <Item onSelect={assign}><ArrowUpRight />{tr("Assign thread")}</Item>}
     <Item disabled={!onTransform || !local} onSelect={() => onTransform?.(item)}><Atom />{tr("Transform into Atom")}</Item>
     <Item onSelect={() => edit(item, "rename")}><SquarePen />{tr("Rename")}</Item>
     <Item disabled><RotateCw />{tr("Regenerate title")}</Item>

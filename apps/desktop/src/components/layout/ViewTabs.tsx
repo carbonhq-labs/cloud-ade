@@ -1,10 +1,7 @@
 import { useTranslate } from "@/lib/i18n";
 import { PANEL_LABELS, PANEL_TABS, type PanelTab } from "@/components/RightPanel";
 import { SessionToolIcon } from "@/components/layout/SessionToolTab";
-import {
-  ChatBubbleOvalLeftIcon,
-
-} from "@heroicons/react/16/solid";
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { terminalView, terminalLabel, type TerminalTab, type TerminalView } from "@/lib/sessionDock";
 import { TerminalOutline18 } from "@/components/icons/nucleo/TerminalOutline18";
 import { Folder, X } from "lucide-react";
@@ -306,7 +303,7 @@ export default function ViewTabs({
         working && tab !== "chat" ? (
           <Orb state="working" label={tr("Working")} size={16} />
         ) : (
-          chatIcon ?? <ChatBubbleOvalLeftIcon className={MARK} />
+          chatIcon ?? <ThreadIcon className={MARK} />
         ),
       label: title,
       active: tab === "chat",

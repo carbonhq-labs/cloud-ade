@@ -45,6 +45,8 @@ pub(crate) struct Bundle {
     board: AtomBoard,
     #[serde(default)]
     reactions: MessageReactions,
+    #[serde(default)]
+    rules: super::rules::Rules,
     harness: Harness,
     model: ModelId,
     effort: Option<Effort>,
@@ -231,6 +233,7 @@ async fn hold(service: &Service, id: &str, operation: &str) -> Result<Atom> {
 }
 
 async fn pack_atom(service: &Service, atom: &Atom, operation: &str) -> Result<Bundle> {
+    let _queue = orchestration::pool::idle_queue(&atom.session_id).await?;
     // Held first, so nothing new starts between these checks and the copy.
     let running = |id: &str| service.running.lock().unwrap().contains(id);
     ensure!(!atom.routines.iter().any(|r| running(&r.id)), "Wait for the routine to finish, then try again.");
@@ -273,6 +276,7 @@ async fn pack_atom(service: &Service, atom: &Atom, operation: &str) -> Result<Bu
         routines: atom.routines.clone(),
         board,
         reactions: atom.reactions.clone(),
+        rules: atom.rules.clone(),
         harness: item.harness,
         model: item.model,
         effort: item.effort,
@@ -352,6 +356,8 @@ async fn import_in(service: &Service, mut bundle: Bundle, operation: String, ses
         favorite: bundle.favorite,
         board,
         reactions: bundle.reactions,
+        rules: bundle.rules,
+        assigned: Default::default(),
         moving: None,
         arrived: Some(operation),
         opening_mode: None,

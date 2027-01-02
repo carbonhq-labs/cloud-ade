@@ -1,6 +1,7 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
-import type { ReactNode } from "react";
-import { Inbox, Folder, MessageCircle } from "lucide-react";
+import { useContext, type ReactNode } from "react";
+import { Inbox, Folder } from "lucide-react";
 import { useBoardOwner } from "@/components/board/BoardOwner";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
 import AtomAvatar from "@/components/atoms/AtomAvatar";
@@ -9,16 +10,21 @@ import PrStateIcon from "@/components/PrStateIcon";
 import { RowAge } from "@/components/sidebar/ThreadContent";
 import { modCaps, registryHolder, useMods } from "@/lib/digitChords";
 import { organization } from "@/lib/taskOptions";
-import { readUserProfile } from "@/lib/userProfile";
+import { WorkspaceData } from "./data";
 import { folderNameOf } from "@/lib/projectFolders";
 import type { PrMark, Project, SessionIndexItem as Thread } from "@/types/events";
 import { ThreadActivity } from "./ThreadActivity";
 
-export function OwnerAvatar() {
+export function OwnerAvatar({ sessionId }: { sessionId: string }) {
   const tr = useTranslate();
-  const owner = useBoardOwner() ?? readUserProfile();
-  return <ProfileAvatar name={owner?.name ?? ""} avatar={owner?.avatar ?? null}
-    label={owner?.name || tr("You")} size={16} className="managed-user rounded-[5px] font-normal" />;
+  const data = useContext(WorkspaceData);
+  const owner = useBoardOwner();
+  const requester = data?.pool?.requesters?.[sessionId];
+  const person = requester?.scope && requester.scope === data?.board?.organization?.scope && requester.handle
+    ? data.board.people?.find(p => p.handle === requester.handle) : undefined;
+  const name = requester ? person?.name || requester.name : data?.userProfile?.name || data?.accountName || owner?.name || "";
+  const avatar = requester ? person?.avatar : (data?.userProfile ?? owner)?.avatar;
+  return <ProfileAvatar name={name} avatar={avatar ?? null} label={name || tr("You")} size={16} />;
 }
 
 function PreviewList<T>({ title, items, children }: {
@@ -57,7 +63,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
   const projectName = thread && (project?.name || folderNameOf(thread.projectPath));
   return <div className="managed-preview scrollbar-overlay grid w-96 max-w-[calc(100vw-2rem)] grid-cols-1 gap-1 overflow-y-auto rounded-2xl border bg-popover px-4 py-3 text-xs leading-4 shadow-lg">
     <div className="flex items-center gap-1.5">
-      <OwnerAvatar />
+      <OwnerAvatar sessionId={sessionId} />
       {atom ? <AtomAvatar look={atom.look} size={16} presence={working ? "working" : "idle"} railIcon />
         : working && <ThreadActivity sessionId={sessionId} label={tr("Working")} />}
       {code}
@@ -88,7 +94,7 @@ export function SessionCard({ thread, atom, project, model, code, machine, jumpS
     <PreviewList title={tr("Threads")} items={children}>
       {child => <div key={child.sessionId} className="flex h-7 items-center gap-2">
         <span className="grid size-4 shrink-0 place-items-center">
-          {busy(child) ? <ThreadActivity sessionId={child.sessionId} label={tr("Working")} /> : <MessageCircle size={13} />}
+          {busy(child) ? <ThreadActivity sessionId={child.sessionId} label={tr("Working")} /> : <ThreadIcon className="size-[13px] shrink-0" />}
         </span>
         <span className="managed-title thread-fade flex-1 text-ui leading-5">{child.title}</span>
       </div>}

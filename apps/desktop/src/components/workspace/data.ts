@@ -5,6 +5,12 @@ import type { BranchMark } from "@/lib/pr";
 import type { MachineProject } from "@/lib/projectMachines";
 
 type Data = {
+  userProfile?: import("@/lib/userProfile").UserProfile;
+  accountName?: string;
+  board?: import("@/lib/board/types").BoardOverview;
+  work?: Map<string, import("./atomWork").Work>;
+  pool?: ReturnType<typeof import("./useAtomPool").useAtomPool>;
+  act?: import("@/hooks/useAtoms").ActOnAtom;
   drafts: import("@/hooks/useDrafts").Draft[];
   modelLabel: (item: Thread) => string;
   prefetch: (id: string) => void;

@@ -28,6 +28,17 @@ pub mod vibe;
 
 use serde::{Deserialize, Serialize};
 
+/// Only the owning chat coordinates work. Its children keep the coding prompt.
+async fn session_prompt(session_id: &str, ordinary: &'static str) -> &'static str {
+    #[cfg(any(feature = "serve", feature = "desktop"))]
+    if crate::atoms::is_atom(session_id).await {
+        return include_str!("../atoms/system_prompt.md");
+    }
+    #[cfg(not(any(feature = "serve", feature = "desktop")))]
+    let _ = session_id;
+    ordinary
+}
+
 /// Reads `null` as the type's default, which `#[serde(default)]` alone will not:
 /// `default` answers for an *absent* key and fails a present-and-null one.
 pub(crate) fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>

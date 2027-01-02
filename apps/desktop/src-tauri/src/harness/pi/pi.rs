@@ -146,7 +146,7 @@ pub async fn init(
     }
 
     args.push("--append-system-prompt".into());
-    args.push(APPEND_SYSTEM_PROMPT.to_string());
+    args.push(super::session_prompt(session_id, APPEND_SYSTEM_PROMPT).await.to_owned());
 
     let bin = crate::binpath::pi().await;
     let mut command = crate::binpath::command(&bin);

@@ -2,6 +2,9 @@ import { useTranslate } from "@/lib/i18n";
 import { AppearanceSync } from "@/hooks/useAppearanceSync";
 import { useThreadMoves } from "@/lib/threadMoves";
 import { AtomConversation, useAtomConversation } from "@/components/atoms/AtomConversation";
+import { atomWork } from "@/components/workspace/atomWork";
+import { useAtomPool } from "@/components/workspace/useAtomPool";
+import { useServers } from "@/lib/servers";
 import { useDesktopWorkspace, WorkspaceData } from "@/components/workspace/DesktopWorkspace";
 import { WorkspacePreview, PreviewNavigation, useInspectedThread, useWorkspacePreview, type PreviewSearchProps } from "@/components/WorkspacePreview";
 import TaskControls from "@/components/composer/TaskControls";
@@ -345,6 +348,7 @@ function App() {
     statusBySession,
     askingSessions,
     asksBySession,
+    queuedBySession,
     archivedShown,
     archivedRequested,
     setShowArchived,
@@ -960,8 +964,16 @@ function App() {
   // A sleeping Cloud machine lists no sessions, and its Atom can still be written to.
   const atomItem = (atom: Atom) => atomItems.find((i) => i.sessionId === atom.sessionId) ??
     (cloudAtomMade(atomServer(atom)) && !serverConnected(atomServer(atom)) ? sleepingThread(atomServer(atom), atom.sessionId) : null) ?? null;
-  const workspaceItems = useMemo(() => indexSide === false ? sessionIndexItems : [...atomItems, ...sessionIndexItems],
-    [atomItems, indexSide, sessionIndexItems]);
+  const workspaceItems = useMemo(() => {
+    const list = indexSide === false ? sessionIndexItems : [...atomItems, ...sessionIndexItems];
+    const owners = new Map((atoms.inventory?.atoms ?? []).flatMap(a => (a.assigned ?? []).map(id => [id, a] as const)));
+    if (!owners.size) return list;
+    return list.map(item => {
+      const owner = owners.get(item.sessionId);
+      return owner && !item.parentSessionId && atomServer(owner) === serverOfPath(item.cwd)
+        ? { ...item, parentSessionId: owner.sessionId } : item;
+    });
+  }, [atomItems, indexSide, sessionIndexItems, atoms.inventory]);
   const desktopUI = useDesktopWorkspace(atoms.inventory?.atoms, workspaceItems);
   const previewUI = demoUI ?? desktopUI;
   const atomSessionKey = (atoms.inventory?.atoms ?? []).map((a) => a.sessionId).join("\n");
@@ -1004,18 +1016,25 @@ function App() {
   // load with the Atom's chat below. Held while the same cards are open, or
   // the memoized chat would re-render on every event from every session.
   const askOwner = atomComposerKey ?? (selectedSessionId && desktopUI.isAtom(selectedSessionId) ? selectedSessionId : null);
-  const atomAskKey = askOwner ? atomAskSessions(askOwner, atomItems, asksBySession).join("\n") : "";
-  const freshChildAsks = useMemo(
-    () => askOwner
-      ? atomChildAsks(askOwner, atomItems, asksBySession, (id) => getSession(id)?.events)
-      : [],
-    [askOwner, atomItems, asksBySession, sessions],
+  const atomAskKey = askOwner ? atomAskSessions(askOwner, workspaceItems, asksBySession).join("\n") : "";
+  const freshChildAsks = useMemo(() => {
+    if (!askOwner) return [];
+    const loaded = new Set(sessions.map(s => s.sessionId));
+    return atomChildAsks(askOwner, workspaceItems, asksBySession, id => loaded.has(id) ? getSession(id)?.events : undefined);
+  },
+    [askOwner, workspaceItems, asksBySession, sessions],
   );
   const childAsksRef = useRef<ChildAsk[]>([]);
   if (!sameChildAsks(childAsksRef.current, freshChildAsks)) childAsksRef.current = freshChildAsks;
   const atomChildCards = childAsksRef.current;
   const pendingSecrets = usePendingSecretSessions();
   useAgentLogins();
+  const servers = useServers();
+  const work = useMemo(() => demoUI ? undefined : atomWork(workspaceItems, statusBySession, asksBySession,
+    pendingSecrets, queuedBySession, t => {
+      const id = serverOfPath(t.cwd);
+      return id === LOCAL || servers.some(m => m.id === id && m.status === "connected");
+    }), [demoUI, workspaceItems, statusBySession, asksBySession, pendingSecrets, queuedBySession, servers]);
   const atomUncovered = useMemo(
     () => atomComposerKey ? uncoveredAsks(atomItems, asksBySession, pendingSecrets, atomChildCards) : undefined,
     [atomComposerKey, atomItems, asksBySession, pendingSecrets, atomChildCards],
@@ -1351,8 +1370,14 @@ function App() {
     () => crewRows(visibleSessions, crewAnchorId, { statusBySession, askingSessions }),
     [visibleSessions, crewAnchorId, statusBySession, askingSessions],
   );
-  const crewExists = !demoUI && crew.length > 0 && !groupOf(visibleGroups, crewAnchorId);
+  const crewExists = !demoUI?.demo && crew.length > 0 && !groupOf(visibleGroups, crewAnchorId);
   const previewAtom = selectedSessionId && previewUI?.isAtom(selectedSessionId) ? selectedSessionId : null;
+  const [changeTargets, setChangeTargets] = useState<Record<string, string>>({});
+  const changeTarget = previewAtom && (dock.side.includes("changes") || dock.full.includes("changes"))
+    ? workspaceItems.find(t => t.sessionId === changeTargets[previewAtom] && t.parentSessionId === previewAtom && !t.archived)
+    : undefined;
+  const changeSession = changeTarget ?? selectedSession;
+  const changeBusy = changeTarget ? (statusBySession[changeTarget.sessionId] ?? changeTarget.status) === "in_progress" : busy;
   const summaryEligible = !previewAtom && !designOpen && !issuesOpen && !spacesOpen && !fullPageOpen && !settingsOpen && viewTab === "chat" && selectedSessionId !== null;
   // The anchor owns the summary choice, so focusing a child keeps the rail or popover open.
   const summaryId = (crewExists && crewAnchorId) || selectedSessionId;
@@ -1447,7 +1472,14 @@ function App() {
   const inspectedOwner = visibleTool("threads") ? selectedSessionId : null;
   const demoThread = useInspectedThread(inspectedOwner);
   const inspectedThread = demoUI ? demoThread : inspectedOwner && desktopUI.threadDock.active(inspectedOwner);
-  const onScreenKey = [inspectedThread, canvasChatId, atomChatId, atomAskKey, mainGroup ? memberKey : "", crewShown, crewUp ? crewAnchorId : null]
+  const inspectedItem = inspectedThread && workspaceItems.find(t => t.sessionId === inspectedThread);
+  const inspectedServer = inspectedItem && serverOfPath(inspectedItem.cwd);
+  const inspectedHarness = inspectedItem && inspectedItem.harness;
+  const warmModels = useEffectEvent(loadModelsFor);
+  useEffect(() => {
+    if (inspectedServer && inspectedHarness && !demoUI) void warmModels(inspectedServer, inspectedHarness);
+  }, [inspectedServer, inspectedHarness, demoUI]);
+  const onScreenKey = [visibleTool("changes") && changeTarget?.sessionId, inspectedThread, canvasChatId, atomChatId, atomAskKey, mainGroup ? memberKey : "", crewShown, crewUp ? crewAnchorId : null]
     .filter(Boolean)
     .join("\n");
   useEffect(() => {
@@ -1614,7 +1646,7 @@ function App() {
   const [createdAtom, setCreatedAtom] = useState<string>();
   const [atomSource, setAtomSource] = useState<SessionIndexItem | null>();
   const { grouping, filter } = threads;
-  const sidebarSessions = useMemo(() => (demoUI ? visibleSessions : inSidebar(visibleSessions))
+  const sidebarSessions = useMemo(() => (demoUI?.demo ? visibleSessions : inSidebar(visibleSessions))
     .filter(t => !previewUI.isManaged(t)), [visibleSessions, previewUI, demoUI]);
   const localCounts = useMemo(() => {
     const counts = { running: 0, waiting: 0 };
@@ -1985,6 +2017,7 @@ function App() {
   browserTabsRef.current = browserTabs;
   const visitSessionRef = useRef<(id: string, then: () => void) => void>(() => {});
   visitSessionRef.current = (id, then) => goToSession(() => void selectAndLeaveCrew(id).then(then));
+  const previewSurface = demoUI?.openSurface;
   // A browser or canvas card in the transcript opens what it pictures: the
   // canvas beside its conversation, or the Browser view on the tab showing the
   // card's page — reopened from its URL where that tab has since closed. A card
@@ -1992,6 +2025,7 @@ function App() {
   // its panels are not on screen.
   useEffect(() => {
     setSurfaceOpener((target) => {
+      if (previewSurface?.(target)) return;
       const { sessionId } = target;
       if (sessionId !== selectedSessionId) {
         return visitSessionRef.current(sessionId, () =>
@@ -2010,7 +2044,7 @@ function App() {
       void openInBrowser(sessionId, url, true).then(() => setBrowserWanted(sessionId), () => showPanel("browser", sessionId));
     });
     return () => setSurfaceOpener(null);
-  }, [selectedSessionId, showPanel]);
+  }, [selectedSessionId, showPanel, previewSurface]);
 
   const tabs = tabOrder({
     design: hasDesignTab,
@@ -2070,8 +2104,8 @@ function App() {
     models.find((m) => m.id === modelId)?.acceptsImages ?? true;
 
   const [summaryDiff, setSummaryDiff] = useState<{ session: string; earlier: ChangeSet | null } | null>(null);
-  const latestRange = useSessionDerived(selectedSession?.sessionId, latestChangeRange, similar);
-  const { baseline, head, previous } = useSessionDerived(selectedSession?.sessionId, sessionChangeRange, similar);
+  const latestRange = useSessionDerived(changeSession?.sessionId, latestChangeRange, similar);
+  const { baseline, head, previous } = useSessionDerived(changeSession?.sessionId, sessionChangeRange, similar);
 
   // A pull request appears because something happened, and the thing that
   // happens is a turn — the agent running `gh pr create`, or the reader opening
@@ -2145,21 +2179,22 @@ function App() {
   // agent commits or creates mid-turn can wait for it; a working-tree diff also
   // moves as each tool finishes, which is the only kind of event that writes.
   // Keyed on every event, a 20-tool turn cost ~200 `git` spawns per view.
-  const turnRevision = String(turnsEnded);
-  const lastTool = useSessionDerived(selectedSession?.sessionId, lastToolResult);
-  const writeRevision = `${lastTool}:${turnsEnded}`;
+  const [changeRefresh, setChangeRefresh] = useState(0);
+  const turnRevision = (changeTarget ? changeTarget.modified + String(changeBusy) : String(turnsEnded)) + "/" + changeRefresh;
+  const lastTool = useSessionDerived(changeSession?.sessionId, lastToolResult);
+  const writeRevision = `${lastTool}:${turnRevision}`;
 
   // Both panel bodies are presentational, and their hooks live here for the
   // same reason: the tab row needs what they know before either tab is opened —
   // whether a PR tab exists at all, and which refresh the one shared button
   // should run.
   const changesData = useChanges(
-    selectedSession?.cwd ?? "",
+    changeSession?.cwd ?? "",
     baseline,
     head,
     writeRevision,
     summaryShown || visibleTool("changes"),
-    busy,
+    changeBusy,
   );
   // A turn that has written nothing yet shows the last turn that did, so
   // sending a question doesn't blank the diff it is asking about — nor does the
@@ -2171,7 +2206,7 @@ function App() {
     : !changesData.changes?.files.length;
   // Frozen, so this reads once and is cached.
   const previousData = useChanges(
-    selectedSession?.cwd ?? "",
+    changeSession?.cwd ?? "",
     previous?.baseline ?? null,
     previous?.head ?? null,
     turnRevision,
@@ -2187,7 +2222,7 @@ function App() {
   const activeTab = dock.active ?? viewTab;
   const panelRefresh =
     activeTab === "changes"
-      ? { onRefresh: changesData.refresh, loading: changesData.loading }
+      ? { onRefresh: () => { setChangeRefresh(n => n + 1); changesData.refresh(); }, loading: changesData.loading }
       : activeTab === "pr"
         ? { onRefresh: pullRequests.refresh, loading: pullRequests.loading }
         : activeTab === "issue"
@@ -3729,6 +3764,7 @@ function App() {
     onMentionPage: pagesEnabled ? () => setPagePickerOpen(true) : undefined,
   };
   const activeAtom = atomStates.find(({ atom }) => atom.sessionId === previewAtom);
+  const pool = useAtomPool(demoUI ? undefined : activeAtom?.atom);
   // A reset replaces the session ID. Follow it only while the same chat is selected.
   const previousAtom = useRef<Atom | undefined>(undefined);
   const followAtom = useEffectEvent((replacement: string | undefined) => {
@@ -3741,7 +3777,7 @@ function App() {
     if (!previous || previous.sessionId !== selectedSessionId || activeAtom?.atom || !atoms.inventory) return;
     followAtom(atoms.inventory.atoms.find(atom => atom.id === previous.id)?.sessionId);
   }, [activeAtom?.atom, selectedSessionId, atoms.inventory]);
-  const atomContext = useAtomConversation(demoUI ? undefined : activeAtom?.atom, activeAtom?.presence ?? "idle", atoms.act);
+  const atomContext = useAtomConversation(demoUI?.demo ? undefined : activeAtom?.atom, activeAtom?.presence ?? "idle", atoms.act);
   const composer = (floating: boolean) => (
     <AtomConversation value={atomContext}>
     <ChatInput
@@ -4064,12 +4100,26 @@ function App() {
   const stopManaged = (sessionId: string) => {
     void invoke("interrupt_session", { sessionId }).catch(e => setError(String(e)));
   };
-  const managedComposer: ComponentProps<typeof previewUI.ThreadPanel>["composer"] = (item, busy, focus) => {
-    const { sessionId, cwd, harness, model, effort, permissionMode, fast, projectPath } = item;
+  const managedComposer: ComponentProps<typeof previewUI.ThreadPanel>["composer"] = (item, busy, focus, toolbar) => {
+    const { sessionId, cwd, projectPath } = item;
+    const server = serverOfPath(cwd);
+    const selection = atomPicks[sessionId];
+    const { harness, models, modelId, effort, permissionMode, fast } = canvasModelFor(server, item, selection);
+    const update = (patch: CanvasPick) => setAtomPicks(prev => ({ ...prev, [sessionId]: { ...prev[sessionId], ...patch } }));
+    const controls = toolbar ?? (!demoUI && <ComposerToolbar {...NO_PLACE}
+      server={server} sessionId={sessionId} projectPath={projectPath} harness={harness} onHarnessChange={() => {}}
+      models={models} modelId={modelId} effort={effort} fast={fast} fastNote={null}
+      onFastChange={fast => update({ fast })} onModelChange={(modelId, effort) => update({ modelId, effort })}
+      onRefreshModels={() => void loadModelsFor(server, harness, true)}
+      onReloadModels={() => void loadModelsFor(server, harness)}
+      onSeedProvider={seedFxModels} loadingModels={false}
+      permissionMode={permissionMode} onPermissionModeChange={permissionMode => update({ permissionMode })}
+      conversation={{ branch: null, tokens: item.tokens, handoffLocked: true }}
+      contextUsage={null} isNewSession={false} busy={busy} />);
     const tray = attachmentKey(sessionId, projectPath);
     return <div key={sessionId} className="managed-composer shrink-0">
       <ChatInput sessionId={sessionId} cwd={cwd} sessions={sessionIndexItems} busy={busy}
-        canvasInputRef={focus} issueTrackers={integrations.connected} issuesConnected={issuesConnected}
+        canvasInputRef={focus} toolbar={controls} issueTrackers={integrations.connected} issuesConnected={issuesConnected}
         inlineContext={<AddContext onAttach={() => void pickAttachments(tray)} />}
         onStop={() => stopManaged(sessionId)}
         onSend={(text, attachments, annotations, delivery) => {
@@ -4078,10 +4128,18 @@ function App() {
             setError(tr("The thread is still loading. Try sending again in a moment."));
             return false;
           }
-          const pick = { harness, modelId: model, effort, permissionMode, fast, projectPath, branch: null, useWorktree: false };
+          const pick = { harness, modelId, effort, permissionMode, fast, projectPath, branch: null, useWorktree: false };
           void handleSendMsg(text, attachments, null, { id: sessionId, isNew: false, pick }, annotations, undefined, delivery)
             .then(sent => {
-              if (sent) return;
+              if (sent) {
+                if (selection) setAtomPicks(prev => {
+                  if (prev[sessionId] !== selection) return prev;
+                  const next = { ...prev };
+                  delete next[sessionId];
+                  return next;
+                });
+                return;
+              }
               appendToDraft(sessionId, text);
               restoreAttachments(tray, attachments);
               restoreAnnotations(tray, annotations);
@@ -4105,7 +4163,9 @@ function App() {
   const toolBodies = shownSession && {
     atom: activeAtom && atomDetails(activeAtom.atom, visibleTool("atom"), id => openPreviewThread(id)),
     threads: previewUI && <previewUI.ThreadPanel sessionId={shownSession.sessionId}
-      onDetach={detachSession} onArchive={id => handleSetSessionFlags(id, { archived: true })}
+      onDetach={id => activeAtom?.atom.assigned?.includes(id)
+        ? atoms.act<void>("atom_assign", { id: activeAtom.atom.id, sessionId: id, add: false })
+        : detachSession(id)} onArchive={id => handleSetSessionFlags(id, { archived: true })}
       composer={managedComposer} onStop={stopManaged} onStart={() => {
         const draft = readDraft(shownSession.sessionId);
         writeDraft(shownSession.sessionId, draft + (draft ? "\n\n" : "") + "Start a new thread to ");
@@ -4514,12 +4574,18 @@ function App() {
   };
 
   const openPreviewThread: PreviewSearchProps["onOpen"] = (id, target) => {
+    if (target === "threads") return showPanel("threads", id);
     if (target === "tab") return openThreadTab(id);
     if (typeof target === "object" && "pull" in target) {
       setRequestedPull({ id, number: target.pull });
       target = "pr";
     } else if (target === "pr") setRequestedPull(undefined);
     if (!target && inspectManaged(id)) return;
+    if (target === "changes" && previewAtom && workspaceItems.some(t => t.sessionId === id && t.parentSessionId === previewAtom)) {
+      setChangeTargets(prev => ({ ...prev, [previewAtom]: id }));
+      showPanel("changes", previewAtom);
+      return;
+    }
     if (target === "pr" && previewAtom && sessionIndexItems.some(t => t.sessionId === id && t.parentSessionId === previewAtom)) {
       setPreviewPullId(id);
       showPanel("pr", previewAtom);
@@ -4527,7 +4593,7 @@ function App() {
     }
     if (target === "pr") setPreviewPullId(undefined);
     goToSession(() => void selectAndLeaveCrew(id).then(() => {
-      if (target === "pr") showPanel("pr", id);
+      if (target === "pr" || target === "changes") showPanel(target, id);
       else if (target) openInFiles(id, target.file);
       else setViewTabs(prev => ({ ...prev, [id]: "chat" }));
     }));
@@ -4563,7 +4629,8 @@ function App() {
     <AppearanceSync owner={cloudOverview?.user.id ?? ""} />
     <DiffWorkerPool pair={codeThemePair} enabled={!demoUI}>
     <WorkspacePreview value={previewUI}>
-    <WorkspaceData value={{ items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, machineProjects, status: statusBySession,
+    <WorkspaceData value={{ work, userProfile, accountName: cloudOverview?.user.name, board: boardOverview.data,
+      act: demoUI ? undefined : atoms.act, pool: demoUI ? undefined : pool, items: workspaceItems, prefetch: id => void ensureLoaded(id, false), drafts, projectPath, atoms: atoms.inventory?.atoms ?? [], projects, machineProjects, status: statusBySession,
       modelLabel: item => canvasModelFor(serverOfPath(item.cwd), item).model?.label ?? item.model,
       prFor: prMarks.prFor, pullOwner, pulls: requested && !focused ? [] : orderedPulls, selected: selectedSessionId, files: changesData.changes?.files.map(f => f.path) ?? [], error: setError }}>
     <PreviewNavigation value={openPreviewThread}>
@@ -4746,7 +4813,10 @@ function App() {
                 onClick={() => { previewUI.threadDock.list(terminalSession); showPanel("threads"); }}>
                 <SessionToolIcon tab="threads" className="size-4" />
               </HeaderIconButton>}
-              <HeaderIconButton label={tr("Changes")} expanded={changesVisible} onClick={() => showPanel("changes")}>
+              <HeaderIconButton label={tr("Changes")} expanded={changesVisible} onClick={() => {
+                if (previewAtom) setChangeTargets(prev => ({ ...prev, [previewAtom]: "" }));
+                showPanel("changes");
+              }}>
                 <FileDiff className="size-4" />
               </HeaderIconButton>
               <HeaderIconButton label={tr("Terminal")} shortcut="terminal.toggle" expanded={dock.active === "terminal" || !!fullTerminal} onClick={toggleTerminal}>
@@ -5061,22 +5131,23 @@ function App() {
           </SessionToolBody>;
         })}
       </>}
-      {selectedSession && (
+      {changeSession && (
         // Keyed by session so the selection, the sub-tab and the commit box
         // reset with it. Cheap to remount: the reads behind it are cached by
         // tree id at module level and survive the unmount.
         <TabBody active={!issuesOpen && viewTab === "changes"}>
           <MountOnce when={changesVisible}>
           <ChangesView
-            key={selectedSession.sessionId}
-            cwd={selectedSession.cwd}
+            key={changeSession.sessionId}
+            threadTitle={changeTarget?.title}
+            cwd={changeSession.cwd}
             active={changesVisible}
             sideHost={dock.active === "changes" ? sideHost : null}
             latestRange={latestRange}
-            summaryDiff={summaryDiff?.session === selectedSession.sessionId ? summaryDiff : null}
+            summaryDiff={summaryDiff?.session === changeSession.sessionId ? summaryDiff : null}
             revision={turnRevision}
             writeRevision={writeRevision}
-            busy={busy}
+            busy={changeBusy}
           />
           </MountOnce>
         </TabBody>

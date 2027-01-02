@@ -1,0 +1,37 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const roles = ["user", "assistant"]
+const service = /^[a-z0-9-]{1,48}$/
+
+export function summarize(context) {
+  const { goal, messages, next, services } = context ?? {}
+  if (typeof goal !== "string" || goal === "") throw new Error("goal must be a nonempty string")
+  if (!Array.isArray(messages)) throw new Error("messages must be an array")
+  for (const message of messages) {
+    if (!roles.includes(message?.role)) throw new Error("message role must be user or assistant")
+    if (typeof message.text !== "string") throw new Error("message text must be a string")
+  }
+  if (typeof next !== "string") throw new Error("next must be a string")
+  if (!Array.isArray(services) || !services.every((name) => typeof name === "string" && service.test(name)))
+    throw new Error("services must be names of 1-48 lowercase letters, digits or hyphens")
+  const count = (role) => messages.filter((message) => message.role === role).length
+  return {
+    goal,
+    next,
+    messages: { total: messages.length, user: count("user"), assistant: count("assistant") },
+    lastMessage: messages.at(-1) ?? null,
+    services,
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const file = process.argv[2] ?? fileURLToPath(new URL("./task.json", import.meta.url))
+  try {
+    console.log(JSON.stringify(summarize(JSON.parse(readFileSync(file, "utf8"))), null, 2))
+  } catch (error) {
+    console.error(`summarize: ${file}: ${error.message}`)
+    process.exitCode = 1
+  }
+}

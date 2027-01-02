@@ -1648,6 +1648,13 @@ async fn dispatch_agents(cmd: &str, args: Value, sink: Sink) -> Result<Value, Va
         atom_own_channel(name: String) => crate::atoms::own_channel(name).await;
         atom_create(id: Option<uuid::Uuid>, name: Option<String>, look: Option<String>, harness: crate::harness::Harness, model: Option<crate::models::ModelId>, follows: Option<Vec<crate::atoms::NewFollow>>) => crate::atoms::create(id, name, look, harness, model, follows).await;
         atom_projects(projects: Vec<crate::atoms::GithubProject>) => crate::atoms::set_projects(projects).await;
+        atom_assign(id: String, session_id: String, add: bool) => crate::atoms::rules::assign(id, session_id, add).await;
+        atom_queue(owner: String) => crate::orchestration::pool::list(owner).await;
+        atom_decide(owner: String, id: String, action: String, route: Option<crate::orchestration::pool::Route>, machine: Option<String>) => crate::orchestration::pool::decide(owner, id, action, route, machine).await;
+        atom_capacity(probe: crate::orchestration::pool::Probe) => crate::orchestration::pool::capacity(probe).await;
+        atom_load(owner: String) => crate::orchestration::pool::load(owner).await;
+        atom_launch(forward: crate::orchestration::Forward, route: crate::orchestration::pool::Route) => Box::pin(crate::orchestration::pool::launch(forward, route, sink)).await;
+        atom_save_rules(id: String, rules: crate::atoms::rules::Rules, expected: crate::atoms::rules::Rules) => crate::atoms::rules::save(id, rules, expected).await;
         atom_rename(id: String, name: String) => crate::atoms::rename(id, name).await;
         atom_look(id: String) => crate::atoms::change_look(id).await;
         atom_set_look(id: String, look: String) => crate::atoms::set_look(id, look).await;

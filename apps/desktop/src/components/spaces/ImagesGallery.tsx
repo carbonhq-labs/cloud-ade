@@ -1,6 +1,7 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, Image as ImageIcon, Loader2, MessageSquare, Upload } from "lucide-react";
+import { FileText, Image as ImageIcon, Loader2, Upload } from "lucide-react";
 import ImageLightbox, { Thumb } from "@/components/chat/ImageLightbox";
 import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hooks/useHotkey";
@@ -123,7 +124,7 @@ export default function ImagesGallery({ active, query, workspace, visibleProject
               if (row.pageId) onPage({ id: row.pageId, server: row.server }, row.sourceTitle);
               else if (row.sessionId) { noteSession(row.sessionId, row.server); onSession(row.sessionId); }
             }}>
-              {row.pageId ? <FileText className="size-3 shrink-0" /> : <MessageSquare className="size-3 shrink-0" />}
+              {row.pageId ? <FileText className="size-3 shrink-0" /> : <ThreadIcon className="size-3 shrink-0" />}
               <span className="truncate">{row.sourceTitle || (row.pageId ? tr("Open Page") : tr("Open session"))}</span>
             </button> : <span className="mt-1 block text-xs text-muted-foreground">{tr("Uploaded to Spaces")}</span>}
             {row.server === LOCAL && <ItemMenu name={row.name} onError={setUploadError}

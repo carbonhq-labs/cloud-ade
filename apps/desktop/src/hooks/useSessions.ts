@@ -71,7 +71,7 @@ import { forget, stopWaiting, upload, waitFor } from "@/lib/uploads";
 import type { Draft, ExistingWorktree } from "./useDrafts";
 import { AgentEvent, Annotation, ApprovalPolicy, Attachment, BackgroundTask, BranchList, Effort, Harness, ImageRef, IssueRef, IssuesChangedEvent, Model, ModelId, Project, PromptDelivery, QueueChangedEvent, QueuedMessage, SendOutcome, SessionIndexItem, SessionPage, SessionSnapshot, SessionStatus, SessionStatusEvent, SessionTitleEvent } from "../types/events";
 
-type AskRef = { requestId: string; replyAsMessage?: boolean };
+type AskRef = { requestId: string; replyAsMessage?: boolean; type: "questions_asked" | "permission_requested" };
 type SessionAsks = Record<string, AskRef[]>;
 
 function retireTurnAsks(asks: SessionAsks, sessionId: string): SessionAsks {
@@ -2687,7 +2687,7 @@ useEffect(() => {
               agentEvent.payload.type === "permission_requested" ||
               agentEvent.payload.type === "questions_asked"
             ) {
-              const { requestId } = agentEvent.payload;
+              const { requestId, type } = agentEvent.payload;
               const replyAsMessage = agentEvent.payload.type === "questions_asked" && agentEvent.payload.replyAsMessage;
               const asking =
                 agentEvent.payload.type === "questions_asked"
@@ -2697,7 +2697,7 @@ useEffect(() => {
               setAsksBySession((prev) => {
                 const cur = prev[agentEvent.sessionId] ?? [];
                 if (cur.some((ask) => ask.requestId === requestId)) return prev;
-                return { ...prev, [agentEvent.sessionId]: [...cur, { requestId, replyAsMessage }] };
+                return { ...prev, [agentEvent.sessionId]: [...cur, { requestId, replyAsMessage, type }] };
               });
               announce(agentEvent.sessionId, "asking", asking);
             }
@@ -3884,6 +3884,6 @@ const fastNote = useSessionDerived(selectedSessionId, fastNotice);
 
 const contextUsage = useSessionDerived(selectedSessionId, contextUsageOf, similar);
 
-return {cloud, continueSession, handoffToCloud, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, updateProjectMark, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
+return {queuedBySession, cloud, continueSession, handoffToCloud, moving, mergeProjects, existingWorktree, selectExistingWorktree, harness, setHarness, switchAgent, switchingAgents, sessions, selectedSessionId, selectedSession, newTaskId, sessionIndexItems, statusBySession, askingSessions, asksBySession, archivedShown, archivedRequested: showArchived, setShowArchived, models, refreshModels, reloadModels, seedFxModels, loadingModels, modelId, effort, fast, setFast, fastNote, permissionMode, projects: orderedProjects, machineProjects, deletedProjects, projectPath, branches, branch, worktreeBase, setWorktreeBase, useWorktree, busy, backgroundTasks, liveTaskIds, tasksBySession, contextUsage, error, setError, handleModelChange, loadModelsFor, setPermissionMode, handleAttachProject, handleSelectProject, handleRemoveProject, updateProject, updateProjectMark, setProjectPinned, moveProject, handleSelectBranch, refreshBranches, pendingBranch, setPendingBranch, runCheckout, setUseWorktree, handleSendMsg, sendCanvasMessage, canvasModelFor, handleInterrupt, handleStopTask, queuedMessages, handleCancelQueued, handleSteerQueued, handleRespondPermission, handleAnswerQuestions, handleSelectSessionIndexItem, handleNewSession, restoreDraftControls, markSessionRead, markSessionUnread, setSessionFlags, forkSession, unlinkIssue, detachSession, deleteSession, removeWorktree, ensureLoaded, setNeighbours, dropNeighbours, setOnScreen, setCrewSeen, setQuietSessions, paneState, indexSide, navGen, activeServer};
 
 }

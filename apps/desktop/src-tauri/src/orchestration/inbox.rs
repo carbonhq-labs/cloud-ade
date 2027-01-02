@@ -15,12 +15,21 @@ use std::{
     sync::Arc,
 };
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub(crate) struct Requester {
+    pub name: String,
+    pub handle: Option<String>,
+    pub scope: Option<String>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Record {
     version: u32,
     summary: DeliverySummary,
     prompt: String,
     sender: Option<MessageSender>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requester: Option<Requester>,
     #[serde(default)]
     evidence: Vec<PathBuf>,
     #[serde(default)]
@@ -68,6 +77,10 @@ impl Dispatch {
     }
     pub(crate) fn sender(&self) -> Option<&MessageSender> {
         self.record.sender.as_ref()
+    }
+
+    pub(crate) fn requester(&self) -> Option<&Requester> {
+        self.record.requester.as_ref()
     }
 
     async fn save(&self) -> Result<()> {
@@ -155,14 +168,22 @@ pub(crate) async fn accept(
     prompt: &str,
     sender: Option<MessageSender>,
 ) -> Result<DeliverySummary> {
-    accept_at(&root().await?, receipt, prompt, sender).await
+    accept_from(receipt, prompt, sender, None).await
 }
 
-async fn accept_at(
+/// Keep the Board author with the delivery even if it waits through a restart.
+pub(crate) async fn accept_from(
+    receipt: &OperationReceipt, prompt: &str, sender: Option<MessageSender>, requester: Option<Requester>,
+) -> Result<DeliverySummary> {
+    store_delivery(&root().await?, receipt, prompt, sender, requester).await
+}
+
+async fn store_delivery(
     root: &Path,
     receipt: &OperationReceipt,
     prompt: &str,
     sender: Option<MessageSender>,
+    requester: Option<Requester>,
 ) -> Result<DeliverySummary> {
     let (path, lock) = receipts::locked_path(root, &receipt.operation_id).await?;
     if tokio::fs::try_exists(deleted_path(root, &receipt.session_id)?).await? {
@@ -193,6 +214,7 @@ async fn accept_at(
             },
             prompt: prompt.to_owned(),
             sender,
+            requester,
             evidence: Vec::new(),
             native_history: None,
         },
@@ -682,6 +704,10 @@ mod tests {
         inbox.all
     }
 
+    async fn accept_at(root: &Path, receipt: &OperationReceipt, prompt: &str, sender: Option<MessageSender>) -> Result<DeliverySummary> {
+        store_delivery(root, receipt, prompt, sender, None).await
+    }
+
     fn make_receipt() -> OperationReceipt {
         OperationReceipt {
             request_id: "request-from-other-machine".into(),
@@ -745,6 +771,17 @@ mod tests {
                 .state,
             DeliveryState::Uncertain
         );
+    }
+
+    #[tokio::test]
+    async fn a_retry_after_restart_keeps_the_original_requester() {
+        let home = Home::new();
+        let receipt = make_receipt();
+        let requester = Requester { name: "Lin".into(), handle: Some("lin".into()), scope: Some("team:ada".into()) };
+        store_delivery(&home.0, &receipt, "work", None, Some(requester.clone())).await.unwrap();
+        accept_at(&home.0, &receipt, "work", None).await.unwrap();
+        let reopened = load(&home.0, &receipt.operation_id).await.unwrap().unwrap();
+        assert_eq!(reopened.requester(), Some(&requester));
     }
 
     #[tokio::test]

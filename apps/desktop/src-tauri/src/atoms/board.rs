@@ -336,6 +336,16 @@ pub(super) fn by_user(message: &Message, me: &Me) -> bool {
     message.by.principal == me.principal && message.by.profile.is_none()
 }
 
+fn requester(message: &Message, me: &Me) -> Option<crate::orchestration::inbox::Requester> {
+    if by_user(message, me) || message.by.profile.is_some() { return None; }
+    let author = message.author.as_ref()?;
+    Some(crate::orchestration::inbox::Requester {
+        name: author.name.clone().or_else(|| author.handle.clone())?,
+        handle: author.handle.clone(),
+        scope: message.organization.clone(),
+    })
+}
+
 #[derive(Debug, PartialEq)]
 enum Why {
     /// Posted in the Atom's own channel.
@@ -958,7 +968,7 @@ async fn handle(service: &'static Service, backend: &dyn Board, me: &Me, on: &st
     }
     let context = |atom: &str| contexts.get(atom).cloned().unwrap_or_default();
     for d in plan(&subjects, on, me, follow, message, &earlier_replies, generation.as_deref(), &context) {
-        let sent = super::deliver(&d.session, &d.prompt, &d.from, &d.operation).await;
+        let sent = super::deliver(&d.session, &d.prompt, &d.from, &d.operation, requester(message, me)).await;
         if let Some(routine) = &d.routine {
             let detail = format!("Board #{} from {}", message.id, message.author_label());
             super::routine_ran(service, &d.atom, routine, sent.as_ref().err().map(|e| format!("{e:#}")), detail).await;
@@ -1779,6 +1789,22 @@ mod tests {
             by: By { actor: "x".into(), principal: "local:user:ada".into(), profile: profile.map(Into::into) },
             ..Message::default()
         }
+    }
+
+    #[test]
+    fn a_board_request_uses_the_verified_person_and_ignores_prompt_text() {
+        let mut post = message("work", "from @other", None);
+        post.author = Some(crate::board::backend::Author {
+            name: Some("Lin".into()), handle: Some("lin".into()), kind: None,
+        });
+        assert!(requester(&post, &me()).is_none());
+        post.by.principal = "cloud:user:lin".into();
+        post.organization = Some("team:ada".into());
+        let author = requester(&post, &me()).unwrap();
+        assert_eq!(author.name, "Lin");
+        assert_eq!(author.scope.as_deref(), Some("team:ada"));
+        post.by.profile = Some("buildie".into());
+        assert!(requester(&post, &me()).is_none());
     }
 
     #[test]

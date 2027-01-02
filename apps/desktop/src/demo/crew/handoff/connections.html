@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connection check</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font:13px/1.45 system-ui;color:var(--foreground,#202020)}
+header,section,button{display:flex;align-items:center;gap:8px}
+header{flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}
+strong{font-weight:550}
+nav{display:flex;gap:2px;background:color-mix(in srgb,currentColor 6%,transparent);padding:3px;border-radius:9px}
+button{color:inherit;border:0;background:transparent;padding:4px 9px;border-radius:7px;cursor:pointer;font:inherit;font-size:12px}
+button[aria-pressed=true]{background:var(--background,#fff);box-shadow:0 1px 3px #0002}
+section{padding:10px 0;border-top:1px solid var(--border,#ddd)}
+i{height:8px;width:8px;background:#a2a3ae;border-radius:50%}
+section:first-child i{background:#52b194}
+small{font-size:12px;color:var(--muted-foreground,#666);margin-left:auto}
+main div{display:flex;flex-wrap:wrap;gap:4px}
+main button{border:1px solid var(--border,#ddd)}
+main button[aria-pressed=true]{border-color:currentColor}
+p{margin:12px 0 0;font-size:12px;color:var(--muted-foreground,#666)}
+@media(prefers-color-scheme:dark){body{color:var(--foreground,#fafafa);background:var(--background,#191919)}button[aria-pressed=true]{background:#444}small,p{color:var(--muted-foreground,#bbb)}}
+</style>
+<header><strong>1 of 4 sources searched</strong><nav aria-label="View"><button aria-pressed="true">Overview</button><button aria-pressed="false">Details</button></nav></header>
+<main aria-live="polite"></main>
+<script>
+const entries = [
+  ["GitHub","0 exact matches","Built-in GitHub app · 50 ranked pull requests. Checked titles, branches, repositories and authors. Bodies were not searched."],
+  ["Gmail","Not connected","No mail connection on this machine. No messages searched."],
+  ["Google Drive","Not connected","No Drive connection on this machine. No files searched."],
+  ["Google Calendar","Not connected","No Calendar connection on this machine. No events searched."]
+]
+let selected = 0
+const main = document.querySelector("main")
+const buttons = document.querySelectorAll("nav button")
+function draw(details) {
+  main.replaceChildren()
+  buttons.forEach((button,i)=>button.setAttribute("aria-pressed",i===Number(details)))
+  if (details) {
+    const options = document.createElement("div")
+    options.setAttribute("role", "group")
+    options.setAttribute("aria-label", "Service")
+    const note = document.createElement("p")
+    entries.forEach(([service, state, reason], index) => {
+      const button = document.createElement("button")
+      button.textContent = service
+      button.setAttribute("aria-pressed", index === selected)
+      button.onclick = () => {
+        options.children[selected].setAttribute("aria-pressed", false)
+        selected = index
+        button.setAttribute("aria-pressed", true)
+        note.textContent = state + ". " + reason
+      }
+      options.append(button)
+    })
+    note.textContent = entries[selected].slice(1).join(". ")
+    main.append(options, note)
+    return
+  }
+  for (const [label,state] of entries) {
+    const row = document.createElement("section")
+    const meta = document.createElement("small")
+    meta.textContent = state
+    row.append(document.createElement("i"),label,meta)
+    main.append(row)
+  }
+}
+buttons.forEach((button,i)=>button.onclick=()=>draw(i===1))
+draw(false)
+</script>
+</html>

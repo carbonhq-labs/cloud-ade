@@ -1,0 +1,133 @@
+.crew-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px; }
+.managed-list .crew-body { padding: 8px; }
+.crew-body h3 { font-weight: 500; margin: 22px 0 7px; color: var(--muted-foreground); }
+.crew-body h3:first-child { margin-top: 0; }
+.crew-body textarea { width: 100%; padding: 9px; resize: none; overflow-y: auto; background: var(--muted); border-radius: 9px; }
+.crew-line { display: flex; width: 100%; padding: 7px 8px; align-items: center; gap: 9px; text-align: left; border-radius: 7px; }
+.crew-line:hover, .crew-line:focus-visible { background: var(--veil-raised); }
+.crew-line small, .sub { font-size: 12px; color: var(--muted-foreground); line-height: 1.45; }
+.crew-line small:not(.flex) { display: block; }
+.crew-filter { padding: 0 7px; font-size: 12px; color: var(--muted-foreground); }
+.crew-filter[aria-pressed=true] { color: var(--foreground); background: var(--muted); }
+.crew-body progress { appearance: none; width: 100%; display: block; height: 5px; border-radius: 4px; overflow: hidden; }
+.crew-body progress::-webkit-progress-bar { background: var(--muted); }
+.crew-body progress::-webkit-progress-value { background: var(--accent-add); }
+.crew-footer { max-height: 60vh; overflow-y: auto; }
+.crew-footer .crew-card {
+  container-type: inline-size;
+  width: min(calc(100% - 32px), 54rem);
+  margin: 2px auto 12px;
+  max-height: none;
+  border: none;
+  border-radius: 20px;
+  padding: 10px 12px 12px;
+  box-shadow: var(--crew-edge);
+  --crew-edge: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px #0000000a;
+}
+html[data-mode="dark"] .crew-footer .crew-card { --crew-edge: 0 0 0 1px #ffffff16; }
+.crew-decision-header, .crew-source, .crew-decision-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.crew-decision-header {
+  margin: -2px -4px 6px 3px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.crew-source { border-inline-start: 1px solid var(--border); padding-inline-start: 9px; gap: 5px; }
+.crew-question { margin: 0 3px 14px; }
+.crew-question h3 { font-weight: 550; font-size: 15px; line-height: 1.4; text-wrap: balance; }
+.crew-question p { margin-top: 3px; color: var(--muted-foreground); text-wrap: pretty; }
+.crew-decision-actions { flex-wrap: wrap; justify-content: space-between; }
+.crew-decision-actions .crew-view-source { margin-inline-start: -4px; color: var(--muted-foreground); gap: 6px; }
+.crew-decision-actions .crew-view-source:is(:focus-visible,:hover) { color: var(--foreground); }
+.crew-decision-actions .crew-view-source svg:last-child { width: 12px; margin-inline-start: -3px; }
+.crew-decision-actions button { transition: scale 150ms ease-out; }
+@media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+  .crew-decision-actions button:active:not(:focus-visible) { scale: .96; }
+}
+@container (max-width: 430px) {
+  .crew-question { margin-bottom: 5px; }
+  .crew-decision-actions { align-items: start; flex-direction: column; }
+  .crew-decision-actions > div { width: 100%; }
+  .crew-decision-actions > div button { flex: auto; }
+}
+@container (max-width: 335px) {
+  .crew-decision-header { flex-wrap: wrap; gap: 2px; }
+  .crew-source { order: 1; width: 100%; border: none; padding: 0; }
+}
+.crew-pane button:focus-visible, .crew-card button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.crew-footer .atom-status { flex-wrap: wrap; }
+html[data-mode="dark"] .crew-header { background: var(--surface-raised); }
+.crew-pane .managed-composer { flex-shrink: 0; }
+:is(.managed-composer, .conversation-footer:has(> .crew-footer)) .conversation-composer [data-composer-toolbar] {
+  flex-wrap: nowrap;
+  &::before { content: none; }
+  & .conversation-branch, & .conversation-machine-name { display: none; }
+  & .conversation-machine, & > .ml-auto { order: 0; flex-shrink: 0; }
+  & .conversation-machine { height: 28px; gap: 2px; }
+  & [data-composer-model] { flex: 0 1 auto; }
+}
+html[data-mode="light"] .crew-card .text-accent-command {
+  color: color-mix(in oklch, var(--accent-command) 62%, var(--foreground));
+}
+
+.crew-pane .spaces-document-content { padding: 32px 24px 80px; }
+.crew-pane .spaces-document-title { font-size: 24px; }
+.crew-pane .spaces-document-tools { padding-inline: 12px; }
+.crew-pane .spaces-rich-toolbar { flex-wrap: wrap; }
+.crew-pane iframe { border: 0; color-scheme: inherit; }
+.atom-message:has(figure, .group\/surface) { max-width: min(100%, 560px); }
+.crew-pane .spaces-rich-content ul[data-type="taskList"] li[data-checked] { display: flex; gap: 9px; align-items: baseline; padding: 0; }
+.crew-pane .spaces-rich-content li[data-checked] input { cursor: pointer; accent-color: var(--foreground); }
+.live-atom .atom-message > .atom-actions { left: auto; right: 0; }
+.live-atom .atom-message:has(figure, .group\/surface) > .atom-actions { right: -25px; }
+.live-atom .atom-message:has(figure, .group\/surface) { max-width: min(calc(100% - 26px), 560px); }
+
+.live-atom .atom-message:has(> .crew-result) { width: min(310px, calc(100% - 30px)); }
+.live-atom .atom-message:has(> .crew-result) > .atom-actions { right: -28px; }
+.crew-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: var(--card);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-card);
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.crew-result-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--muted-foreground);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.crew-result-icon[data-tone="done"] { color: var(--accent-add); }
+.crew-result-context {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+button.crew-result:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  button.crew-result:hover { background: color-mix(in srgb, var(--foreground) 5%, var(--card)); }
+  button.crew-result:hover > svg { color: var(--foreground); }
+}
+@media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+  button.crew-result { transition: scale 150ms ease-out; }
+  button.crew-result:active:not(:focus-visible) { scale: .96; }
+}

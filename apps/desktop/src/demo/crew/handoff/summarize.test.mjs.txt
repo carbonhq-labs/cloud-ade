@@ -1,0 +1,41 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import test from "node:test"
+import { fileURLToPath } from "node:url"
+import { summarize } from "../examples/summarize.mjs"
+
+const script = fileURLToPath(new URL("../examples/summarize.mjs", import.meta.url))
+
+test("summarize prints the bundled task as JSON", () => {
+  const output = JSON.parse(execFileSync(process.execPath, [script], { encoding: "utf8" }))
+  assert.deepEqual(output, {
+    goal: "Finish the retry fix in the HTTP client.",
+    next: "Review the staged diff and run the retry tests.",
+    messages: { total: 2, user: 1, assistant: 1 },
+    lastMessage: { role: "assistant", text: "The failing case is a 429 with Retry-After." },
+    services: ["openai", "anthropic", "github"],
+  })
+})
+
+test("summarize handles an empty transcript", () => {
+  const output = summarize({ goal: "Ship it.", messages: [], next: "", services: [] })
+  assert.deepEqual(output.messages, { total: 0, user: 0, assistant: 0 })
+  assert.equal(output.lastMessage, null)
+})
+
+test("summarize rejects invalid context and exits nonzero", (t) => {
+  assert.throws(() => summarize({ goal: "", messages: [], next: "", services: [] }), /goal/)
+  assert.throws(() => summarize({ goal: "x", messages: [{ role: "system", text: "" }], next: "", services: [] }), /role/)
+  assert.throws(() => summarize({ goal: "x", messages: [], next: "", services: ["Bad Name"] }), /services/)
+  const dir = mkdtempSync(join(tmpdir(), "handoff summarize-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, "bad.json")
+  writeFileSync(file, "{}")
+  const result = spawnSync(process.execPath, [script, file], { encoding: "utf8" })
+  assert.equal(result.status, 1)
+  assert.equal(result.stdout, "")
+  assert.match(result.stderr, /goal must be a nonempty string/)
+})

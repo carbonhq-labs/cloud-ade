@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
-import { act, type ReactNode } from "react";
+import { act, type ContextType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SessionIndexItem } from "@/types/events";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThreadList } from "./ThreadList";
+import { BoardOwnerContext } from "../board/BoardOwner";
+import { WorkspaceData } from "./data";
 
-vi.mock("./SessionCard", () => ({ OwnerAvatar: () => null }));
 vi.mock("./ThreadActivity", () => ({ ThreadActivity: () => null }));
 
 const threads = ["Release", "Review", "Build"].map((title, index) => ({
@@ -63,4 +64,29 @@ it("limits rows to the selected status and allows collapsing the group", () => {
   expect(host.querySelector(".managed-row")).toBeNull();
   click("section > button[aria-expanded=false]");
   expect(host.querySelector(".managed-title")?.textContent).toBe("Build");
+});
+
+it("uses the requester's photo or initials for each thread, even with a different Board owner", () => {
+  root = createRoot(host);
+  const scope = "team:me";
+  const data = {
+    userProfile: { name: "Ada", avatar: "ada.png" },
+    board: { organization: { scope }, people: [{ name: "Lin", handle: "lin", avatar: "lin.png" }] },
+    pool: { requesters: {
+      "1": { scope, name: "Lin", handle: "lin" },
+      "2": { scope: "other:me", name: "Lee", handle: "lin" },
+    } },
+  } as unknown as ContextType<typeof WorkspaceData>;
+  act(() => root.render(<TooltipProvider>
+    <BoardOwnerContext value={{ name: "Carbon", handle: "carbon", avatar: null }}>
+      <WorkspaceData value={data}>
+        <ThreadList threads={threads} projects={[]} start={vi.fn()} select={select} busy={() => false}
+          searchText={() => ""} actions={() => null} preview={() => null} meta={() => null}/>
+      </WorkspaceData>
+    </BoardOwnerContext>
+  </TooltipProvider>));
+  const avatars = [...host.querySelectorAll(".managed-row [role=img]")];
+  expect(avatars.map(el => el.getAttribute("aria-label"))).toEqual(["Ada", "Lin", "Lee"]);
+  expect(avatars.map(el => el.querySelector("img")?.getAttribute("src"))).toEqual(["ada.png", "lin.png", undefined]);
+  expect(avatars[2].textContent).toBe("L");
 });

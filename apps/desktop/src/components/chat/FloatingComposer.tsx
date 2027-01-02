@@ -1,7 +1,7 @@
 import { useTranslate } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChatBubbleOvalLeftIcon } from "@heroicons/react/16/solid";
-import { ChevronDown, MessageCircle, Minus } from "lucide-react";
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
+import { ChevronDown, Minus } from "lucide-react";
 
 import AgentIcon from "@/components/AgentIcon";
 import Orb from "@/components/Orb";
@@ -82,7 +82,7 @@ export default function FloatingComposer({
       {item ? (
         <AgentIcon harness={item.harness} server={serverOfPath(item.cwd)} className="pointer-events-none relative size-4 shrink-0 text-muted-foreground" />
       ) : (
-        <MessageCircle className="size-4 shrink-0 text-muted-foreground" />
+        <ThreadIcon className="size-4 shrink-0 text-muted-foreground" />
       )}
       {!item ? (
         <span className="ml-1 min-w-0 truncate text-ui font-medium">{tr("New Thread")}</span>
@@ -212,7 +212,7 @@ export function FloatingComposerCard({
             >
               {/* The hover fill sits inset from the rim, a disc inside the disc. */}
               <span className="flex size-full items-center justify-center rounded-full transition-colors group-hover:bg-foreground/12">
-                {canvas ? <ChatBubbleOvalLeftIcon className="size-[18px]" /> : <MessageCircle className="size-4" />}
+                <ThreadIcon className={canvas ? "size-[18px]" : "size-4"} />
               </span>
               {busy && (
                 <span data-composer-orb className="absolute -top-0.5 -right-0.5 flex rounded-full bg-background">

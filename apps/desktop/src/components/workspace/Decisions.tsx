@@ -2,11 +2,13 @@ import { useTranslate } from "@/lib/i18n";
 import { Popover } from "radix-ui";
 import { useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowDown, ChevronRight, ChevronUp, Square, X } from "lucide-react";
-import { PreviewNavigation, type PreviewThreadActionsProps } from "../WorkspacePreview";
+import { PreviewNavigation, useWorkspacePreview, type PreviewThreadActionsProps } from "../WorkspacePreview";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { ScrollingTitle } from "../sidebar/SessionHover";
 import { ThreadActivity } from "./ThreadActivity";
 import { WorkspaceData } from "./data";
+import { serverName } from "@/lib/servers";
+import { serverOfPath } from "@/lib/transport";
 import { sessionBranch } from "@/lib/pr";
 import type { PendingAsk } from "@/lib/transcript";
 import "./atom-conversation.css";
@@ -28,7 +30,7 @@ export function DecisionButton({ children, ...props }: ComponentProps<"button"> 
 }
 
 export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest, requests, reveal, onStop, children, minimize }: PreviewThreadActionsProps & {
-  requests: { key: string; ask: PendingAsk }[];
+  requests: { key: string; ask: PendingAsk; owner?: string }[];
   reveal: (key: string) => void;
   onStop?: () => void;
   children?: ReactNode;
@@ -40,7 +42,9 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
   const item = data?.items.find(t => t.sessionId === sessionId);
   const pr = item && data?.prFor(item.projectPath, sessionBranch(item));
   const running = [...agents.values()].filter(a => !a.done);
-  const threads = data?.atoms.some(atom => atom.sessionId === sessionId)
+  const ui = useWorkspacePreview();
+  const hasThreadCounts = !ui?.demo && !!ui?.AtomStatus;
+  const threads = !hasThreadCounts && data?.atoms.some(atom => atom.sessionId === sessionId)
     ? data.items.filter(t => t.parentSessionId === sessionId && !t.archived &&
         (data.status[t.sessionId] ?? t.status) === "in_progress")
     : [];
@@ -59,9 +63,13 @@ export function ConversationActions({ sessionId, agents, busy, onAgent, onLatest
         {requests.length > 1 ? <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="thread-chip thread-ask">{label}<ChevronUp size={12}/></DropdownMenuTrigger>
           <DropdownMenuContent side="top" className="max-h-72 w-72 overflow-auto rounded-2xl">
-            {requests.map(({key, ask}) => <DropdownMenuItem key={key} onSelect={() => reveal(key)}>
-              <span className="truncate">{decisionLabel(ask)}</span>
-            </DropdownMenuItem>)}
+            {requests.map(({key, ask, owner}) => {
+              const source = data?.items.find(t => t.sessionId === owner);
+              return <DropdownMenuItem key={key} className="grid gap-0.5" onSelect={() => reveal(key)}>
+                <span className="truncate">{decisionLabel(ask)}</span>
+                {source && <span className="truncate text-xs text-muted-foreground">{source.title} · {serverName(serverOfPath(source.cwd))}</span>}
+              </DropdownMenuItem>;
+            })}
           </DropdownMenuContent>
         </DropdownMenu> : first && <button className="thread-chip thread-ask" onClick={() => reveal(first.key)}>{label}</button>}
         {pr?.state === "OPEN" && pr.checksState === "RUNNING" &&

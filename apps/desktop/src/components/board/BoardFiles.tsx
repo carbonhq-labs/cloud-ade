@@ -1,7 +1,8 @@
+import { ThreadIcon } from "@/components/icons/ThreadIcon";
 import { useTranslate } from "@/lib/i18n";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 import {
-  Atom as AtomIcon, Boxes, CircleDot, File as FileIcon, FileText, LoaderCircle, MessageSquare, MessagesSquare, PenTool, Plug, X,
+  Atom as AtomIcon, Boxes, CircleDot, File as FileIcon, FileText, LoaderCircle, PenTool, Plug, X,
 } from "lucide-react";
 
 import { ClipboardCheckGlyph18 } from "@/components/icons/nucleo";
@@ -76,11 +77,11 @@ const REFERENCE_ICONS: Record<ReferenceKind, Icon> = {
   page: FileText,
   issue: CircleDot,
   task: ClipboardCheckGlyph18 as Icon,
-  thread: MessagesSquare,
+  thread: ThreadIcon,
   canvas: PenTool,
   mcp: Plug,
   skill: Boxes,
-  session: MessageSquare,
+  session: ThreadIcon,
   atom: AtomIcon,
 };
 
