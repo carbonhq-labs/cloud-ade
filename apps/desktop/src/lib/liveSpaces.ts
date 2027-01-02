@@ -1,6 +1,6 @@
 import { invoke, LOCAL, listen, type ServerId } from "@/lib/transport";
 import { workspaceOf } from "@/lib/spaceSession";
-import { pageVersion } from "../../../cloud/pageForm.mjs";
+import { pageVersion, type ItemForm } from "../../../cloud/pageForm.mjs";
 
 /// Somebody with the item open. The service fills in who they are; `state` is what they show of themselves.
 export type Present = { seat: string; user: string; name: string; agent?: string; state: Rec | null };
@@ -10,7 +10,7 @@ export const colorOf = (user: string) => COLORS[[...user].reduce((sum, letter) =
 export const nameOf = (person: Present) => (person.agent ? `${person.agent} (${person.name})` : person.name);
 /// What the service says to one open editor.
 export type Said =
-  | { t: "room"; epoch: string; form: "rich" | "source"; same: boolean; state: string; vector: string; revision: number; you: Omit<Present, "state">; people: Present[] }
+  | { t: "room"; epoch: string; form: ItemForm; same: boolean; state: string; vector: string; revision: number; you: Omit<Present, "state">; people: Present[] }
   | { t: "edit"; epoch: string; update: string; by?: string }
   | ({ t: "here" } & Present)
   | { t: "gone"; seat: string }

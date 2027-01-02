@@ -262,8 +262,9 @@ test("one edit cannot hold up the service", async t => {
   ].entries()) {
     mine.say("edit", { epoch: mine.epoch, count: i + 1, ops });
     await until("answered", () => answers().length > i);
+    const from = mine.heard.length;
     mine.enter();
-    await until("back", () => mine.heard.at(-1).t === "room");
+    await until("back", () => mine.heard.slice(from).some(m => m.t === "room"));
   }
   assert.equal(answers()[0].t, "ack");
   assert.equal(answers()[1].t, "refused");

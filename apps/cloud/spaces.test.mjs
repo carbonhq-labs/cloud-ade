@@ -230,6 +230,7 @@ test("search, favorites, repeated creates and invalid content", async t => {
   assert.equal((await f.owner.ask("list")).items[0].favorite, false);
   await mia.ask("create", { kind: "page", title: "Big", body: "x".repeat(256 * 1024 + 1) }, 413);
   await mia.ask("create", { kind: "slides", title: "Bad", body: "{}" }, 400);
+  await mia.ask("create", { kind: "slides", title: "Deep", body: `{"slides":[],"x":${"[".repeat(5000)}${"]".repeat(5000)}}` }, 400);
   await mia.ask("create", { kind: "canvas", title: "Bad", body: '{"version":1}' }, 400);
   await mia.ask("create", { kind: "canvas", title: "Good", body: '{"version":2,"document":{"pages":[]}}' });
   await mia.ask("create", { kind: "folder", title: "No" }, 400);

@@ -63,7 +63,7 @@ export function liveRooms(library, identify, timing = {}) {
       // Asked each time: having a room is not being let into it.
       const item = await library.open(workspace, user, id);
       if (!rooms.has(key)) {
-        const Kind = item.kind === "page" ? PageRoom : DocumentRoom;
+        const Kind = item.kind === "canvas" ? DocumentRoom : PageRoom;
         // Everything open is in memory, and a canvas can be megabytes.
         const open = held => held.reduce((sum, room) => sum + (room.weight ?? room.known.body.length), item.body.length);
         const all = [...rooms.values()];

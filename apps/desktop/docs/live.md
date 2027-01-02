@@ -1,6 +1,6 @@
 # Live editing
 
-Items at the Workspace level of Spaces are edited together (#450). Pages and canvases do this today, slides come next. Personal items have one owner and none of this.
+Items at the Workspace level of Spaces are edited together (#450). Pages, slides and canvases do. Personal items have one owner and none of this.
 
 ## The room
 
@@ -42,13 +42,40 @@ Items at the Workspace level of Spaces are edited together (#450). Pages and can
 
 ## Who is here
 
-Everyone on the page is drawn in its bar, the reader first. The room tells each window who it is (`you`). Clicking somebody follows their view, which travels as the block at the top of their window and how far into it, since two windows wrap text differently. Scrolling or typing stops it. An agent has no view, so it is followed by where it last wrote. `carbon pages --workspace` names the agent behind an edit, and it stays in the room for a while after one.
+Everyone on the page is drawn in its bar, the reader first. The room tells each window who it is (`you`). Clicking somebody follows their view, which travels as the block at the top of their window and how far into it, since two windows wrap text differently. Scrolling or typing stops it. Following somebody who follows leads to whoever that one follows, and a circle stands still (`leadOf`), or two windows would swap places for ever. An agent has no view, so it is followed by where it last wrote. `carbon pages --workspace` names the agent behind an edit, and it stays in the room for a while after one.
 
 ## Offline, the latest wins
 
 After a break of more than ten seconds, or in a room with another epoch, the two sides are joined by paragraph. Where both changed the same one, **the version written last is shown and nobody is asked**. The other goes into the page's history first. When a paragraph was written is kept beside the draft, and by the service from its versions, with the two clocks compared.
 
 A room that cannot be reached is gone round: after 12 seconds the same text goes to `catchUp` over HTTP. It carries the seat and how many of its edits the base holds. Where the room took more than that, the service only answers how many (`held`), and the app asks again from there. Without it, the start of a sentence that did arrive is added beside the whole of it.
+
+## Slides
+
+**A deck is a third form of the page rooms**, `deck` ([deckForm.mjs](../../cloud/deckForm.mjs)), so drafts, catching up, history and agents are the page's own. [itemText.mjs](../../cloud/itemText.mjs) says how each kind of item is joined. The saved JSON stays the document.
+
+- **A list whose items have ids is a map, never a Yjs array**, with each item's place beside it (`\0list`, `\0at`). A slide moved in an array is a deletion and a copy, and loses what somebody types in it meanwhile. Keys that start with `\0` are the document's own.
+- **What people write is joined by letter, and everything else is a choice** (`WORDS` in [deckText.mjs](../../cloud/deckText.mjs)). A new text field of the format belongs in that list, or the last person to type in it replaces the others' words.
+- **Two slides, blocks or shapes anywhere in a deck with one id make the editor refuse every edit.** It counts its ids up, so two people who add a slide at once both make `slide-4`. So what is added in the app gets an id nobody else can give (`coined`), with what points at it (`POINTERS`, by name, since a layout may be spelled like an id). In the shared document one id is therefore one thing, and a block there twice was moved by two people at once: it shows once. An agent's deck keeps its own ids, and only one that is taken changes.
+- **A block that moves to another list is joined where it went** (`rehomed`), with what others wrote in it where it was. Joined list by list, a move is a deletion and a copy, and the words are lost. One gap is left: letters typed in the moment before somebody's move of that block arrives.
+- **A slide holds its content by itself, by region (`start`, `top:end`) or as a list of blocks, and never two of those.** Where two people each pick another, all of it becomes blocks (`arranged`). A region holds a block like a list does, so every rule for blocks asks `isRegion` too. Left out, a valid deck lost the lines to such a block on opening.
+- **Each slide holds its title, notes, blocks, shapes and look from the start, out of sight while they are empty** (`PARTS`), and the deck its sources, speakers and look. Put in when first used, two people's first blocks would each replace the other's.
+- **A block holds one kind of content**, so one that two people turn into different things becomes one of the two. A mix of both is a deck the editor won't edit.
+- **What points at something somebody else deleted goes with it** (`sound`): a line to a block, a shape held by one, a citation, an empty group.
+- **A list without ids is matched by what became of each item** (`matched`), never by position. By position, a bullet nobody touched disappears when one person moves a bullet and another writes in one.
+- **Nothing here may take time that grows with the square of the deck.** The API is one process, and a 58 KB deck once held everyone up for ten seconds.
+
+**The slide editor is not ours and holds a deck of its own**, so [liveDeck.ts](../src/lib/liveDeck.ts) stands between it and the `LivePage`.
+
+- **Each change is measured from `typed`**, the deck as the editor would report it with nothing new done, never from the deck everyone has. Measured from that one, an edit takes out whatever arrived since.
+- **The editor drops a field that is open when the text or the place under it changes.** So others' changes go in around it, others' letters go into the field itself, and where its place would move everything waits until the edit ends.
+- **The editor keeps the ids it gave as long as it is open** (`aliases`), and the deck has others for those. Renamed under it, it loses which slide is open, and the next letters land in the other person's. So what tells others where somebody is reads `SharedDeck.deck`, never the editor's own.
+- **Others' changes wait during a press, a drag, an open menu and an upload** (`busy`). The editor knows a slide in those by its number or by the whole deck, so Delete in a menu took out another slide, and an upload was refused.
+- **The selection is put back by id**, since the editor keeps it by place, where another block may stand by then.
+- **A deck that is broken already takes any edit that leaves it no worse** (`mending`). The editor itself refuses all of them, and nobody could mend it.
+- **Undo is the document's**, put over the editor's own, so it takes back only what was done here. Something moved to another list is another copy of it in the document, and undo would drop that copy with what others wrote in it since. So each such step keeps the deck from before and after it, and `step` puts the rest right once undo is done. It starts over after a long break, as the document does.
+
+Each window shows the slide it is on and what is selected there, by id, as both move. [deckPeople.ts](../src/components/spaces/deckPeople.ts) draws people on the thumbnails and outlines around their selection. Following somebody goes to their slide, as soon as this editor shows it, and a click or a key ends it. An agent is on the slide it last changed.
 
 ## Canvases
 

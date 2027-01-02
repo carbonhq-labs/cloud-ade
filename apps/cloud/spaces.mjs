@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mergeLatest, mergeMarkdown, noteWritten, pick } from "./documentMerge.mjs";
+import { readable } from "./canvasShape.mjs";
+import { pick } from "./documentMerge.mjs";
+import { textOf } from "./itemText.mjs";
 import { field, now, Refusal, requireThat } from "./plans.mjs";
 
 /** What a workspace shares in Spaces: pages, slides, images, videos and canvases, with the files they hold. */
@@ -65,7 +67,7 @@ function content(kind, value, most = limits[kind]) {
   let document;
   try { document = JSON.parse(value); } catch { throw new Refusal(400, "Invalid document."); }
   requireThat(document && typeof document === "object" && !Array.isArray(document) &&
-    (kind === "slides" ? Array.isArray(document.slides) : document.version === 2 && document.document), "Invalid document.");
+    (kind === "slides" ? Array.isArray(document.slides) && readable(document, 96) : document.version === 2 && document.document), "Invalid document.");
   return value;
 }
 
@@ -158,36 +160,38 @@ export function spaces(store, blobs, verify = store.paid) {
     await snapshot(c, row.id);
   }
 
-  /** An agent's edit of a Page that moved on meanwhile, joined with it. Null where both changed the same paragraph. */
+  /** An agent's edit of a page or deck that moved on meanwhile, joined with it. Null where both changed the same thing. */
   async function joined(c, row, data) {
-    if (row.kind !== "page" || typeof data.body !== "string" || !Number.isSafeInteger(data.revision)) return null;
+    if (!versioned.has(row.kind) || typeof data.body !== "string" || !Number.isSafeInteger(data.revision)) return null;
     const base = live?.past(c.workspace, row.id, data.revision) ??
       await one("SELECT title,body FROM space_versions WHERE workspace=? AND item=? AND revision=?", c.workspace, row.id, data.revision);
     const title = base && pick(base.title, data.title ?? base.title, row.title);
-    const body = title && mergeMarkdown(base.body, content(row.kind, data.body), row.body);
+    const body = title && textOf(row.kind).merge(base.body, content(row.kind, data.body), row.body);
     return body === null || !title ? null : { title: title.value, body };
   }
 
-  /** What was written offline, where the paragraph written last stays. The other is in the history first. */
+  /** What was written offline, where what was written last stays. The other is in the history first. */
   async function catchUp(c, row, data) {
-    requireThat(row.kind === "page", "Only pages can catch up.");
+    requireThat(versioned.has(row.kind), "Only pages and slides can catch up.");
+    const joins = textOf(row.kind);
     const { base, written, titleAt } = data;
-    requireThat(base && typeof base.title === "string" && typeof base.body === "string" && base.body.length <= limits.page &&
+    requireThat(base && typeof base.title === "string" && typeof base.body === "string" &&
       Number.isSafeInteger(data.revision) && Number.isFinite(data.now) && Array.isArray(written) && written.length <= 20000 &&
       written.every(entry => Array.isArray(entry) && typeof entry[0] === "string" && Number.isFinite(entry[1])), "Check the saved draft.");
     // Cut like a room cuts it, or a long title would hold the whole page back.
     const title = titled(data.title);
     const body = content(row.kind, data.body);
+    content(row.kind, base.body);
     const ahead = Date.now() - data.now;
     const at = time => Math.min(Date.now(), time + ahead);
     const theirBody = row.body;
-    const whole = mergeMarkdown(base.body, body, theirBody);
+    const whole = joins.merge(base.body, body, theirBody);
     const mine = new Map(written.map(([text, time]) => [text, at(time)]));
     const theirs = new Map();
     let before = base.body;
     for (const version of await all(`SELECT body,created FROM space_versions WHERE workspace=? AND item=? AND revision>? ORDER BY revision`,
       c.workspace, row.id, data.revision)) {
-      noteWritten(theirs, before, version.body, Date.parse(version.created));
+      joins.noteWritten(theirs, before, version.body, Date.parse(version.created));
       before = version.body;
     }
     for (const [text, time] of live?.written(c.workspace, row.id) ?? []) if (theirs.has(text)) theirs.set(text, time);
@@ -198,7 +202,7 @@ export function spaces(store, blobs, verify = store.paid) {
       await run("UPDATE space_state SET revision=revision+1 WHERE workspace=?", c.workspace);
       row = await item(c, row.id);
     }
-    await change(c, row, { title: name, body: whole ?? mergeLatest(base.body, body, theirBody, { mine, theirs }) });
+    await change(c, row, { title: name, body: whole ?? joins.mergeLatest(base.body, body, theirBody, { mine, theirs }) });
   }
 
   /**
@@ -228,7 +232,7 @@ export function spaces(store, blobs, verify = store.paid) {
   /** The item somebody opens live. Refuses whoever may not be there. */
   async function open(workspace, user, id) {
     const row = await item(await enter(workspace, user.id, false), id);
-    requireThat(row.kind === "page" || row.kind === "canvas", "This can’t be edited live yet.");
+    requireThat(versioned.has(row.kind) || row.kind === "canvas", "This can’t be edited live.");
     requireThat(!row.trashed, "Restore this item before editing it.", 409);
     if (row.kind === "canvas") content(row.kind, row.body, liveCanvas);
     return { kind: row.kind, revision: row.revision, title: row.title, body: row.body };

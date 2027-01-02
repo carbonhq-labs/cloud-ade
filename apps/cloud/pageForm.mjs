@@ -1,4 +1,4 @@
-/** Raise this with any change to what `pageExtensions` lists: a room drops what one side's schema lacks. */
+/** Raise this with any change to what `pageExtensions` lists, since a room drops what one side's schema lacks, or to how `deckForm.mjs` holds a deck. */
 export const pageVersion = 1;
 /** Converting a longer page at every save would hold up the whole service. */
 export const richLimit = 60_000;

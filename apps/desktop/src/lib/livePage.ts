@@ -1,8 +1,12 @@
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { colorOf, nameOf, type Line, type Present, type Rec, type Said } from "@/lib/liveSpaces";
-import { keepWritten, mergeLatest, mergeTyped, noteWritten, pick, type Written } from "@/lib/mergeDocument";
-import { formOf, readPage, writePage, writeText, type PageForm } from "../../../cloud/pageFormat.mjs";
+import { pick, type Written } from "@/lib/mergeDocument";
+import { readDeck, slideOf, writeDeck } from "../../../cloud/deckForm.mjs";
+import { carry, rehouses, type Deck } from "../../../cloud/deckText.mjs";
+import { same } from "../../../cloud/jsonPatch.mjs";
+import { textOf } from "../../../cloud/itemText.mjs";
+import { readPage, writePage, writeText, type ItemForm } from "../../../cloud/pageFormat.mjs";
 
 export type PageText = { title: string; markdown: string };
 /// A text the service is known to have, and the version it is.
@@ -28,6 +32,9 @@ const OUT_OF_REACH = "Carbon can’t reach the workspace. Check your connection 
 const ROOM = "room";
 const KNOWN = "known";
 export const TYPED = "typed";
+/// What undo leaves to put right is no step of its own.
+const MENDED = "mended";
+const MOVED = "moved";
 /// A break longer than this is settled by paragraph, the latest staying, rather than letter by letter.
 const BRIEF = 10_000;
 /// The longest a draft waits to be kept while somebody types without a pause.
@@ -37,8 +44,8 @@ const encode = (bytes: Uint8Array) => { let text = ""; for (let i = 0; i < bytes
 const decode = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
 
 /// A text as a document of this form spells it.
-function respell(markdown: string, form: PageForm) {
-  if (form === "source" || formOf(markdown) !== form) return markdown;
+function respell(markdown: string, form: ItemForm) {
+  if (form === "source") return markdown;
   const doc = new Y.Doc();
   writePage(doc, form, markdown);
   const text = readPage(doc, form);
@@ -54,11 +61,11 @@ function cursorOf(person: Present) {
   return cursor && place(cursor.anchor) && place(cursor.head) ? cursor : null;
 }
 
-/// One open page of a workspace: the document everyone shares, and what of it is still only here. Editors
+/// One open page or deck of a workspace: the document everyone shares, and what of it is still only here. Editors
 /// bind to `doc`, which is another one after each `generation`.
 export class LivePage {
   doc!: Y.Doc;
-  form!: PageForm;
+  form!: ItemForm;
   awareness!: Awareness;
   generation = 0;
   /// Rises with anything a view may draw.
@@ -68,6 +75,8 @@ export class LivePage {
   you: Omit<Present, "state"> | null = null;
   /// The source field's text. Kept as typed, since the rich form would respell it under the caret.
   source = "";
+  /// Takes back what was done here in a deck, and nobody else's. A page's editor has its own.
+  history: Y.UndoManager | null = null;
   readonly seat = crypto.randomUUID();
   private epoch: string | null = null;
   private respelled = { text: "", as: "" };
@@ -100,12 +109,13 @@ export class LivePage {
   private readonly numbers = new Map<string, number>();
   private timers: Partial<Record<"publish" | "source" | "presence" | "offline" | "retry" | "rest", ReturnType<typeof setTimeout>>> = {};
   private readonly listeners = new Set<() => void>();
+  private slides: Deck | null = null;
 
-  constructor(private readonly id: string, private readonly line: Line, private readonly host: LiveHost, base: PageBase, kept: Unsent | null) {
+  constructor(private readonly id: string, private readonly line: Line, private readonly host: LiveHost, base: PageBase, kept: Unsent | null, private readonly joins = textOf("page")) {
     this.saved = this.common = kept?.base ?? base;
     this.last = kept ?? base;
     if (kept) { this.written = new Map(kept.written); this.titleAt = kept.titleAt; this.count = 1; this.downSince = 0; }
-    this.begin(formOf(this.last.markdown), this.last);
+    this.begin(this.joins.formOf(this.last.markdown), this.last);
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -147,7 +157,7 @@ export class LivePage {
   }
 
   /// Takes up a new document, made from a text or sent by the room.
-  private begin(form: PageForm, page: PageText, doc?: Y.Doc) {
+  private begin(form: ItemForm, page: PageText, doc?: Y.Doc) {
     // Read before the document it comes from goes.
     void this.base;
     this.awareness?.destroy();
@@ -157,10 +167,14 @@ export class LivePage {
     this.sent = [];
     this.moved = false;
     this.form = form;
+    this.slides = null;
+    this.history?.destroy();
     this.doc = doc ?? new Y.Doc();
     if (doc) { this.known = new Y.Doc(); Y.applyUpdate(this.known, Y.encodeStateAsUpdate(doc)); }
     if (!doc) this.fill(page);
     this.respelled = { text: readPage(this.doc, form), as: page.markdown };
+    // One step per edit of the slide editor, which says where each ends.
+    this.history = form === "deck" ? new Y.UndoManager([this.doc.getMap("deck"), this.doc.getMap("meta")], { trackedOrigins: new Set([TYPED]), captureTimeout: 1e9 }) : null;
     this.awareness = new Awareness(this.doc);
     this.awareness.setLocalState({});
     this.awareness.on("update", (_: unknown, origin: unknown) => { if (origin === "local") this.show({ cursor: this.awareness.getLocalState()?.cursor ?? null }); });
@@ -180,6 +194,7 @@ export class LivePage {
 
   private updated(update: Uint8Array, origin: unknown) {
     const here = origin !== ROOM && origin !== KNOWN;
+    this.slides = null;
     if (here) {
       this.count++;
       if (this.known) this.sent.push({ count: this.count, update });
@@ -190,6 +205,7 @@ export class LivePage {
     }
     // The source field has to hold others' words before its next key, or that key would take them out.
     if (!here && this.form === "source" && this.unwritten === null) { this.follow(); this.notify(); }
+    if (!here && this.form === "deck") this.notify();
     // The title is drawn from what this publishes, and a field that lags its own keys loses the caret.
     if (this.title() !== this.last.title) {
       if (here) this.titleAt = Date.now();
@@ -207,7 +223,7 @@ export class LivePage {
       this.timers.publish = undefined;
       this.unpublished = null;
       const markdown = this.unwritten ?? this.text();
-      if (this.unsent) keepWritten(noteWritten(this.written, this.last.markdown, markdown, Date.now()), this.base.markdown, markdown);
+      if (this.unsent) this.joins.keepWritten(this.joins.noteWritten(this.written, this.last.markdown, markdown, Date.now()), this.base.markdown, markdown);
       this.last = { title: this.title(), markdown };
       if (!this.unsent) this.settled();
       if (this.unwritten === null) this.follow();
@@ -234,7 +250,7 @@ export class LivePage {
     this.source = text;
     // Others' words stay out of a field whose input method is still choosing a letter.
     if (this.composing) { this.unwritten = text; return this.notify(); }
-    const direct = this.form === "source" && formOf(text) === "source";
+    const direct = this.form === "source" && this.joins.formOf(text) === "source";
     if (direct && this.unwritten === null && this.text() === this.seen) {
       this.doc.transact(() => writeText(this.doc.getText("source"), text), TYPED);
       this.seen = text;
@@ -263,7 +279,7 @@ export class LivePage {
     this.unwritten = null;
     const now = this.text();
     if (now !== this.seen) this.source = text = this.around(this.seen, text, now);
-    if (formOf(text) === this.form) {
+    if (this.joins.formOf(text) === this.form) {
       writePage(this.doc, this.form, text, TYPED);
       this.seen = this.text();
       this.publish();
@@ -273,11 +289,11 @@ export class LivePage {
     this.count++;
     const title = this.title();
     if (this.state === "in") this.common = { title, markdown: now };
-    noteWritten(this.written, this.last.markdown, text, Date.now());
+    this.joins.noteWritten(this.written, this.last.markdown, text, Date.now());
     this.last = { title, markdown: text };
     this.epoch = null;
     this.state = "away";
-    this.begin(formOf(text), this.last);
+    this.begin(this.joins.formOf(text), this.last);
     this.publish();
     this.enter();
   }
@@ -290,7 +306,41 @@ export class LivePage {
   }
   /// What was typed here since `from`, put into another text. What was typed stays.
   private around(from: string, mine: string, theirs: string) {
-    return mergeTyped(from, mine, theirs) ?? mergeLatest(from, mine, theirs, { mine: noteWritten(new Map(), from, mine, Date.now()), theirs: new Map() });
+    return this.joins.mergeTyped(from, mine, theirs) ?? this.joins.mergeLatest(from, mine, theirs, { mine: this.joins.noteWritten(new Map(), from, mine, Date.now()), theirs: new Map() });
+  }
+
+  // ── the slides ──
+
+  deck(): Deck { return (this.slides ??= readDeck(this.doc)); }
+  /// Puts a change made in the slide editor into the deck. `from` is what that editor held before it.
+  /// Answers what it added by the ids that has now, and what that editor holds with them.
+  changeDeck(from: Deck, to: Deck) {
+    const before = this.deck();
+    const { deck: next, ...told } = carry(from, to, before);
+    const moved = !!this.history && rehouses(before, next);
+    if (moved) this.history!.stopCapturing();
+    this.doc.transact(() => {
+      writeDeck(this.doc, next);
+      const name = typeof next.name === "string" ? next.name.trim() : "";
+      if (from.name !== to.name && name && name !== this.title()) this.doc.getMap("meta").set("title", name);
+    }, TYPED);
+    if (moved) { this.history!.undoStack.at(-1)?.meta.set(MOVED, [before, this.deck()]); this.history!.stopCapturing(); }
+    return told;
+  }
+  /// Takes back what was done here last, or does it again. In the document something moved is another copy of it, and
+  /// with that copy would go what others wrote in it since.
+  step(way: "undo" | "redo"): boolean {
+    const { history } = this;
+    const now = this.deck();
+    const done = history?.[way]();
+    if (!history || !done) return false;
+    const moved = done.meta.get(MOVED) as [Deck, Deck] | undefined;
+    if (!moved) return true;
+    (way === "undo" ? history.redoStack : history.undoStack).at(-1)?.meta.set(MOVED, moved);
+    const [from, to] = way === "undo" ? [moved[1], moved[0]] : moved;
+    const { deck } = carry(from, to, now, true);
+    if (!same(deck, this.deck())) this.doc.transact(() => writeDeck(this.doc, deck), MENDED);
+    return true;
   }
 
   // ── the room ──
@@ -343,6 +393,7 @@ export class LivePage {
     this.doc.destroy();
     this.known?.destroy();
     this.known = null;
+    this.history?.destroy();
   }
 
   /// Hands over every key, and waits a while for the service to confirm them.
@@ -359,7 +410,7 @@ export class LivePage {
   refreshed(page: PageBase) {
     if (this.state !== "away" || this.unsent || page.revision <= this.saved.revision) return;
     this.epoch = null;
-    this.begin(formOf(page.markdown), page);
+    this.begin(this.joins.formOf(page.markdown), page);
     this.saved = this.common = page;
     this.last = { title: page.title, markdown: page.markdown };
     this.publish();
@@ -422,9 +473,9 @@ export class LivePage {
       this.confirmed = count;
       this.epoch = null;
       const next = typed ? this.join(unsent, { title, markdown }, saved) : { title: saved.title, markdown: saved.markdown };
-      this.written = typed ? noteWritten(new Map(), saved.markdown, next.markdown, Date.now()) : new Map();
+      this.written = typed ? this.joins.noteWritten(new Map(), saved.markdown, next.markdown, Date.now()) : new Map();
       this.last = next;
-      this.begin(formOf(next.markdown), next);
+      this.begin(this.joins.formOf(next.markdown), next);
       this.saved = this.common = saved;
       // No break any more: what was typed during the call goes the short way.
       this.downSince = Date.now();
@@ -501,7 +552,7 @@ export class LivePage {
       const doc = new Y.Doc();
       Y.applyUpdate(doc, state, ROOM);
       const spelled = readPage(doc, room.form);
-      const theirs = { title: String(doc.getMap("meta").get("title") ?? ""), markdown: spelled === respell(this.base.markdown, room.form) ? this.base.markdown : spelled };
+      const theirs = { title: String(doc.getMap("meta").get("title") ?? ""), markdown: spelled === (this.joins.formOf(this.base.markdown) === room.form ? respell(this.base.markdown, room.form) : this.base.markdown) ? this.base.markdown : spelled };
       const mine = { title: this.title(), markdown: this.text() };
       if (this.unsent && !this.common) {
         // The room may have some of these words already, which only the service can tell apart.
@@ -510,7 +561,7 @@ export class LivePage {
         return void this.catchUp();
       }
       const next = this.unsent ? this.join(this.common!, mine, theirs) : theirs;
-      if (this.unsent && formOf(next.markdown) !== room.form) {
+      if (this.unsent && this.joins.formOf(next.markdown) !== room.form) {
         // The room answers with a reset, once its document has the form this text needs.
         doc.destroy();
         this.asked = next;
@@ -556,6 +607,11 @@ export class LivePage {
     if (agent) {
       // An agent holds no caret, so it is drawn where it last wrote.
       this.doc.once("afterTransaction", (transaction: Y.Transaction) => {
+        if (this.form === "deck") {
+          const slide = slideOf(this.doc, transaction.changed);
+          if (slide) agent.state = { slide };
+          return;
+        }
         const text = [...transaction.changed.keys()].reverse().find((type) => type instanceof Y.Text && type._length > 0);
         if (!text) return;
         const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(text, text._length));
