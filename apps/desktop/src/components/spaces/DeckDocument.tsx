@@ -23,7 +23,7 @@ import ItemMenu, { type ItemAction } from "./ItemMenu";
 import { documentActions } from "./workspaceActions";
 import DeckCover from "./DeckCover";
 import { drawDeckPeople, shownOf, slideOfSeat } from "./deckPeople";
-import { FollowFrame, PeopleHere, peopleOf, useFollowed, useLive } from "./LivePeople";
+import { FollowFrame, PeopleHere, peopleOf, useFollowed, useLead, useLive } from "./LivePeople";
 
 function commitEditor(editor: OpfEditor | null) {
   if (!editor?.commit()) return false;
@@ -158,10 +158,13 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
         imageResolver,
         onAddAsset: async ({ file }) => {
           if (!(file instanceof File)) throw new Error(tr("Choose an image file."));
-          const asset = await uploadSpaceAsset(target, file, () => {});
-          previews.current.set(asset.url, await imagePreview(file, asset));
-          images.current = [...images.current, asset];
-          return asset.url;
+          const upload = async () => {
+            const asset = await uploadSpaceAsset(target, file, () => {});
+            previews.current.set(asset.url, await imagePreview(file, asset));
+            images.current = [...images.current, asset];
+            return asset.url;
+          };
+          return shared ? shared.uploading(upload) : upload();
         },
         onChange: ({ document }) => {
           if (stopped || readOnly || shared || taking.current) return;
@@ -259,7 +262,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
   }, [active, source, snapshot, draft?.pending, live, joining]);
 
   useEffect(() => { redraw.current?.people(); }, [live?.version, ready]);
-  const seat = leader?.seats.at(-1);
+  const seat = useLead(live, leader);
   const at = seat?.state?.slide;
   useEffect(() => {
     const editor = handle.current;

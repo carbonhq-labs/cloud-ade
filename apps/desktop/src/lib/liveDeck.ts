@@ -8,6 +8,9 @@ import { same } from "../../../cloud/jsonPatch.mjs";
 
 const TYPING_MS = 80;
 const OTHERS_MS = 100;
+/// The longest reading a chosen file takes before its upload begins.
+const READING_MS = 1000;
+const CATALOGS = { catalogs: [gallery] };
 
 type Rec = Record<string, unknown>;
 const idAt = (list: unknown[], index: number) => { const id = (list[index] as Rec | null | undefined)?.id; return typeof id === "string" ? id : null; };
@@ -67,6 +70,27 @@ function withValue(deck: Deck, path: string, value: unknown): Deck {
   return put(deck, path.split(".")) as Deck;
 }
 
+const faults = ({ validation }: EditorSession) => validation.findings.filter(({ severity }) => severity === "error").length;
+/// The editor refuses every edit of a deck that is broken already, so nobody could mend one. Those that leave it no worse are let through.
+function mending(session: EditorSession): PropertyDescriptorMap {
+  type Edits = Pick<EditorSession, "set" | "applyPatch">;
+  const own: Edits = { set: session.set.bind(session), applyPatch: session.applyPatch.bind(session) };
+  const attempt = (edit: (on: Edits, loose?: Rec) => unknown) => {
+    try { return edit(own); }
+    catch (error) {
+      if (session.validation.valid || (error as { code?: unknown }).code !== "invalid-opf-edit") throw error;
+      const trial = createEditorSession(session.presentation, CATALOGS);
+      const loose = { rejectInvalid: false };
+      edit(trial, loose);
+      if (faults(trial) > faults(session)) throw error;
+      return edit(own, loose);
+    }
+  };
+  const set: Edits["set"] = (path, value, meta) => attempt((on, loose) => on.set(path, value, { ...meta, ...loose })) as ReturnType<Edits["set"]>;
+  const applyPatch: Edits["applyPatch"] = (ops, meta, options) => attempt((on, loose) => on.applyPatch(ops, { ...meta, ...loose }, options)) as ReturnType<Edits["applyPatch"]>;
+  return { set: { value: set }, applyPatch: { value: applyPatch } };
+}
+
 /// What the slide editor needs to be one of several on the same deck. Undo takes back only what was done here.
 export class SharedDeck {
   readonly session: EditorSession;
@@ -78,14 +102,20 @@ export class SharedDeck {
   private names: Names[] = [];
   /// What undo held when the open edit began.
   private began: { history: LivePage["history"]; steps: number } | null = null;
-  private composing = false;
+  /// The field an input method is writing in. One that closes meanwhile may never say it ended.
+  private composing: Node | null = null;
+  private pressed = false;
+  private uploads = 0;
+  private reading = 0;
+  /// How long the last redraw with others' changes took. A long deck is drawn less often, or nothing else gets a turn.
+  private cost = 0;
   private stopped = false;
   private timers: { typing?: ReturnType<typeof setTimeout>; others?: ReturnType<typeof setTimeout> } = {};
   private readonly ends: (() => void)[] = [];
 
   constructor(private readonly live: LivePage) {
     this.typed = live.deck();
-    this.session = this.ownHistory(createEditorSession(this.typed, { catalogs: [gallery], rejectInvalid: true }));
+    this.session = this.ownHistory(createEditorSession(this.typed, { ...CATALOGS, rejectInvalid: true }));
     // Heard before any part of the editor, which asks at once whether there is something to undo.
     this.ends.push(this.session.subscribe((event) => {
       if (event.type !== "patch") return;
@@ -99,11 +129,37 @@ export class SharedDeck {
 
   attach(editor: OpfEditor) {
     this.editor = editor;
-    const compose = (event: Event) => { this.composing = event.type === "compositionstart"; if (!this.composing) this.soon(0); };
-    for (const kind of ["compositionstart", "compositionend"]) {
-      editor.root.addEventListener(kind, compose);
-      this.ends.push(() => editor.root.removeEventListener(kind, compose));
-    }
+    const hear = (on: EventTarget, kinds: string[], heard: (event: Event) => void) => {
+      for (const kind of kinds) {
+        on.addEventListener(kind, heard, true);
+        this.ends.push(() => on.removeEventListener(kind, heard, true));
+      }
+    };
+    hear(editor.root, ["compositionstart", "compositionend"], (event) => {
+      this.composing = event.type === "compositionstart" ? event.target as Node : null;
+      if (!this.composing) this.soon(0);
+    });
+    hear(editor.root, ["change"], ({ target }) => { if ((target as HTMLInputElement).type === "file") this.reading = Date.now() + READING_MS; });
+    hear(editor.root.ownerDocument ?? editor.root, ["pointerdown", "pointermove", "pointerup", "pointercancel"], (event) => {
+      // The end of a press outside the window may never be heard, only that the next move has no button down.
+      const pressed = event.type === "pointerdown" || (this.pressed && event.type === "pointermove" && (event as PointerEvent).buttons > 0);
+      if (this.pressed && !pressed) this.soon(0);
+      this.pressed = pressed;
+    });
+  }
+
+  /// The editor drops an upload when the deck changed since the file was chosen.
+  async uploading<T>(upload: () => Promise<T>): Promise<T> {
+    this.uploads++;
+    try { return await upload(); }
+    // The editor puts the picture in as soon as it has this answer, before any timer.
+    finally { setTimeout(() => { this.uploads--; this.reading = 0; this.soon(0); }, 0); }
+  }
+  /// Whether something under way here is about the deck exactly as it is shown: a drag, a menu on a slide, a picture on its way.
+  private busy() {
+    const { canvas, root } = this.editor ?? {};
+    return !!this.composing?.isConnected || this.pressed || this.uploads > 0 || Date.now() < this.reading || !!canvas?.connecting || !!canvas?.cropping ||
+      [...(root?.ownerDocument?.querySelectorAll(".opf-ui [role=menu]") ?? [])].some((menu) => menu.getClientRects().length > 0);
   }
 
   /// The editor says on each frame what the open edit would make of the deck.
@@ -163,12 +219,13 @@ export class SharedDeck {
   private soon(wait: number) {
     if (this.stopped || (this.timers.others && wait)) return;
     clearTimeout(this.timers.others);
-    this.timers.others = setTimeout(() => this.take(), wait);
+    this.timers.others = setTimeout(() => this.take(), wait && Math.max(wait, this.cost * 4));
   }
   /// Shows what others did, around an edit that is still open.
   private take() {
     this.timers.others = undefined;
-    if (this.stopped || this.composing) return;
+    if (this.stopped) return;
+    if (this.busy()) return this.soon(OTHERS_MS);
     // Measured from the deck before others' changes, so it can't wait until after them.
     this.sendDraft();
     const next = this.live.deck();
@@ -184,7 +241,18 @@ export class SharedDeck {
       shown = withValue(next, path, held);
     }
     this.names = [];
-    if (!same(shown, this.session.presentation)) this.session.restoreState({ presentation: shown }, { rejectInvalid: false });
+    if (same(shown, this.session.presentation)) return;
+    const selected = this.editor?.root.querySelector<SVGElement>("[data-canvas-selected]")?.dataset.opfPath;
+    const place = selected && path === null ? placeOf(this.session.presentation, selected) : null;
+    const began = performance.now();
+    this.session.restoreState({ presentation: shown }, { rejectInvalid: false });
+    if (place) this.reselect(selected!, pathOf(shown, place));
+    this.cost = performance.now() - began;
+  }
+  /// The editor selects by place, where something else may stand now.
+  private reselect(was: string, now: string | null) {
+    const canvas = this.editor?.canvas;
+    if (now !== was && !(now && canvas?.reveal(now))) canvas?.select("");
   }
   /// Puts others' letters into the field that is open here. Null where that field doesn't hold the plain text.
   private letters(path: string, now: unknown) {
@@ -212,6 +280,7 @@ export class SharedDeck {
     };
     let last: { of: unknown; undo: number; redo: number; snapshot: ReturnType<typeof plain> } | null = null;
     return Object.defineProperties(session, {
+      ...mending(session),
       undo: { value: move("undo") },
       redo: { value: move("redo") },
       canUndo: { get: () => !!live.history?.canUndo() },

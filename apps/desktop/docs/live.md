@@ -42,7 +42,7 @@ Items at the Workspace level of Spaces are edited together (#450). Pages, slides
 
 ## Who is here
 
-Everyone on the page is drawn in its bar, the reader first. The room tells each window who it is (`you`). Clicking somebody follows their view, which travels as the block at the top of their window and how far into it, since two windows wrap text differently. Scrolling or typing stops it. An agent has no view, so it is followed by where it last wrote. `carbon pages --workspace` names the agent behind an edit, and it stays in the room for a while after one.
+Everyone on the page is drawn in its bar, the reader first. The room tells each window who it is (`you`). Clicking somebody follows their view, which travels as the block at the top of their window and how far into it, since two windows wrap text differently. Scrolling or typing stops it. Following somebody who follows leads to whoever that one follows, and a circle stands still (`leadOf`), or two windows would swap places for ever. An agent has no view, so it is followed by where it last wrote. `carbon pages --workspace` names the agent behind an edit, and it stays in the room for a while after one.
 
 ## Offline, the latest wins
 
@@ -56,12 +56,20 @@ A room that cannot be reached is gone round: after 12 seconds the same text goes
 
 - **A list whose items have ids is a map, never a Yjs array**, with each item's place beside it (`\0list`, `\0at`). A slide moved in an array is a deletion and a copy, and loses what somebody types in it meanwhile. Keys that start with `\0` are the document's own.
 - **What people write is joined by letter, and everything else is a choice** (`WORDS` in [deckText.mjs](../../cloud/deckText.mjs)). A new text field of the format belongs in that list, or the last person to type in it replaces the others' words.
-- **Two slides or blocks with one id make the editor refuse every edit.** It counts its ids up, so two people who add a slide at once both make `slide-4`. The second goes by another id, with what points at it. Joined by id alone, one of the two slides disappears.
+- **Two slides, blocks or shapes anywhere in a deck with one id make the editor refuse every edit.** It counts its ids up, so two people who add a slide at once both make `slide-4`. The second goes by another id, with what points at it (`POINTERS`, by name, since a layout may be spelled like an id). Joined by id alone, one of the two slides disappears.
+- **Each slide holds its title, notes, blocks and shapes from the start, out of sight while they are empty** (`PARTS`). Put in when first used, two people's first blocks would each replace the other's.
+- **A block holds one kind of content**, so one that two people turn into different things becomes one of the two. A mix of both is a deck the editor won't edit.
+- **What points at something somebody else deleted goes with it** (`sound`): a line to a block, a shape held by one, a citation, an empty group.
+- **A list without ids is matched by what became of each item** (`matched`), never by position. By position, a bullet nobody touched disappears when one person moves a bullet and another writes in one.
+- **Nothing here may take time that grows with the square of the deck.** The API is one process, and a 58 KB deck once held everyone up for ten seconds.
 
 **The slide editor is not ours and holds a deck of its own**, so [liveDeck.ts](../src/lib/liveDeck.ts) stands between it and the `LivePage`.
 
 - **Each change is measured from `typed`**, the deck as the editor would report it with nothing new done, never from the deck everyone has. Measured from that one, an edit takes out whatever arrived since.
 - **The editor drops a field that is open when the text or the place under it changes.** So others' changes go in around it, others' letters go into the field itself, and where its place would move everything waits until the edit ends.
+- **Others' changes wait during a press, an open menu and an upload** (`busy`). The editor knows a slide in those by its number or by the whole deck, so Delete in a menu took out another slide, and an upload was refused.
+- **The selection is put back by id**, since the editor keeps it by place, where another block may stand by then.
+- **A deck that is broken already takes any edit that leaves it no worse** (`mending`). The editor itself refuses all of them, and nobody could mend it.
 - **Undo is the document's**, put over the editor's own, so it takes back only what was done here. It starts over after a long break, as the document does.
 
 Each window shows the slide it is on and what is selected there, by id, as both move. [deckPeople.ts](../src/components/spaces/deckPeople.ts) draws people on the thumbnails and outlines around their selection. Following somebody goes to their slide, and a click or a key ends it. An agent is on the slide it last changed.

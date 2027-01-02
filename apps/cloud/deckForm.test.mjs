@@ -21,6 +21,7 @@ function meet(docs) {
   for (const other of rest) assert.equal(other, first);
   return JSON.parse(first);
 }
+const none = { mine: new Map(), theirs: new Map() };
 const ids = value => value.slides.map(({ id }) => id);
 
 test("a deck comes back as it went in", () => {
@@ -139,25 +140,142 @@ test("an edit made on an older deck lands in the one there is now", () => {
 });
 
 test("two things added under one id both stay, with what points at them", () => {
-  const from = deck([slide("a", { blocks: [{ id: "b1", text: "b2" }], shapes: [{ id: "s1", type: "oval" }] })]);
-  const made = (title, type) => {
+  const from = deck([slide("a", { blocks: [{ id: "b1", text: "b2" }], shapes: [{ id: "s1", shape: "ellipse" }] })]);
+  const made = (title, shape) => {
     const next = structuredClone(from);
     next.slides[0].blocks.push({ id: "b2", text: title });
-    next.slides[0].shapes.push({ id: "s2", type }, { id: "s3", type: "connector", from: { id: "b2" }, to: { id: "s2" } });
+    next.slides[0].shapes.push({ id: "s2", shape }, { id: "s3", connector: { from: "b2", to: "s2" } });
     next.slides.push(slide("slide-2", { title }));
     return next;
   };
-  const { deck: met, names } = carry(from, made("Mine", "box"), made("Theirs", "star"));
+  const { deck: met, names } = carry(from, made("Mine", "rect"), made("Theirs", "star5"));
   assert.deepEqual(met.slides.map(({ id, title }) => [id, title]).sort(), [["a", "A"], ["slide-2", "Theirs"], ["slide-2-2", "Mine"]]);
   const [{ blocks, shapes }] = met.slides;
   assert.deepEqual(blocks.map(({ id, text }) => [id, text]).sort(), [["b1", "b2"], ["b2", "Theirs"], ["b2-2", "Mine"]]);
-  const line = (own, block, shape) => assert.deepEqual(shapes.find(({ id }) => id === own), { id: own, type: "connector", from: { id: block }, to: { id: shape } });
+  const line = (own, block, shape) => assert.deepEqual(shapes.find(({ id }) => id === own), { id: own, connector: { from: block, to: shape } });
   line("s3", "b2", "s2");
   line("s3-2", "b2-2", "s2-2");
   // The editor that made them still calls them by their first ids.
-  assert.equal(renamed(made("Mine", "box"), names).slides[1].id, "slide-2-2");
-  const [base, mine, theirs] = [from, made("Mine", "box"), made("Theirs", "star")].map(value => JSON.stringify(value));
-  const none = { mine: new Map(), theirs: new Map() };
+  assert.equal(renamed(made("Mine", "rect"), names).slides[1].id, "slide-2-2");
+  const [base, mine, theirs] = [from, made("Mine", "rect"), made("Theirs", "star5")].map(value => JSON.stringify(value));
   assert.equal(ids(JSON.parse(deckText.mergeLatest(base, mine, theirs, none))).length, 3);
   assert.equal(ids(JSON.parse(deckText.mergeLatest(base, mine, mine, none))).length, 2);
+});
+
+/** Two people's changes to one deck joined each way there is: live, by an editor that had not heard yet, and after time apart. */
+function each(base, mine, theirs, check) {
+  const [a, b] = copies(base);
+  edit(a, mine);
+  edit(b, theirs);
+  check(meet([a, b]), "live");
+  const [ours, other] = [mine, theirs].map(change => { const value = structuredClone(base); change(value); return value; });
+  check(carry(base, ours, other).deck, "carried");
+  for (const [at, than] of [[1, 2], [2, 1]]) {
+    const [from, to, next] = [base, ours, other].map(value => JSON.stringify(value));
+    const times = { mine: deckText.noteWritten(new Map(), from, to, at), theirs: deckText.noteWritten(new Map(), from, next, than) };
+    check(JSON.parse(deckText.mergeLatest(from, to, next, times)), at > than ? "offline, mine last" : "offline, theirs last");
+  }
+}
+const allIds = value => value.slides.flatMap(one => [one, ...(one.blocks ?? []), ...(one.shapes ?? [])]).map(({ id }) => id);
+const told = value => assert.equal(new Set(allIds(value)).size, allIds(value).length);
+
+test("a list keeps what nobody touched while one person moves things in it and another writes", () => {
+  const base = deck([slide("a", { blocks: [{ id: "x", items: ["Alpha", "Beta", "Gamma"] }] })]);
+  const items = list => d => { d.slides[0].blocks[0].items = list; };
+  const list = value => value.slides[0].blocks[0].items;
+  each(base, items(["Beta", "Gamma", "Delta"]), items(["Alpha", "Beta edited", "Gamma"]), (met, how) => assert.deepEqual(list(met), ["Beta edited", "Gamma", "Delta"], how));
+  each(base, items(["Alpha", "Beta edited", "Gamma"]), items(["Beta", "Gamma", "Delta"]), (met, how) => assert.deepEqual(list(met), ["Beta edited", "Gamma", "Delta"], how));
+  const moves = ["Beta", "Alpha", "Gamma"];
+  for (const [mine, theirs] of [[moves, ["Alpha!", "Beta", "Gamma"]], [["Alpha!", "Beta", "Gamma"], moves]]) {
+    each(base, items(mine), items(theirs), (met, how) => how === "live"
+      ? assert.ok(list(met).includes("Beta") && list(met).includes("Gamma") && list(met).some(one => one.startsWith("Alpha")), how)
+      : assert.deepEqual(list(met), ["Beta", "Alpha!", "Gamma"], how));
+  }
+});
+
+test("both people's first block, shape and notes are there", () => {
+  const first = who => d => Object.assign(d.slides[0], { blocks: [{ id: `b-${who}`, text: who }], shapes: [{ id: `s-${who}`, shape: "rect" }], notes: who });
+  each(deck([slide("a")]), first("one"), first("two"), (met, how) => {
+    assert.deepEqual(allIds(met).sort(), ["a", "b-one", "b-two", "s-one", "s-two"], how);
+    if (!how.startsWith("offline")) for (const who of ["one", "two"]) assert.ok(met.slides[0].notes.includes(who), how);
+  });
+  each(deck([slide("a", { blocks: [{ id: "old", text: "x" }] })]), d => { delete d.slides[0].blocks; }, d => { d.slides[0].blocks.push({ id: "new", text: "y" }); },
+    (met, how) => assert.deepEqual(allIds(met), ["a", "new"], how));
+});
+
+test("a part that is emptied and filled again is as it was written", () => {
+  const [doc, other] = copies(deck([slide("a", { notes: "Hi", blocks: [{ id: "x", text: "y" }] })]));
+  for (const next of [{ id: "a" }, { id: "a", title: "", blocks: [] }, { id: "a", title: null, notes: ["odd"], blocks: "odd" }, { id: "a", title: "Back", blocks: [{ id: "z", text: "w" }], shapes: [] }]) {
+    write(doc, deck([next]));
+    assert.deepEqual(read(doc).slides, [next]);
+    assert.deepEqual(meet([doc, other]).slides, [next]);
+  }
+});
+
+test("a block two people turn into different things is one of those", () => {
+  const base = deck([slide("a", { blocks: [{ id: "x", items: ["One"] }, { id: "y", text: "z" }] })]);
+  const turn = block => d => { d.slides[0].blocks[0] = { id: "x", ...block }; };
+  const [quote, code] = [{ quote: { text: "One" } }, { code: { source: "One", language: "js" } }];
+  each(base, turn(quote), turn(code), (met, how) => {
+    const [{ id, ...block }, ...rest] = met.slides[0].blocks;
+    assert.equal(id, "x", how);
+    assert.deepEqual(block, block.quote ? quote : code, how);
+    assert.equal(rest.length, 1, how);
+  });
+  each(base, turn(quote), d => { d.slides[0].blocks[0].items.push("Two"); }, (met, how) => assert.deepEqual(met.slides[0].blocks[0], { id: "x", ...quote }, how));
+});
+
+test("no two things on any slides go by one id", () => {
+  const base = deck([slide("a"), slide("b")]);
+  const shape = at => d => { (d.slides[at].shapes ??= []).push({ id: "rect", shape: "rect" }); };
+  each(base, shape(0), shape(1), (met, how) => { told(met); assert.equal(allIds(met).length, 4, how); });
+  each(base, shape(0), d => { d.slides[1].blocks = [{ id: "rect", text: "x" }]; }, (met, how) => { told(met); assert.equal(allIds(met).length, 4, how); });
+});
+
+test("nothing is left pointing at what somebody else deleted", () => {
+  const base = deck([slide("a", { text: [{ text: "x", cite: ["r", "q"] }], blocks: [{ id: "b", text: "x" }, { id: "g", blocks: [{ id: "k", text: "x" }, { id: "l", text: "y" }] }] })], { references: [{ id: "r", text: "R" }, { id: "q", text: "Q" }] });
+  const drop = d => { d.slides[0].blocks.shift(); d.slides[0].blocks[0].blocks.shift(); d.references.pop(); };
+  const draw = d => {
+    d.slides[0].shapes = [{ id: "s", shape: "rect", at: { block: "b", edge: "end" } }, { id: "t", shape: "rect" }, { id: "one", connector: { from: "b", to: "t" } }, { id: "two", connector: { from: "s", to: "t" } }];
+    d.slides[0].blocks[1].blocks.pop();
+  };
+  each(base, drop, draw, (met, how) => assert.deepEqual(met.slides, [slide("a", { text: [{ text: "x", cite: ["r"] }], shapes: [{ id: "t", shape: "rect" }] })], how));
+  const only = value => { const made = structuredClone(value); draw(made); made.slides[0].blocks[1].blocks.push({ id: "m", text: "z" }); return made; };
+  const [doc] = copies(only(base));
+  assert.deepEqual(read(doc), only(base));
+});
+
+test("a colour is one of those picked, whatever it is called", () => {
+  const colour = text => d => { d.design.colorScheme.text = text; };
+  each(deck([slide("a")], { design: { colorScheme: { text: "#111111" } } }), colour("#ff0000"), colour("#00aa55"),
+    (met, how) => assert.ok(["#ff0000", "#00aa55"].includes(met.design.colorScheme.text), how));
+});
+
+test("a new name changes only what points at the one renamed", () => {
+  const base = deck([slide("a", { layout: "quote", blocks: [{ id: "b", type: "text", text: "quote" }] })]);
+  const add = title => d => { d.slides.push({ id: "quote", title, layout: "quote", blocks: [{ id: "text", type: "text", text: title }], shapes: [{ id: "type", shape: "rect" }, { id: "line", connector: { from: "text", to: "type" } }] }); };
+  each(base, add("Mine"), add("Theirs"), (met, how) => {
+    told(met);
+    assert.deepEqual(met.slides[0], base.slides[0], how);
+    for (const { layout, blocks: [block], shapes: [box, line] } of met.slides.slice(1)) assert.deepEqual([layout, block.type, line.connector], ["quote", "text", { from: block.id, to: box.id }], how);
+  });
+});
+
+test("slides nobody gave an id are told apart by what became of them", () => {
+  const base = { slides: [{ title: "One" }, { title: "Two" }] };
+  const add = d => { d.slides.unshift({ title: "New" }); };
+  const write = d => { d.slides.at(-1).title = "Two edited"; };
+  for (const [mine, theirs] of [[add, write], [write, add]]) each(base, mine, theirs, (met, how) => assert.deepEqual(met.slides.map(({ title }) => title), ["New", "One", "Two edited"], how));
+});
+
+test("a large deck is read, written and joined in moments", () => {
+  const long = { slides: [{ id: "s" }], x: Array(30_000).fill(1), y: Array.from({ length: 30_000 }, () => ({})) };
+  const many = { slides: Array.from({ length: 10_000 }, () => ({})) };
+  const began = performance.now();
+  for (const value of [long, many]) { const [doc] = copies(value, 1); edit(doc, d => { d.slides[0].title = "x"; }); }
+  const base = deck([slide("a", { blocks: Array.from({ length: 2000 }, (_, i) => ({ id: `b${i}`, layout: "x" })) })]);
+  const of = layout => JSON.stringify({ ...base, slides: [{ ...base.slides[0], blocks: base.slides[0].blocks.map(one => ({ ...one, layout })) }] });
+  const times = new Map(Array.from({ length: 20_000 }, (_, i) => [`slides\na\nblocks\nb${i}\nlayout`, i]));
+  assert.ok(deckText.mergeLatest(JSON.stringify(base), of("m"), of("t"), { mine: times, theirs: new Map() }).includes("m"));
+  assert.ok(performance.now() - began < 5000, `${performance.now() - began} ms`);
 });

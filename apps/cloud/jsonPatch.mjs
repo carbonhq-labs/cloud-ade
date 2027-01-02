@@ -137,7 +137,6 @@ export const apply = (value, ops) => ops.filter(op => change(value, op));
 
 /** Times are kept by path, as one text. */
 const keyOf = path => path.join("\n");
-const within = (key, whole) => key.startsWith(whole) && (key.length === whole.length || key[whole.length] === "\n");
 const most = 5000;
 const month = 30 * 24 * 60 * 60 * 1000;
 
@@ -156,25 +155,40 @@ export function stamp(times, ops, time, now = time) {
   return times;
 }
 
-/** When something at this path was last written: it, what holds it, or anything in it. */
-export function timeOf(times, path) {
-  const key = keyOf(path);
-  let latest = 0;
-  for (const [other, time] of Object.entries(times)) if (time > latest && (within(other, key) || within(key, other))) latest = time;
-  return latest;
+/** Answers when something at a path was last written: it, what holds it, or anything in it. */
+function timesIn(times) {
+  let inside;
+  return path => {
+    if (!inside) {
+      inside = new Map();
+      for (const [key, time] of Object.entries(times)) {
+        // No path is as long as this, and each step up one costs a copy of it.
+        if (key.length > 8192) continue;
+        for (let end = key.length; end > 0; end = key.lastIndexOf("\n", end - 1)) {
+          const holder = key.slice(0, end);
+          if (time > (inside.get(holder) ?? 0)) inside.set(holder, time);
+        }
+      }
+    }
+    let latest = inside.get(keyOf(path)) ?? 0;
+    for (let length = Math.min(path.length, 64) - 1; length > 0; length--) latest = Math.max(latest, own(times, keyOf(path.slice(0, length))) ?? 0);
+    return latest;
+  };
 }
+export const timeOf = (times, path) => timesIn(times)(path);
 
 /**
  * Two people's changes to `base` as one document. Where both changed one thing, what was written last stays.
  * `lost` says whose work that left out. With `clash`, that settles what both changed, told whose is later and where, and a
- * list of texts is one thing rather than a list of ids.
+ * list of texts is one thing rather than a list of ids. `single` says which objects are one thing too.
  */
-export function joinLatest(base, mine, theirs, times, clash) {
+export function joinLatest(base, mine, theirs, times, clash, single) {
   const lost = { mine: false, theirs: false };
+  const [mineAt, theirsAt] = [timesIn(times.mine), timesIn(times.theirs)];
   const join = (path, was, ours, other) => {
     if (same(ours, was) || same(ours, other)) return other;
     if (same(other, was)) return ours;
-    if (plain(ours) && plain(other)) {
+    if (plain(ours) && plain(other) && !single?.(path, ours, other)) {
       const before = plain(was) ? was : {};
       const joined = {};
       for (const key of new Set([...Object.keys(other), ...Object.keys(ours)])) {
@@ -198,7 +212,7 @@ export function joinLatest(base, mine, theirs, times, clash) {
       });
       return order.map(id => values.get(id)).filter(value => value !== undefined);
     }
-    const ahead = timeOf(times.mine, path) >= timeOf(times.theirs, path);
+    const ahead = mineAt(path) >= theirsAt(path);
     if (clash) return clash(was, ours, other, ahead, path);
     lost[ahead ? "theirs" : "mine"] = true;
     return ahead ? ours : other;

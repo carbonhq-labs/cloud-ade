@@ -100,6 +100,28 @@ export function useFollowed(people: Person[], online: boolean) {
   return { followed, leader, follow };
 }
 
+/// Whose view to take: the followed window's, or that of whoever it follows in turn. Nobody where that comes back
+/// around, since two windows that each go where the other was would swap places for ever.
+export function leadOf({ seat: own, people }: { seat: string; people: Present[] }, seat: Present | undefined) {
+  const met = new Set<unknown>([own]);
+  for (let at = seat; at; ) {
+    met.add(at.seat);
+    const next: unknown = at.state?.follow;
+    if (met.has(next)) return undefined;
+    const leader = people.find((one) => one.seat === next);
+    if (!leader) return at;
+    at = leader;
+  }
+  return undefined;
+}
+/// Tells others who this window follows, and answers whose view that leads to.
+export function useLead(live: LivePage | undefined, leader: Person | undefined) {
+  const seat = leader?.seats.at(-1);
+  const follow = seat?.seat ?? null;
+  useEffect(() => { live?.show({ follow }); }, [live, follow]);
+  return live && leadOf(live, seat);
+}
+
 /// Shows others what this window looks at, and keeps it on what the followed person looks at.
 export function useFollowing(live: LivePage | undefined, scroll: RefObject<HTMLElement | null>, source: RefObject<HTMLElement | null>, mode: string, { followed: key, leader: person, follow }: ReturnType<typeof useFollowed>) {
   const online = !!live?.online;
@@ -113,7 +135,7 @@ export function useFollowing(live: LivePage | undefined, scroll: RefObject<HTMLE
     return () => { cancelAnimationFrame(frame); scroller.removeEventListener("scroll", tell); };
   }, [live, online, scroll, source, mode]);
 
-  const latest = person?.seats.at(-1);
+  const latest = useLead(live, person);
   const state = JSON.stringify(latest?.state ?? null);
   useEffect(() => {
     const scroller = mode === "source" ? source.current : scroll.current;

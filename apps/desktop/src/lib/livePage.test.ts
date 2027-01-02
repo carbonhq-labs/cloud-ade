@@ -421,9 +421,17 @@ describe("slides open in two windows", () => {
   /// What the canvas does: holds one field open, says each frame what it would make of the deck, and then saves it.
   const desk = (page: LivePage) => {
     const shared = new SharedDeck(page);
-    const canvas = { editingPath: null as string | null };
-    const root = { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
+    let selected: string | null = null;
+    const canvas = { editingPath: null as string | null, select: (path: string) => { selected = path || null; }, reveal: (path: string) => { selected = path; return path; } };
+    const root = Object.assign(new EventTarget(), { querySelector: (found: string) => (selected && found === "[data-canvas-selected]" ? { dataset: { opfPath: selected } } : null) });
     shared.attach({ canvas, root } as never);
+    const field = Object.assign(new EventTarget(), { isConnected: true });
+    /// An input method starting or ending a word in the open field.
+    const compose = (type: "compositionstart" | "compositionend") => {
+      const event = new Event(type);
+      Object.defineProperty(event, "target", { value: field });
+      root.dispatchEvent(event);
+    };
     onTestFinished(() => shared.stop());
     const { session } = shared;
     const type = (path: string, value: string) => {
@@ -435,7 +443,7 @@ describe("slides open in two windows", () => {
     };
     const enter = (path: string, value: string) => { type(path, value); session.set(path, value); canvas.editingPath = null; shared.committed(); };
     const escape = () => { canvas.editingPath = null; shared.cancelled(); };
-    return { shared, session, type, enter, escape, title: (index: number) => session.get(`slides.${index}.title`) };
+    return { shared, session, canvas, root, selected: () => selected, type, enter, escape, compose, field, title: (index: number) => session.get(`slides.${index}.title`) };
   };
   const two = async () => {
     const made = await room(JSON.stringify(start), {}, "slides");
@@ -454,6 +462,68 @@ describe("slides open in two windows", () => {
     await until("saved", async () => (await saved()).title === "Pilot two");
     expect(JSON.parse((await saved()).body)).toMatchObject({ name: "Pilot two", slides: [{ title: "Opening now." }, { title: "Results" }] });
     expect(a.page.title()).toBe("Pilot two");
+  });
+
+  it("holds others' edits while a word is being composed, and no longer once its field is gone", async () => {
+    const { a, b, left, right } = await two();
+    left.type("slides.1.title", "Results´");
+    left.compose("compositionstart");
+    right.enter("slides.0.title", "Opening now");
+    await settled(a.page, b.page);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(left.title(0)).toBe("Opening");
+    left.field.isConnected = false;
+    left.escape();
+    await until("the other title", () => left.title(0) === "Opening now");
+  });
+
+  it("keeps what is selected, wherever others move it", async () => {
+    const { a, b, left, right } = await two();
+    left.canvas.select("slides.1.title");
+    right.session.applyPatch([{ op: "add", path: "/slides/0", value: { id: "zero", title: "Before" } }]);
+    await until("the new slide", () => left.title(0) === "Before");
+    expect(left.selected()).toBe("slides.2.title");
+    right.session.applyPatch([{ op: "remove", path: "/slides/2" }]);
+    await until("it to go", () => (left.session.presentation as typeof start).slides.length === 2);
+    expect(left.selected()).toBeNull();
+    await settled(a.page, b.page);
+  });
+
+  it("holds others' edits during a press and an upload", async () => {
+    const { a, b, left, right } = await two();
+    const press = (type: string, buttons: number) => left.root.dispatchEvent(Object.assign(new Event(type), { buttons }));
+    press("pointerdown", 1);
+    right.enter("slides.0.title", "Opening now");
+    await settled(a.page, b.page);
+    press("pointermove", 1);
+    await pause(250);
+    expect(left.title(0)).toBe("Opening");
+    press("pointermove", 0);
+    await until("the other title", () => left.title(0) === "Opening now");
+
+    let done = (_: string) => {};
+    const upload = left.shared.uploading(() => new Promise<string>((resolve) => { done = resolve; }));
+    right.enter("slides.0.title", "Opening later");
+    await settled(a.page, b.page);
+    await pause(250);
+    expect(left.title(0)).toBe("Opening now");
+    done("url");
+    expect(await upload).toBe("url");
+    expect(left.title(0)).toBe("Opening now");
+    await until("the later title", () => left.title(0) === "Opening later");
+  });
+
+  it("lets a broken deck be mended, and not be broken further", async () => {
+    const broken = { ...start, slides: [...start.slides, { id: "one", title: 7 }] };
+    const session = (await room(JSON.stringify(start), {}, "slides").then(async (made) => desk((await made.open(made.f.owner)).page))).session;
+    session.restoreState({ presentation: broken }, { rejectInvalid: false });
+    expect(session.validation.valid).toBe(false);
+    session.set("slides.0.title", "Still written");
+    expect(session.get("slides.0.title")).toBe("Still written");
+    expect(() => session.set("slides.0.title", 9)).toThrow();
+    session.applyPatch([{ op: "remove", path: "/slides/2" }]);
+    expect(session.validation.valid).toBe(true);
+    expect(() => session.set("slides.0.title", 9)).toThrow();
   });
 
   it("keeps an open field while slides move and change around it", async () => {

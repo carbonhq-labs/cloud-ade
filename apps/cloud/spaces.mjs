@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readable } from "./canvasShape.mjs";
 import { pick } from "./documentMerge.mjs";
 import { textOf } from "./itemText.mjs";
 import { field, now, Refusal, requireThat } from "./plans.mjs";
@@ -66,7 +67,7 @@ function content(kind, value, most = limits[kind]) {
   let document;
   try { document = JSON.parse(value); } catch { throw new Refusal(400, "Invalid document."); }
   requireThat(document && typeof document === "object" && !Array.isArray(document) &&
-    (kind === "slides" ? Array.isArray(document.slides) : document.version === 2 && document.document), "Invalid document.");
+    (kind === "slides" ? Array.isArray(document.slides) && readable(document, 96) : document.version === 2 && document.document), "Invalid document.");
   return value;
 }
 
