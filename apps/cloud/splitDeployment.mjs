@@ -1,5 +1,6 @@
 import { boardSchema } from "./board.mjs";
 import { spacesSchema, spaceTables } from "./spaces.mjs";
+import { inboxSchema } from "./inbox.mjs";
 import { appearanceSchema } from "./appearance.mjs";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { open, hash, now } from "./store.mjs";
@@ -202,7 +203,7 @@ export async function deployment(config) {
         to_regclass('public.agent_tokens') IS NOT NULL AND
         to_regclass('public.workspace_models') IS NOT NULL AND to_regclass('public.workspace_threads') IS NOT NULL AS ready`)).ready;
     // Settings tables can arrive within a version. Existing deployments also need their grants.
-    const settingsTables = ["boards", "board_channels", "board_posts", "board_reads", "board_reactions", ...spaceTables,
+    const settingsTables = ["boards", "board_channels", "board_posts", "board_reads", "board_reactions", ...spaceTables, "inbox",
       "workspace_instructions", "git_defaults", "workspace_profile", "workspace_log_subjects", "workspace_domains", "domain_joins", "local_activity", "appearance", "wallpapers",
       "review_rules", "review_guides"];
     const addSettings = store.initializeSchema && installed === version && !(await store.one(store.postgres
@@ -226,7 +227,7 @@ export async function deployment(config) {
         await connections(store, config.encryptionSecret);
       }
       await installActivity(store);
-      await store.exec([boardSchema(store.postgres), spacesSchema, splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema, domainSchema, appearanceSchema,
+      await store.exec([boardSchema(store.postgres), spacesSchema, inboxSchema(store.postgres), splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema, domainSchema, appearanceSchema,
         ruleSchema, guideSchema].join("\n"));
       await installProfile(store);
       if (isolated) {
