@@ -488,13 +488,13 @@ export const SLIDES: Slide[] = [
           <tbody>
             <tr><td>{t("Terminal tabs, one agent CLI in each, worktrees by hand", "Des onglets de terminal, un agent dans chacun, des worktrees à la main")}</td><td>{t("Most multi-agent developers", "La plupart des développeurs multi-agents")}</td><td>{t("No shared view of what each agent did; diffs, ports and branches tracked by memory", "Aucune vue commune de ce qu’a fait chaque agent ; diffs, ports et branches suivis de mémoire")}</td></tr>
             <tr><td>{t("The lab's own app: Claude Code desktop, the Codex app", "L’app du labo : Claude Code desktop, l’app Codex")}</td><td>{t("Single-vendor users", "Utilisateurs d’un seul éditeur")}</td><td>{t("One vendor's agent only, while 61% of developers mix models", "L’agent d’un seul éditeur, alors que 61 % des développeurs combinent les modèles")}</td></tr>
-            <tr><td>{t("A code-only ADE: T3 Code, Orca, Emdash, Conductor", "Un ADE limité au code : T3 Code, Orca, Emdash, Conductor")}</td><td>{t("Early adopters", "Early adopters")}</td><td>{t("Design and docs stay elsewhere. Conductor was bought by Meta and shut its cloud on 20 Nov 2026", "Design et docs restent ailleurs. Conductor a été racheté par Meta et a fermé son cloud le 20 nov. 2026")}</td></tr>
+            <tr><td>{t("A code-only ADE: T3 Code, Orca, Emdash, Conductor", "Un ADE limité au code : T3 Code, Orca, Emdash, Conductor")}</td><td>{t("Early adopters", "Early adopters")}</td><td>{t("Design and docs stay elsewhere. Conductor was bought by Meta, announced its shutdown, then reversed it on 13 Nov 2026", "Design et docs restent ailleurs. Conductor a été racheté par Meta, a annoncé sa fermeture, puis est revenu sur sa décision le 13 nov. 2026")}</td></tr>
             <tr><td>{t("Cloud agents: Capy, Codex cloud, Grok Build", "Des agents cloud : Capy, Codex cloud, Grok Build")}</td><td>{t("Teams that can pay", "Équipes qui peuvent payer")}</td><td>{t("Code leaves the machine, models are billed at API price, and work is locked to one cloud", "Le code quitte la machine, les modèles sont facturés au prix API et le travail est enfermé dans un seul cloud")}</td></tr>
             <tr><td>{t("Figma, then screenshots pasted into an agent", "Figma, puis des captures collées dans un agent")}</td><td>{t("Designers who code", "Designers qui codent")}</td><td>{t("Handoff by copy and paste; the design and the running code drift apart", "Transmission par copier-coller ; le design et le code en production s’éloignent")}</td></tr>
           </tbody>
         </table>
-        <Source>{t(<>Sources: feature matrix and M&amp;A timeline in {t(...REPORT)}; SiliconANGLE, 4 Nov 2026.</>,
-          <>Sources : matrice des fonctionnalités et chronologie des rachats dans {t(...REPORT)} ; SiliconANGLE, 4 nov. 2026.</>)}</Source>
+        <Source>{t(<>Sources: feature matrix in {t(...REPORT)}; SiliconANGLE, 4 Nov 2026; Conductor changelog 0.94.2, 13 Nov 2026.</>,
+          <>Sources : matrice des fonctionnalités dans {t(...REPORT)} ; SiliconANGLE, 4 nov. 2026 ; journal des versions de Conductor 0.94.2, 13 nov. 2026.</>)}</Source>
       </>
       );
     },
@@ -746,7 +746,7 @@ export const SLIDES: Slide[] = [
             {[
               [t("Labs' own apps", "Apps des labos"), t("Claude Code desktop, Codex app, Google Antigravity, Grok Build (formerly Cursor)", "Claude Code desktop, app Codex, Google Antigravity, Grok Build (ex-Cursor)"), t("One vendor's models, bundled free in $20–200 plans", "Les modèles d’un seul éditeur, inclus dans des forfaits de 20 à 200 $")],
               [t("Open-source ADEs", "ADE open source"), "T3 Code, Orca, Emdash, Synara, Paseo, Nimbalyst", t("Free, code only; Orca and T3 Code lead on stars", "Gratuits, code uniquement ; Orca et T3 Code mènent en étoiles GitHub")],
-              [t("Cloud and paid ADEs", "ADE cloud et payants"), t("Capy, Paradev, Conductor (bought by Meta, shut)", "Capy, Paradev, Conductor (racheté par Meta, fermé)"), t("$20–200 a month for cloud machines", "20 à 200 $ par mois pour des machines cloud")],
+              [t("Cloud and paid ADEs", "ADE cloud et payants"), t("Capy, Paradev, Conductor (bought by Meta)", "Capy, Paradev, Conductor (racheté par Meta)"), t("$20–200 a month for cloud machines", "20 à 200 $ par mois pour des machines cloud")],
               [t("Design tools", "Outils de design"), "Figma, Paper, pen.dev, Wonder", t("Adding agents to their own canvas", "Ajoutent des agents à leur propre canevas")],
             ].map(([group, names, note]) => (
               <div key={group} className={s.landscapeRow}><p className={s.cardTitle}>{group}</p><p>{names}</p><em>{note}</em></div>
@@ -818,7 +818,7 @@ export const SLIDES: Slide[] = [
           <li><p className={s.cardTitle}>{t("Always on", "Toujours actif")}</p><p>{t("Sessions outlive the app, Atoms keep a memory and routines, and Board gives people and agents one place to hand off work.", "Les sessions survivent à l’app, les Atoms gardent une mémoire et des routines, et Board donne aux personnes et aux agents un seul endroit où se passer le relais.")}</p></li>
           <li><p className={s.cardTitle}>{t("Cheaper compute", "Un calcul moins cher")}</p><p>{t(<>Machines run on Carbon&apos;s VM provider, which leaves a {pct(goal[2].grossMargin)} gross margin in 2029 with every Brain full. On a retail sandbox, every plan would lose money.</>,
             <>Les machines tournent chez le fournisseur de VM de Carbon, ce qui laisse {pct(goal[2].grossMargin)} de marge brute en 2029, tous les Brains pleins. Sur un sandbox au prix public, chaque forfait perdrait de l’argent.</>)}</p></li>
-          <li><p className={s.cardTitle}>{t("Built to outlast", "Conçu pour durer")}</p><p>{t("Local first, with a separate Apache-2.0 edition. After Conductor, Bloop and Terragon shut down, “it keeps working if we disappear” is a reason to choose Carbon.", "Local d’abord, avec une édition séparée sous Apache-2.0. Après la fermeture de Conductor, Bloop et Terragon, « ça continue de marcher si nous disparaissons » est une raison de choisir Carbon.")}</p></li>
+          <li><p className={s.cardTitle}>{t("Built to outlast", "Conçu pour durer")}</p><p>{t("Local first, with a separate Apache-2.0 edition. Bloop and Terragon shut down; Conductor announced a shutdown, then reversed it. “It keeps working if we disappear” is a reason to choose Carbon.", "Local d’abord, avec une édition séparée sous Apache-2.0. Bloop et Terragon ont fermé ; Conductor a annoncé sa fermeture, puis y a renoncé. « Ça continue de marcher si nous disparaissons » est une raison de choisir Carbon.")}</p></li>
         </ol>
       </>
       );
