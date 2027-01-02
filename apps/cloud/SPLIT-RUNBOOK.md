@@ -147,7 +147,7 @@ Reservations and renewals end no later than the signed proof's freshness cutoff 
 
 **Operator only, hosted v7.** Cancellation stops compute but does not authorize disk deletion. Independently verify the owner's identity and explicit request for this one disk, retention obligations and actual cancellation with billing. A charge failure, lookup outage, suspension, expired proof or scheduled cancellation is not enough. The worker sees revoked access, not why it was revoked. Do not proceed if uncertain.
 
-1. Close admission, drain dispatch, stop the worker cleanly and fence restarts and other provider writers. Confirm the target is a stopped, private, workspace-owner task or Atom with no active reservation, pending prompts, uncertain writes, shares, previews or linked work. Record its workspace, owner, machine UUID and saved Boat ID. Compare a complete provider inventory with independent records, including the other disks. Never change database flags to make a machine eligible.
+1. Close admission, drain dispatch, stop the worker cleanly and fence restarts and other provider writers. Confirm the target is a stopped, private task or Atom with no active reservation, pending prompts, uncertain writes, shares, previews or linked work. Record its workspace, owner, machine UUID and saved Boat ID. Compare a complete provider inventory with independent records, including the other disks. Never change database flags to make a machine eligible.
 2. From `apps/cloud` use Node 24 and only the hosted v7 `boat-check` environment (restricted worker login, public pins and three worker-side secrets). Run `node split.mjs preflight boat-cleanup` before adding approvals. Use the dedicated operator Boat CLI login, not an API key. No compute window, publishing credentials or `CARBON_BOAT_APPROVE`.
 3. For `node split.mjs boat-cleanup` alone, inject the following variables, each prefixed with `CARBON_BOAT_CLEANUP_`. Use exact values from the approved request, not a pasted command from a requester.
 
@@ -185,13 +185,27 @@ Use one trusted HTTPS origin matching the desktop's `VITE_CARBON_CLOUD_URL`. Rou
 
 Use an organization token with checkout read/write, customer state read, `subscriptions:read` and customer session creation. Subscribe to `customer.state_changed` and `customer.deleted`. Configure one fixed monthly USD price per product ($15, $50, $100), without trials. Customers can enter Polar discount codes. Fixed USD and percentage discounts grant full plan limits while the verified subscription is active, including at $0. For a live check use a single-use 100% forever code restricted to Plus. Confirm $0 due and no card setup before completing checkout. Revoke the subscription and verify access ends before retiring the code. A browser return never grants access. Billing validates the signed delivery and fetches the customer, subscription and initial successful checkout, including deployment metadata and catalog prices. If the first lookup fails temporarily, retry the signed delivery. If the provider exhausts retries, reconcile the checkout before allowing a new purchase. Never edit an entitlement manually.
 
-After verification, the owner selects **Set up private project**. Each connection change and project submission uses a single-use ticket tied to the login for two minutes. Existing Anthropic API-key projects continue to work. Private variables reach the agent after initialization. Use only trusted projects.
+After verification, the owner selects **Set up private project**. Every other member of the workspace sets up their own projects and logins the same way. Each connection change and project submission uses a single-use ticket tied to the login for two minutes. Existing Anthropic API-key projects continue to work. Private variables reach the agent after initialization. Use only trusted projects.
 
 ### Organization invitations
 
 For an approved hosted upgrade, stop admission, drain work, stop all roles and back up Postgres. Rerun the offline owner's `node split.mjs migrate` with the original pins and secrets. This updates membership policies and grants within the current hosted version. Check `status` before restarting. Deploy the site's `/open/invite.html` and a Mac build that handles `carbon://invite/` before enabling the updated API and edge routes.
 
 The hosted API uses the verification mail transport. Test with `CARBON_TEST_PG_SOCKET` and `node --test splitMembers.test.mjs` on a disposable Postgres instance. Sign-in and billing previews stay read-only. Full beta invitations require an approved address and an active plan. Each link works once for the verified recipient within 24 hours. Limits are 25 addresses per request and 100 attempts per organization per rolling day.
+
+### Member threads and limits
+
+Members run private threads of their own, with an optional monthly limit in `member_limits`. This adds a table and grants within hosted v7, so the order matters:
+
+1. Close admission, drain work, stop **every** role and back up Postgres. Code from before this change refuses to start once the new grants exist.
+2. Rerun the offline owner's `node split.mjs migrate` with the original pins and secrets, then check `status`. New code refuses to start before this, and every `/overview` reads the table.
+3. Start billing, setup, worker and API from the same version, then deploy the edge, which now routes `/members/limit`. Release the Mac app last. An older app still works for the owner, and shows a member no Cloud choice.
+
+To go back, restore the backup with the older code after reconciling machines and usage.
+
+One stop and one `migrate` can cover this and [workspace issues](cloudflare/README.md#workspace-issues) together.
+
+The API answers a start or wake over the limit with 402 and the reset date. The worker checks again while it holds the workspace lock, so two starts cannot pass together. Renewals skip the limit, and an idle machine over it sleeps. Automations, reviews, Atoms, sharing and workspace settings remain the owner's. Test with `node --test memberThreads.test.mjs` on a disposable Postgres instance.
 
 ### Mac connections on private machines
 

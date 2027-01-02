@@ -300,6 +300,28 @@ it("shows only the named task and shared previews to a recipient and recovers a 
   expect(cloud.isCloudConversation(m, overview)).toBe(false);
 });
 
+it("gives a member with a plan every control over their own task except sharing, and the plan's setup", async () => {
+  const { overview, w, m, render, rows } = fixture();
+  w.owner = false;
+  await render();
+  expect(button("Pull request")).toBeDefined();
+  expect(button("Stop machine")).toBeDefined();
+  expect(button("Share task")).toBeUndefined();
+  expect(document.body.textContent).not.toContain("Shared with you");
+  await rows();
+  expect(document.body.textContent).toContain("Build");
+  m.creator = "ada";
+  expect(cloud.isCloudConversation(m, overview, w)).toBe(false);
+  await rows();
+  expect(document.body.textContent).toBe("");
+  m.creator = overview.user.id;
+  await act(async () => root.render(<WorkspaceSetup />));
+  expect(document.body.textContent).toContain("Plus verified");
+  expect(document.body.textContent).not.toMatch(/Tasks shared with you|\/month|Manage subscription|Automations/);
+  w.plan = null;
+  expect(cloud.isCloudConversation(m, overview, w)).toBe(false);
+});
+
 it("lets a verified recipient continue without buying a plan and switch workspaces later", async () => {
   const { overview, w, rows } = fixture(false);
   expect(cloud.hasTaskAccess(w, overview)).toBe(true);

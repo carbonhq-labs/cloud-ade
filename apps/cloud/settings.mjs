@@ -249,7 +249,7 @@ const actions = {
   deliveryPublish: "Published task changes", deliveryMerge: "Merged a task pull request",
   deliveryReply: "Replied to a task review", deliveryHold: "Changed task publishing hold",
   reviewSettings: "Updated automatic reviews", reviewRules: "Changed review rules", invite: invitationActivity, revoke: "Revoked an invitation", join: "Joined the workspace", leave: "Left the workspace",
-  remove: "Removed a member", role: "Changed a member role", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
+  remove: "Removed a member", role: "Changed a member role", memberLimit: "Changed a member's Cloud limit", rename: "Renamed the workspace", sharingDefault: "Changed the sharing default",
   organization: "Changed organization settings",
   issueSource: "Changed issue sources", workflow: "Updated issue settings", gitDefaults: "Updated Git defaults", project: "Created a project",
   projectSettings: "Updated project settings", instructions: "Changed instructions", projectFiles: "Changed the uploaded project copy", projectConfig: "Changed project environment", share: "Changed access",

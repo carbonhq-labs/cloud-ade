@@ -102,7 +102,7 @@ The worker never opens SSH to a Boat machine. A machine's own address is often I
 - The worker starts a small relay on the machine and asks `boat host <id> 7413 --private --localhost` for its address. Port 7413 is the only one it needs.
 - The machine's gateway on 127.0.0.1:7412 answers through WebSockets the worker keeps waiting there. Worker calls to 7317 and to app previews use the same address.
 - Boat can also open a hosted port without its token, so the relay asks for a key of its own, renewed on each connect. A new key retires the previous worker's connections.
-- A task's owner opens `carbon-serve` on 7317 straight from their own app. The worker saves that address and its two tokens encrypted beside the task's chat, and `desktop/read` with `connect: true` hands them to the owner alone, while the machine runs.
+- The person who started a task opens `carbon-serve` on 7317 straight from their own app. The worker saves that address and its two tokens encrypted beside the task's chat, and `desktop/read` with `connect: true` hands them to that person alone, while the machine runs.
 
 Boat needs `host` access on the worker's key. Before changing CLI versions, check that `boat host --json` still prints the `_token` address.
 
@@ -194,6 +194,8 @@ One Polar customer per workspace pays for unlimited members. The workspace owner
 At [Boat's published rates](https://docs.boat.dev/pricing), a 4 GB machine costs $0.018/hour. 8 GB and 16 GB consume 2× and 4× minutes. The estimate excludes storage, network, fees and other overhead.
 
 Free stays local. These are workspace ceilings shared by all members, not reserved fleet capacity. Each new machine reservation or resume counts once for 60 seconds, even if stopped early. Renewals do not count as starts. Starting and stopping machines keep their slots until cleanup confirms the stop. The hosted v7 queue waits for capacity without charging minutes. The supervised beta still permits only one running machine across the fleet, of any size it offers.
+
+Every member can run Cloud threads from the day they join. Threads use the member's own projects, model logins and GitHub login, and count against the workspace's minutes. There is no limit per member until the owner or an admin sets one on **Settings → Members** (`memberLimits.mjs`): weighted minutes in the workspace's billing period, with reservations counted. Admins cannot limit the owner, another admin or themselves. A member at the limit cannot start or wake a thread and is told when it resets. A running turn goes on, and its machine sleeps once it is quiet. That time can go past the limit, since renewals are never refused. Removing a member stops their machines.
 
 Saved snapshots require a capable provider and worker. The hosted worker keeps them off. Where enabled, an activation reserves a slot while it builds. A replacement for the same project, creator, size and harness reuses that slot. A downgrade preserves existing slots but blocks new ones until usage falls below the new limit. Test builds do not retain a saved snapshot.
 

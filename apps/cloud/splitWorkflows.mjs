@@ -10,6 +10,7 @@ import { hash } from "./store.mjs";
 import { hostedDelivery } from "./splitDelivery.mjs";
 import { hostedPreviews } from "./splitPreviews.mjs";
 import { teamCommands } from "./splitTeam.mjs";
+import { memberLimit, requireTime } from "./memberLimits.mjs";
 
 const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "scheduleEnable", "schedulePause",
   "scheduleDelete", "reviewSettings", "reviewRules"]);
@@ -32,14 +33,19 @@ function checkCommand(data) {
   }
 }
 
-async function authorize(app, workspace, member, session, action, data) {
-  const task = app.team && taskCommands.has(action) ? await app.team.task(workspace, member, data.id, !delegated.has(action), action) : null;
-  const w = task ? task.w : await app.store.access(workspace, member, true, true);
+async function signedIn(app, w, member, session) {
   const { verifiedUntil } = await app.verify(w, member);
   const login = await app.store.one(`SELECT "expiresAt" FROM session WHERE id=? AND "userId"=?`, session, member);
   const expires = Math.min(verifiedUntil, Math.floor(new Date(login?.expiresAt).getTime() / 1000));
   requireThat(expires > now(), "Sign in again.", 403);
-  return { w, expires, grant: task?.m.handoffGrant, login: { id: session, expiresAt: login.expiresAt } };
+  return { expires, login: { id: session, expiresAt: login.expiresAt } };
+}
+
+/** A task command needs the thread's creator. Every other command changes the workspace, so it needs its owner. */
+async function authorize(app, workspace, member, session, action, data) {
+  const task = app.team && taskCommands.has(action) ? await app.team.task(workspace, member, data.id, !delegated.has(action), action) : null;
+  const w = task ? task.w : await app.store.access(workspace, member, true, true);
+  return { w, m: task?.m, grant: task?.m.handoffGrant, ...await signedIn(app, w, member, session) };
 }
 
 export async function workflowApi(app, models, catalog, { url, resolveTxt }) {
@@ -97,7 +103,8 @@ export async function workflowApi(app, models, catalog, { url, resolveTxt }) {
       if (route === "submit") {
         requireThat(commands.has(action) || (app.team && taskCommands.has(action)), "Check the workflow command.");
         checkCommand(data);
-        const { expires, grant } = await authorize(app, workspace, member, session, action, data);
+        const { w, m, expires, grant } = await authorize(app, workspace, member, session, action, data);
+        if (action === "taskResume" && !await queue.known(identity)) requireTime(w, await memberLimit(store, w, m.creator), m.weight);
         const hold = action === "deliveryHold" && data.hold === true;
         receipt = await queue.enqueue({ ...identity, expires, action: "workflow", workflow: { session, action, data, grant } },
           hold ? () => reserveHold(workspace, data.id) : undefined);
@@ -115,7 +122,10 @@ export async function workflowApi(app, models, catalog, { url, resolveTxt }) {
         receipt = await queue.lookup(identity);
         if (guest) {
           const work = await store.one("SELECT machine,grant_id FROM hosted_work WHERE job=?", receipt.id);
-          if (work) {
+          // Only the command's own sender reaches its receipt, so their own thread needs no more than membership.
+          // The thread itself may be gone by now.
+          if (work && work.grant_id === null) await signedIn(app, await store.access(workspace, member), member, session);
+          else if (work) {
             const { grant } = await authorize(app, workspace, member, session, "teamReply", { id: work.machine });
             requireThat(grant && grant === work.grant_id, "Handoff changed.", 403);
           } else requireThat(receipt.state !== "succeeded", "Task unavailable.", 403);

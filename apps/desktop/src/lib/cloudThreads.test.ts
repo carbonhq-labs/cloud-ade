@@ -42,6 +42,41 @@ it("lists the reader's own tasks alone", () => {
   expect(lib.ownThreads(overview).map(t => [t.server, t.task, t.running, t.repo])).toEqual([["cloud-s1", "task", true, "Sam/App"]]);
 });
 
+it("gives a member their own threads and projects, and nothing of the owner's", () => {
+  const overview = account([machine({}), machine({ id: "atom", kind: "atom", project: null, session: "s8" }), machine({ id: "theirs", creator: "lee", session: "s9" })]);
+  const [w] = overview.workspaces;
+  w.owner = false;
+  w.projects.push({ ...w.projects[0], id: "owners", creator: "lee" }, { ...w.projects[0], id: "shared", audience: "workspace" });
+  expect(lib.ownThreads(overview).map(t => t.task)).toEqual(["task"]);
+  expect(lib.ownAtoms(overview)).toEqual([]);
+  expect(lib.cloudTerms(overview, w, "app", "small", "claude_code")).toMatchObject({ project: "app" });
+  for (const project of ["owners", "shared"]) expect(lib.cloudTerms(overview, w, project, "small", "claude_code")).toBe("Choose your own Cloud project.");
+  expect(lib.atomTerms(overview, w, "claude_code")).toMatch(/Choose a Cloud plan/);
+  w.plan = null;
+  expect(lib.ownThreads(overview)).toEqual([]);
+  expect(lib.cloudTerms(overview, w, "app", "small", "claude_code")).toBe("Choose your own Cloud project.");
+});
+
+it("says when a member's own limit refused a start, and when it resets", async () => {
+  const overview = account([]);
+  const [w] = overview.workspaces;
+  Object.assign(w, { owner: false, expires: Date.UTC(2027, 1, 3) / 1000 });
+  const terms = lib.cloudTerms(overview, w, "app", "small", "claude_code");
+  if (typeof terms === "string") throw new Error(terms);
+  invoke.mockResolvedValue("Sam");
+  request.mockImplementation(async (path: string) => path === "desktop/create" ? {} : { state: "failed", status: 402 });
+  state.overview = overview;
+  const start = () => lib.startCloudThread("s6", { terms, prompt: "Hi" });
+  w.limit = { minutes: 1200, used: 72000, reserved: 72000 };
+  await expect(start()).rejects.toThrow("You have used your 1,200 Cloud minutes for this month. They reset on 3 February.");
+  w.limit = { minutes: 1200, used: 60, reserved: 72000 };
+  await expect(start()).rejects.toThrow("Stop one, or wait until 3 February.");
+  w.limit = { minutes: 1200, used: 60, reserved: 60 };
+  await expect(start()).rejects.toThrow("Check your plan");
+  w.limit = null;
+  await expect(start()).rejects.toThrow("Check your plan");
+});
+
 it("starts a thread under its own id, signs Claude in once and connects to it", async () => {
   const overview = account([]);
   const terms = lib.cloudTerms(overview, overview.workspaces[0], "app", "small", "claude_code");

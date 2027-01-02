@@ -170,7 +170,7 @@ export async function hostedApi(config) {
       const task = app.chats && /^desktop\/(create|reply|receipt|read)$/.exec(action);
       const workflow = workflows && /^workflows\/(submit|receipt)$/.exec(action);
       const handoff = app.checkout && ["checkout","portal"].includes(action);
-      const membership = members && /^members\/(inspect|join|invite|revoke|role|remove)$/.exec(action);
+      const membership = members && /^members\/(inspect|join|invite|revoke|role|remove|limit)$/.exec(action);
       requireThat((!loginOnly && action === "board") || (library && action === "spaces") || (tracker && issueActions.has(action)) || membership || (catalog.activityReport && ["activityReport", "syncActivity"].includes(action)) ||
         task || workflow || handoff || (hosted && action === "onboarding/setup") || (app.team && action === "team/revoke") ||
         (action === "usage" && !limitedBeta) || ["appearance","wallpaper","overview","activity","apiKeyCreate","apiKeyList","apiKeyRevoke","onboarding/workspace"].includes(action), "Unknown route.", 404);
@@ -244,7 +244,8 @@ export async function hostedApi(config) {
           : await activityReport(store, workspace, id, !!workflows));
       }
       if (app.team && action === "team/revoke") return json(await app.team.revoke(workspace, id, body));
-      if (app.team && task?.[1] === "read" && !await store.one("SELECT 1 FROM workspaces WHERE id=? AND owner=?", workspace, id)) {
+      if (app.team && task?.[1] === "read" && !await store.one(`SELECT 1 FROM workspaces WHERE id=? AND owner=?
+        UNION ALL SELECT 1 FROM machines WHERE workspace=? AND creator=? AND id=?`, workspace, id, workspace, id, field(body.id, "task"))) {
         const { m } = await app.team.task(workspace, id, field(body.id, "task"));
         requireThat(m.handoffGrant && m.project === body.project, "Task unavailable.", 403);
         const chat = await app.chats.read(m, body.usageOnly === true);

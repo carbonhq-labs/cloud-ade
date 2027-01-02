@@ -20,7 +20,7 @@ export const teamSchema = `
   CREATE INDEX IF NOT EXISTS hosted_work_scope ON hosted_work(machine,action,created);`;
 
 const privateTask = `FROM machines m JOIN projects p ON p.id=m.project AND p.workspace=m.workspace AND p.creator=m.creator
-  JOIN project_details d ON d.project=p.id JOIN workspaces w ON w.id=m.workspace AND w.owner=m.creator
+  JOIN project_details d ON d.project=p.id
   WHERE m.kind='task' AND m.audience='private' AND p.audience='private' AND d.archived=0 AND m.state NOT IN ('deleted','deleting')`;
 const privateAtom = `FROM machines m JOIN workspaces w ON w.id=m.workspace AND w.owner=m.creator
   WHERE m.kind='atom' AND m.project IS NULL AND m.audience='private' AND m.state NOT IN ('deleted','deleting')`;
@@ -41,7 +41,8 @@ export function teamAccess(app) {
       m.handoffGrant = grant.grant_id;
       await app.verified(uid);
     }
-    const w = await store.access(workspace, m.creator, true);
+    // Any member runs their own threads. Atoms on Cloud and shared threads stay the owner's.
+    const w = await store.access(workspace, m.creator, m.kind === "atom" || action === "teamGrant" || !!m.handoffGrant);
     const { verifiedUntil } = await app.verify(w, m.creator);
     return { w, m, verifiedUntil };
   }
@@ -57,8 +58,8 @@ export function teamAccess(app) {
   }
   async function overview(workspaces, uid) {
     for (const w of workspaces) {
-      if (!w.owner) continue;
       if (!w.plan) {
+        if (!w.owner) continue;
         w.handoffs = await all(`SELECT m.id,h.grant_id AS "grant",u.email FROM hosted_handoffs h
           JOIN machines m ON m.id=h.machine JOIN "user" u ON u.id=h.recipient
           WHERE m.workspace=? AND m.creator=? ORDER BY m.id`, w.id, uid);

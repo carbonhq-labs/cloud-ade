@@ -18,7 +18,7 @@ export function hostedDelivery({ app, store, fleet, driver, models, activity, pu
   }
   async function access(id, workspace, uid, starting) {
     await guard();
-    const w = await store.access(workspace, uid, true);
+    const w = await store.access(workspace, uid);
     store.paid(w);
     const m = await fleet.access(workspace, uid, id, true);
     const project = await privateProject(m);

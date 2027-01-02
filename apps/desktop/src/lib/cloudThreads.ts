@@ -1,4 +1,4 @@
-import { translate } from "@/lib/i18n";
+import { dateFormatter, displayLocale, translate } from "@/lib/i18n";
 import { savedSignIns } from "./cloudAccounts";
 import { useSyncExternalStore } from "react";
 import type { Atom } from "@/components/atoms/types";
@@ -33,7 +33,7 @@ const sessionOf = (server: ServerId) => server.slice(6);
 /// The reader's own tasks. A teammate's, an Atom's and any on a service too old
 /// to say which session a machine runs keep the screen they have.
 export function isOwnThread(m: Machine, overview: Overview | undefined, w: Workspace) {
-  return nativeMac && !!m.session && m.kind === "task" && m.creator === overview?.user.id && w.owner &&
+  return nativeMac && !!m.session && m.kind === "task" && m.creator === overview?.user.id &&
     hasHostedDelivery(overview) && isCloudConversation(m, overview, w);
 }
 
@@ -166,11 +166,27 @@ async function settled(read: () => Promise<Receipt>, each?: (receipt: Receipt) =
   }
 }
 
-function refusal({ status }: Receipt, fallback: string) {
-  return new Error(status === 402 || status === 403 ? "Cloud refused this. Check your plan and connections in Settings." :
+const limitDay = dateFormatter("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+
+/// Why the reader's own monthly limit refuses a start, or null where it does not. The worker's refusal carries a
+/// status alone, so this says in the app what the service says when it can answer at once.
+function limitRefusal(overview: Overview | undefined, workspace: string) {
+  const w = overview?.workspaces.find(w => w.id === workspace);
+  // A start needs a minute at its machine's rate. One with more than that left was refused for something else.
+  const heaviest = Math.max(1, ...overview?.sizes.map(s => s.weight) ?? []);
+  if (!w?.limit || !w.expires || w.limit.minutes * 60 - w.limit.reserved >= 60 * heaviest) return null;
+  const { minutes, used } = w.limit;
+  const values = [minutes.toLocaleString(displayLocale("en-US")), limitDay(w.expires * 1000)];
+  return used >= minutes * 60 ? translate("You have used your {{0}} Cloud minutes for this month. They reset on {{1}}.", ...values)
+    : translate("Your running threads hold the rest of your {{0}} Cloud minutes for this month. Stop one, or wait until {{1}}.", ...values);
+}
+
+async function refusal({ status }: Receipt, fallback: string, workspace: string) {
+  const limit = status === 402 && limitRefusal(await loadOverview().catch(() => latest), workspace);
+  return new Error(limit || (status === 402 || status === 403 ? "Cloud refused this. Check your plan and connections in Settings." :
     status === 424 ? "Cloud has no key for this model. Add one in pi and save it again in Settings → Models, or pick another model." :
     status === 408 ? "Claude couldn’t be connected on the Cloud machine. Try again." :
-    status === 429 ? "All your Cloud machines are busy. Try again shortly." : fallback);
+    status === 429 ? "All your Cloud machines are busy. Try again shortly." : fallback));
 }
 
 /// What a start agrees to, read once so the machine runs on what was on screen.
@@ -184,7 +200,7 @@ export type CloudTerms = {
 /// The terms for a start, or the one sentence saying what is missing.
 export function cloudTerms(overview: Overview, w: Workspace, projectId: string, sizeId: string | undefined, harness: string, model?: string | null): CloudTerms | string {
   const project = w.projects.find(p => p.id === projectId);
-  if (!project || !w.owner || project.creator !== overview.user.id || project.audience !== "private") return translate("Choose your own Cloud project.");
+  if (!project || !w.plan || project.creator !== overview.user.id || project.audience !== "private") return translate("Choose your own Cloud project.");
   return terms(overview, w, project, sizeId, harness, model);
 }
 
@@ -268,8 +284,8 @@ export async function startCloudThread(session: string, { terms, prompt, model, 
   const receipt = await settled(() => request<Receipt>("desktop/receipt", scope), async r => {
     if (r.login && r.state === "claimed" && claude) await invoke("deliver_hosted_claude", { endpoint, owner, workspace, project, requestId: session }, LOCAL);
   });
-  if (receipt.state !== "succeeded") throw refusal(receipt, source && receipt.status === 409
-    ? "Cloud couldn’t open this thread’s work. Push its commits, then try again." : "The Cloud machine couldn’t start. Try again.");
+  if (receipt.state !== "succeeded") throw await refusal(receipt, source && receipt.status === 409
+    ? "Cloud couldn’t open this thread’s work. Push its commits, then try again." : "The Cloud machine couldn’t start. Try again.", workspace);
   await syncCloudThreads(await loadOverview());
   await invoke("wake_server", { server: cloudServer(session) }, LOCAL);
 }
@@ -281,7 +297,7 @@ async function order(thread: CloudThread, action: "taskResume" | "taskDelete", d
   const { workspace } = thread;
   await request("workflows/submit", { workspace, requestId, action, data: { id: thread.task, ...data } });
   const receipt = await settled(() => request<Receipt>("workflows/receipt", { workspace, requestId }));
-  if (receipt.state !== "succeeded") throw refusal(receipt, failed);
+  if (receipt.state !== "succeeded") throw await refusal(receipt, failed, workspace);
 }
 
 /// The thread running on a machine the account lists, where it is the reader's.

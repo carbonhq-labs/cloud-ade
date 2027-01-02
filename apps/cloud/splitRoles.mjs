@@ -10,7 +10,7 @@ const common = {
   select: "cloud_mode split_manifest workspaces split_entitlements",
   insert: "workspace_log",
 };
-const tasks = "split_runtime members projects project_details project_copies grants machines usage task_events dispatch_lock dispatch_jobs split_chats";
+const tasks = "split_runtime members member_limits projects project_details project_copies grants machines usage task_events dispatch_lock dispatch_jobs split_chats";
 const board = "boards board_channels board_posts board_reads board_reactions";
 const library = spaceTables.join(" ");
 const policies = {
@@ -92,6 +92,7 @@ function runtimePolicies(hosted, workflows, delivery) {
   api.insert += " invites invite_targets";
   api.delete += " invites members member_details";
   api.columns.update.member_details = "role";
+  for (const op of ["insert","update","delete"]) api[op] += " member_limits";
   api.select += " hosted_login_requests hosted_machine_logins";
   worker.select += " hosted_machine_logins workspace_models";
   for (const op of ["select","insert","update","delete"]) worker[op] += " workspace_threads";

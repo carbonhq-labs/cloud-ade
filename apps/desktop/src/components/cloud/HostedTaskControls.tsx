@@ -17,7 +17,7 @@ const dialog = "max-h-[90dvh] w-[94vw] max-w-lg grid-cols-1 overflow-y-auto bg-b
 
 export function HostedTaskControls({ w, m, overview }: Props) {
   const tr = useTranslate();
-  const owner = w.owner && m.creator === overview.user.id;
+  const owner = m.creator === overview.user.id;
   const running = m.state === "running";
   const size = overview.sizes.find(s => s.id === m.size);
   const project = w.projects.find(p => p.id === m.project);
@@ -37,7 +37,7 @@ export function HostedTaskControls({ w, m, overview }: Props) {
       </DialogContent>
     </Dialog>}
     {owner && <>
-      {!usesOwnLogin(m) && <TaskAccess w={w} m={m} overview={overview} size={size} />}
+      {w.owner && !usesOwnLogin(m) && <TaskAccess w={w} m={m} overview={overview} size={size} />}
       <TaskPower w={w} m={m} overview={overview} size={size} />
     </>}
   </>;

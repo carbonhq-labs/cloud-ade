@@ -115,7 +115,7 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
   function content() {
     if (!overview) return null;
     const account = `${w?.name} (${overview.user.email ?? overview.user.name})`;
-    if (route === "home" && hasHostedDelivery(overview) && w && !w.owner) return <section className="mx-auto grid max-w-md justify-items-center gap-3 text-center">
+    if (route === "home" && hasHostedDelivery(overview) && w && !w.owner && !plan) return <section className="mx-auto grid max-w-md justify-items-center gap-3 text-center">
       <Users aria-hidden className="size-6 text-muted-foreground" />
       <h2 className="text-lg font-medium">{tr("Tasks shared with you")}</h2>
       <p className="wrap-anywhere text-muted-foreground">{tr("Open a shared thread from")} {w.name}{tr(". The workspace owner pays for machine time and model usage. You don’t need a subscription.")}</p>
@@ -151,7 +151,7 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
         <CircleCheck aria-hidden className="size-8 stroke-[1.5] text-emerald-600 dark:text-emerald-400" />
         <div className="grid gap-1">
           <h2 className="text-xl font-medium tracking-tight" role="status">{plan.name} {tr("verified")}</h2>
-          <p className="wrap-anywhere text-sm text-muted-foreground">{hosted ? tr("{{0}} · ${{1}}/month", account, plan.dollars) : tr("{{0}} · Polar sandbox", w.name)}</p>
+          <p className="wrap-anywhere text-sm text-muted-foreground">{hosted ? w.owner ? tr("{{0}} · ${{1}}/month", account, plan.dollars) : account : tr("{{0}} · Polar sandbox", w.name)}</p>
         </div>
         <div className="grid w-full gap-1 rounded-xl bg-card px-5 py-4 shadow-(--shadow-surface) ring-1 ring-foreground/10">
           <strong className="text-2xl font-medium tracking-tight tabular-nums">{available.toLocaleString("en-US")}</strong>
@@ -162,13 +162,15 @@ export default function WorkspaceSetup({ onFree }: { onFree?: () => void }) {
         </div>
         {hosted && (project
           ? <p role="status" className="wrap-anywhere">{project.repo} {tr("is ready.")} {overview.macLogins && tr("Choose Cloud in the new thread composer.")}</p>
-          : w.owner && hosted.setup
+          : hosted.setup
             ? <NewWorkerTask key={`${overview.user.id}:${w.id}`} w={w} overview={overview} setupOnly />
             : <p className="text-muted-foreground">{tr("Private project setup is unavailable for this workspace.")}</p>)}
         {!onFree && <WorkspaceActions w={w} overview={overview} />}
         <div className="flex flex-wrap justify-center gap-2">
           {w.owner && onboarding.checkout && <Button variant="outline" onClick={() => run(() => portal(w.id))}>{tr("Manage subscription")}</Button>}
           {onFree ? <Button onClick={onFree}>{tr("Continue")}<ArrowRight /></Button> : <Button onClick={again}><RefreshCw />{tr("Refresh")}</Button>}
+          {!onFree && !w.owner && hosted?.enrollment && !overview.workspaces.some(item => item.owner) &&
+            <Button variant="ghost" onClick={() => { setChoice(""); setRoute("create"); }}>{tr("Create my own workspace")}</Button>}
         </div>
       </section>;
     }

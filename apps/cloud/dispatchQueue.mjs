@@ -175,6 +175,10 @@ export function dispatchQueue(store, dispatchSecret, clock = now, accepted, admi
     });
   }
 
+  /** Whether this request was already taken, so a retry is answered rather than judged again. */
+  const known = async ({ workspace, member, requestId }) =>
+    !!await one("SELECT 1 FROM dispatch_jobs WHERE workspace=? AND member=? AND request=?", workspace, member, requestId);
+
   const leaseDigest = (row, lease) => digest(JSON.stringify([row.id, row.attempts, row.leaseUntil, lease]));
 
   async function renew(row, at, lease) {
@@ -244,5 +248,5 @@ export function dispatchQueue(store, dispatchSecret, clock = now, accepted, admi
       return counts;
     });
   }
-  return admissionOnly ? { enqueue, lookup, stats } : { enqueue, claim, validate, finish, lookup, stats };
+  return admissionOnly ? { enqueue, known, lookup, stats } : { enqueue, known, claim, validate, finish, lookup, stats };
 }

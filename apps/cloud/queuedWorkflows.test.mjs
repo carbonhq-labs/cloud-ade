@@ -1037,7 +1037,7 @@ for (const delivery of [false, true]) {
 test("an offline v7 migration adds workspace settings, audit subjects, domains and the shared library with their grants", options, async t => {
   const f = await hostedFixture({ mail() {}, delivery: true, deferWorker: true });
   t.after(f.close);
-  await f.owner.store.exec("DROP TABLE workspace_instructions, git_defaults, workspace_profile, workspace_log_subjects, workspace_domains, domain_joins");
+  await f.owner.store.exec("DROP TABLE workspace_instructions, git_defaults, workspace_profile, workspace_log_subjects, workspace_domains, domain_joins, member_limits");
   await f.owner.store.exec(`DROP TABLE ${[...spaceTables].reverse().join(", ")}`);
   await f.stop();
   const { workerSecret, dispatchSecret } = f.workerConfig;
@@ -1050,6 +1050,8 @@ test("an offline v7 migration adds workspace settings, audit subjects, domains a
     await client.query("SELECT settings FROM git_defaults");
     await client.query("SELECT logo FROM workspace_profile");
     await client.query("SELECT domain FROM workspace_domains");
+    await client.query("SELECT minutes FROM member_limits");
+    await assert.rejects(client.query("DELETE FROM member_limits"), { code: "42501" });
     await assert.rejects(client.query("SELECT body FROM space_items"), { code: "42501" });
   } finally { await client.end(); }
   const api = new pg.Client({ connectionString: f.db("api") });
@@ -1057,6 +1059,7 @@ test("an offline v7 migration adds workspace settings, audit subjects, domains a
   try {
     for (const table of spaceTables) await api.query(`SELECT * FROM ${table}`);
     await api.query("UPDATE space_items SET revision=revision+1 WHERE false");
+    await api.query("DELETE FROM member_limits WHERE false");
   } finally { await api.end(); }
 });
 

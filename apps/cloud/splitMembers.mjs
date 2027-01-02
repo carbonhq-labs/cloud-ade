@@ -1,3 +1,4 @@
+import { setMemberLimit } from "./memberLimits.mjs";
 import { field, now, requireThat } from "./plans.mjs";
 import { hash, secret } from "./store.mjs";
 import { unassign } from "./issues.mjs";
@@ -60,6 +61,10 @@ export function hostedMembers(app, mail, allowed) {
       await billing.verifiedAccess(w);
       requireThat(w.owner === user.id || await store.admin(workspace, user.id), "Only admins can manage members.", 403);
       if (action === "invite") return reserve(workspace, user.id, data.emails);
+      if (action === "limit") {
+        await setMemberLimit(store, w, user.id, data);
+        return recordActivity(store, "memberLimit", user.id, { workspace });
+      }
       if (action === "revoke") {
         const revoked = await run("DELETE FROM invites WHERE workspace=? AND token=?", workspace, field(data.id, "invitation"));
         requireThat(revoked.changes, "This invitation is no longer available.", 409);

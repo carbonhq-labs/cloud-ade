@@ -64,6 +64,7 @@
 !apps/cloud/local.mjs
 !apps/cloud/machineTools.mjs
 !apps/cloud/machines.mjs
+!apps/cloud/memberLimits.mjs
 !apps/cloud/modelEndpoint.mjs
 !apps/cloud/modelSettings.mjs
 !apps/cloud/oauth.mjs

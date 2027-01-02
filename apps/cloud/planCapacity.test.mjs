@@ -22,7 +22,7 @@ async function fixture(t, plan) {
     const w = await store.access(id, user, false, true);
     await store.run(`INSERT INTO machines(id,workspace,creator,name,kind,size,weight,state,created,audience)
       VALUES(?,?,?,'task','task','small',1,'stopped',?,'private') ON CONFLICT DO NOTHING`, machine, id, user, at);
-    await lease.reserve(w, { id: machine, weight: 1, size: "small" });
+    await lease.reserve(w, { id: machine, creator: user, weight: 1, size: "small" });
     return machine;
   });
   return { id, store, start, advance(seconds) { at += seconds; } };

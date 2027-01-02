@@ -141,6 +141,9 @@ esac`, { mode: 0o700 });
     assert.equal(cli({ CARBON_BOAT_CLEANUP_CONFIRM: confirm }, arg).status, 1);
   }
   await assert.rejects(readFile(join(dir, "commands")), { code: "ENOENT" });
+  // A member's disk, even one since removed, goes on the same request of the workspace owner.
+  await store.exec(`INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES('alex','Alex','alex@example.test',true,now(),now())`);
+  await store.run("UPDATE machines SET creator='alex' WHERE id=?", machine);
   const result = cli({ CARBON_BOAT_CLEANUP_CONFIRM: confirm });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await readFile(join(dir, "commands"), "utf8"),

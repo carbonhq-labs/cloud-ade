@@ -112,7 +112,7 @@ it("shows shared files read-only to members who may not change them", async () =
   expect(document.querySelector('[data-setting="Organization instructions"]')?.textContent).toContain("Write tests.");
   await open("Organization instructions");
   expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Organization instructions"]')!.readOnly).toBe(true);
-  expect(document.body.textContent).toContain("Only the owner and admins can change these.");
+  expect(document.body.textContent).toContain("Only the owner can change these.");
   expect([...document.querySelectorAll("button")].some(b => b.textContent === "Save")).toBe(false);
   expect(cloud.linkedProject(w!, "github.com/SAM/app")?.id).toBe("app");
   expect(cloud.linkedProject(w!, "gitlab.com/sam/app")).toBeUndefined();

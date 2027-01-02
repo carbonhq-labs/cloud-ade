@@ -44,7 +44,7 @@ export default function ProjectsSettings(props: Props) {
 function Projects({ overview, w, projects: attached = noProjects, projectSetup, actions }: Props & Pick<ReturnType<typeof useCloudAccount>, "overview" | "w">) {
   const tr = useTranslate();
   const classic = overview && !overview.hosted && !overview.sandbox && w?.plan;
-  const hosted = overview?.hosted && overview.privateTasks && w?.owner && w.plan;
+  const hosted = overview?.hosted && overview.privateTasks && w?.plan;
   const [search, setSearch] = useState("");
   const [descending, setDescending] = useState(true);
   const [creating, setCreating] = useState(false);

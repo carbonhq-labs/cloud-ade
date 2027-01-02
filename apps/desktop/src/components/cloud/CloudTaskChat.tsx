@@ -27,14 +27,13 @@ import { Access, Conversation } from "./Workspace";
 export function cloudThreads(w: Workspace, overview: Overview | undefined, labels: ThreadView["grouping"]["labels"]) {
   if (!overview?.workspaces.includes(w) || !hasTaskAccess(w, overview)) return [];
   const projects = new Map(w.projects.map(p => [p.id, p]));
-  const manage = !hasHostedDelivery(overview) || w.owner;
   return w.machines.filter(m => isCloudConversation(m, overview, w) && !isOwnThread(m, overview, w) && !isOwnStart(m, overview, w)).map(m => {
     const project = m.project ? projects.get(m.project) : undefined;
     const projectName = project?.name || project?.repo?.split("/").pop() || w.name;
     const local = labels[m.id];
     const pinned = !!local?.pinned;
     const folders = [...local?.folders ?? [], ...m.labels?.folders ?? []];
-    const pull = manage && m.pull ? { number: m.pull.number, status: m.pull.status } : undefined;
+    const pull = m.pull && (m.creator === overview.user.id || !hasHostedDelivery(overview)) ? { number: m.pull.number, status: m.pull.status } : undefined;
     const harness = Object.hasOwn(AGENT_NAMES, m.harness) ? m.harness as Harness : undefined;
     const lease = m.state === "running" ? m.lease : undefined;
     const activity = lease?.waiting ? "waiting" : lease?.working ? "working" : undefined;
@@ -125,7 +124,7 @@ export function CloudTaskChat({ w, m, overview, close }: { w: Workspace; m: Mach
   const hosted = hasHostedDelivery(overview);
   if (hosted && !isCloudConversation(m, overview, w)) return null;
   if (overview.privateTasks) return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-5 py-4 text-ui">
-    <Conversation key={`${user}:${w.id}:${m.id}:${w.owner ? "" : m.handoff?.grant}`} full workspace={w.id} m={m} overview={overview} close={close}
+    <Conversation key={`${user}:${w.id}:${m.id}:${m.creator === user ? "" : m.handoff?.grant}`} full workspace={w.id} m={m} overview={overview} close={close}
       access={hosted && m.kind === "task" ? <HostedTaskControls w={w} overview={overview} m={m} /> :
         <span className="text-xs text-muted-foreground">{overview.hosted ? m.kind === "atom" ? tr("Private Atom · Boat") : tr("Private · Boat") : tr("Private · Sandbox")}</span>} />
   </div>;
