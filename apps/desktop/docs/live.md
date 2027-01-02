@@ -73,7 +73,7 @@ A room that cannot be reached is gone round: after 12 seconds the same text goes
 - **Others' changes wait during a press, a drag, an open menu and an upload** (`busy`). The editor knows a slide in those by its number or by the whole deck, so Delete in a menu took out another slide, and an upload was refused.
 - **The selection is put back by id**, since the editor keeps it by place, where another block may stand by then.
 - **A deck that is broken already takes any edit that leaves it no worse** (`mending`). The editor itself refuses all of them, and nobody could mend it.
-- **Undo is the document's**, put over the editor's own, so it takes back only what was done here. It starts over after a long break, as the document does.
+- **Undo is the document's**, put over the editor's own, so it takes back only what was done here. Something moved to another list is another copy of it in the document, and undo would drop that copy with what others wrote in it since. So each such step keeps the deck from before and after it, and `step` puts the rest right once undo is done. It starts over after a long break, as the document does.
 
 Each window shows the slide it is on and what is selected there, by id, as both move. [deckPeople.ts](../src/components/spaces/deckPeople.ts) draws people on the thumbnails and outlines around their selection. Following somebody goes to their slide, as soon as this editor shows it, and a click or a key ends it. An agent is on the slide it last changed.
 

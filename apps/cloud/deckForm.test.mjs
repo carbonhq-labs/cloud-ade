@@ -364,3 +364,33 @@ test("very long names take no longer", () => {
   }
   assert.ok(performance.now() - began < 5000, `${performance.now() - began} ms`);
 });
+
+test("long lists and deep groups take no longer", () => {
+  const numbers = v => ({ slides: [{ id: "s", x: Array.from({ length: 120_000 }, (_, i) => i % 950 ? v + i % 7 : i) }] });
+  const deep = v => {
+    let blocks = Array.from({ length: 10_000 }, (_, i) => ({ id: `l${i}`, v }));
+    for (let i = 0; i < 60; i++) blocks = [{ id: `d${i}${"p".repeat(55)}`, blocks }];
+    return { slides: [{ id: "s", blocks }] };
+  };
+  for (const of of [numbers, deep]) {
+    const [base, mine, theirs] = [1, 2, 3].map(v => JSON.stringify(of(v)));
+    const began = performance.now();
+    deckText.mergeLatest(base, mine, theirs, { mine: deckText.noteWritten(new Map(), base, mine, 1), theirs: deckText.noteWritten(new Map(), base, theirs, 2) });
+    assert.ok(performance.now() - began < 5000, `${of.name}: ${performance.now() - began} ms`);
+  }
+});
+
+test("a block taken out of something that moved as well keeps what was written in it", () => {
+  const base = deck([slide("a", { start: { id: "p", text: "Left" }, end: { id: "g", blocks: [{ id: "x", text: "One" }, { id: "y", text: "Two" }] } }), slide("b", { blocks: [{ id: "h", text: "Here" }] })]);
+  each(base, d => { const [x] = d.slides[0].end.blocks.splice(0, 1); d.slides[1].blocks.push({ ...x, text: "One more" }); },
+    d => { const { start, end, ...rest } = d.slides[0]; d.slides[0] = { ...rest, blocks: [start, { id: "g", blocks: [{ id: "n", blocks: end.blocks }] }] }; }, (met, how) => {
+      told(met);
+      if (how !== "live") assert.ok(JSON.stringify(met).includes("One more"), how);
+    });
+});
+
+test("a slide keeps its type where a diagram stands beside what it names", () => {
+  const value = deck([slide("a", { type: "metric", metric: "12%", diagram: "flowchart TD; a-->b" })]);
+  const [doc] = copies(value, 1);
+  assert.deepEqual(read(doc), value);
+});

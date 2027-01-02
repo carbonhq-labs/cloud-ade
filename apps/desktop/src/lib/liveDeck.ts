@@ -292,7 +292,7 @@ export class SharedDeck {
     const move = (way: "undo" | "redo") => () => {
       this.sendDraft();
       live.history?.stopCapturing();
-      const done = live.history?.[way]();
+      const done = live.step(way);
       live.history?.stopCapturing();
       if (done) this.take();
       return null;

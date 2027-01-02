@@ -316,7 +316,9 @@ function arranged(slide, seen) {
     made = held(made);
   } else if (listed && ways && !slide.blocks.length) drop(["blocks"]);
   const now = kindsOn(made);
-  if (typeof made.type === "string" && made.type !== (Array.isArray(made.blocks) ? "group" : now.length === 1 ? now[0] : "")) drop(["type"]);
+  // A diagram can stand beside something else, and that is then what the slide says it is.
+  const said = now.length > 1 ? now.filter(kind => kind !== "diagram") : now;
+  if (typeof made.type === "string" && made.type !== (Array.isArray(made.blocks) ? "group" : said.length === 1 ? said[0] : "")) drop(["type"]);
   if (now.length === 1) drop([...IMAGE, ...SHAPE].filter(key => !PARTS[now[0]].includes(key)));
   return made;
 }
@@ -405,9 +407,14 @@ function homes(deck) {
   for (const slide of deck.slides) add(slide, ["slides", slide.id], deck, "slides");
   return found;
 }
+const left = (was, now) => was.key !== now.key || was.holder !== now.holder;
+/** Whether anything in both decks is held somewhere else in the second. */
+export function rehouses(from, to) {
+  const now = homes(to);
+  return [...homes(from)].some(([id, one]) => now.has(id) && left(one, now.get(id)));
+}
 /** Three decks where what one person moved to another list, and another wrote in, is joined at its new place alone. */
 function rehomed(decks, [mineAt, theirsAt], join) {
-  const left = (was, now) => was.key !== now.key || was.holder !== now.holder;
   const moved = ([was, ours, other]) => [...was].filter(([id, one]) => ours.has(id) && other.has(id) && (left(one, ours.get(id)) || left(one, other.get(id))));
   if (!moved(decks.map(homes)).length) return decks;
   const made = decks.map(deck => structuredClone(deck));
@@ -418,8 +425,22 @@ function rehomed(decks, [mineAt, theirsAt], join) {
     return { was, ours, other, to: mine ? ours : other };
   });
   const stands = one => { for (let at = one; at; at = at.outer) if (at.gone) return false; return true; };
-  // What is inside goes first: what holds it may be moving too.
-  for (const { was, ours, other, to } of moves.sort((a, b) => b.to.path.length - a.to.path.length)) {
+  // What is inside goes first, whichever deck has it there: what holds it may be moving too.
+  const moving = new Map(moves.map(move => [move.was.item.id, move]));
+  const inside = new Map();
+  for (const move of moves) for (const one of [move.was, move.ours, move.other]) {
+    for (let up = one.outer; up; up = up.outer) if (moving.has(up.item.id)) inside.set(up.item.id, (inside.get(up.item.id) ?? new Set()).add(move));
+  }
+  const ordered = new Set();
+  const asked = new Set();
+  const order = move => {
+    if (asked.has(move)) return;
+    asked.add(move);
+    inside.get(move.was.item.id)?.forEach(order);
+    ordered.add(move);
+  };
+  moves.sort((a, b) => b.to.path.length - a.to.path.length).forEach(order);
+  for (const { was, ours, other, to } of ordered) {
     const away = to === ours ? other : ours;
     const [stays, leaves] = stands(to) ? [to, away] : [away, to];
     if (!stands(stays)) continue;
@@ -436,7 +457,7 @@ function rehomed(decks, [mineAt, theirsAt], join) {
  * stays. Without `times` mine does, and two who wrote in one text both keep their words. `clashed` is whether
  * anything was left out, and `mine` is my deck with every id as it is from now on.
  */
-function joined(base, mine, theirs, times) {
+function joined(base, mine, theirs, times, back = !!times) {
   let clashed = false;
   const both = (was, ours, other, is) => is(ours) && is(other) && (was === undefined || is(was));
   const settle = (was, ours, other, last, key, block) => {
@@ -468,7 +489,7 @@ function joined(base, mine, theirs, times) {
   const before = whole(base);
   const was = withIds(before);
   const [ours, other] = [mine, theirs].map(deck => withIdsOf(before, was, deck));
-  const names = apart(was, ours, other, !!times);
+  const names = apart(was, ours, other, back);
   const made = renamed(ours, names);
   const [one, two, without] = emptied(was, [made, other]);
   const at = [times?.mine ?? {}, times?.theirs ?? {}].map(timesIn);
@@ -480,13 +501,14 @@ function joined(base, mine, theirs, times) {
 
 /**
  * A change made to `from` in an editor that had not heard everything, put into the deck as it is now. `names` are the
- * ids that what it added got there, and `mine` is its own deck with those.
+ * ids that what it added got there, and `mine` is its own deck with those. With `back` it takes an edit back, and
+ * what comes with that goes by the id it had.
  */
-export function carry(from, to, now) {
-  if (!same(from, now)) return joined(from, to, now);
+export function carry(from, to, now, back) {
+  if (!same(from, now)) return joined(from, to, now, undefined, back);
   const was = withIds(from);
   const ours = withIdsOf(from, was, to);
-  const names = apart(was, ours, was);
+  const names = apart(was, ours, was, back);
   const mine = renamed(ours, names);
   return { deck: mine, names, mine };
 }

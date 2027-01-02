@@ -652,6 +652,31 @@ describe("slides open in two windows", () => {
     expect(left.taken()).toBe(shown + 1);
   });
 
+  it("keeps what others wrote in something after its move is taken back", async () => {
+    const { a, b, left, right } = await two({ name: "Pilot", slides: [
+      { id: "one", title: "Opening", blocks: [{ id: "a", text: "First" }, { id: "b", text: "Second" }, { id: "c", text: "Third" }] },
+      { id: "two", title: "Two", start: { id: "p", text: "Left" }, end: { id: "q", text: "Right" } }] });
+    const [first, second, third] = left.session.get("slides.0.blocks") as Rec[];
+    left.session.applyPatch([{ op: "replace", path: "/slides/0/blocks", value: [{ id: "g", blocks: [first, second] }, third] }]);
+    const { start, end, ...slide } = left.session.get("slides.1") as Rec;
+    left.session.applyPatch([{ op: "replace", path: "/slides/1", value: { ...slide, blocks: [start, end] } }]);
+    await settled(a.page, b.page);
+    await until("both moves", () => !!right.session.get("slides.1.blocks"));
+    right.enter("slides.0.blocks.0.blocks.1.text", "Second, hers");
+    right.enter("slides.1.blocks.0.text", "Left, hers");
+    await settled(a.page, b.page);
+    left.session.undo();
+    left.session.undo();
+    await settled(a.page, b.page);
+    const words = ["First", "Second, hers", "Third"];
+    expect(textOn(b.page).slides).toMatchObject([{ blocks: words.map((text) => ({ text })) }, { start: { id: "p", text: "Left, hers" }, end: { id: "q" } }]);
+    expect(left.session.canUndo).toBe(false);
+    left.session.redo();
+    left.session.redo();
+    await settled(a.page, b.page);
+    expect(textOn(b.page).slides).toMatchObject([{ blocks: [{ blocks: words.slice(0, 2).map((text) => ({ text })) }, { text: "Third" }] }, { blocks: [{ text: "Left, hers" }, { text: "Right" }] }]);
+  });
+
   it("takes back and redoes what was done here alone", async () => {
     const { a, b, left, right } = await two();
     expect(left.session.canUndo).toBe(false);

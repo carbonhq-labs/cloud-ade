@@ -3,7 +3,8 @@ import { Awareness } from "y-protocols/awareness";
 import { colorOf, nameOf, type Line, type Present, type Rec, type Said } from "@/lib/liveSpaces";
 import { pick, type Written } from "@/lib/mergeDocument";
 import { readDeck, slideOf, writeDeck } from "../../../cloud/deckForm.mjs";
-import { carry, type Deck } from "../../../cloud/deckText.mjs";
+import { carry, rehouses, type Deck } from "../../../cloud/deckText.mjs";
+import { same } from "../../../cloud/jsonPatch.mjs";
 import { textOf } from "../../../cloud/itemText.mjs";
 import { readPage, writePage, writeText, type ItemForm } from "../../../cloud/pageFormat.mjs";
 
@@ -31,6 +32,9 @@ const OUT_OF_REACH = "Carbon can’t reach the workspace. Check your connection 
 const ROOM = "room";
 const KNOWN = "known";
 export const TYPED = "typed";
+/// What undo leaves to put right is no step of its own.
+const MENDED = "mended";
+const MOVED = "moved";
 /// A break longer than this is settled by paragraph, the latest staying, rather than letter by letter.
 const BRIEF = 10_000;
 /// The longest a draft waits to be kept while somebody types without a pause.
@@ -311,13 +315,32 @@ export class LivePage {
   /// Puts a change made in the slide editor into the deck. `from` is what that editor held before it.
   /// Answers what it added by the ids that has now, and what that editor holds with them.
   changeDeck(from: Deck, to: Deck) {
-    const { deck: next, ...told } = carry(from, to, this.deck());
+    const before = this.deck();
+    const { deck: next, ...told } = carry(from, to, before);
+    const moved = !!this.history && rehouses(before, next);
+    if (moved) this.history!.stopCapturing();
     this.doc.transact(() => {
       writeDeck(this.doc, next);
       const name = typeof next.name === "string" ? next.name.trim() : "";
       if (from.name !== to.name && name && name !== this.title()) this.doc.getMap("meta").set("title", name);
     }, TYPED);
+    if (moved) { this.history!.undoStack.at(-1)?.meta.set(MOVED, [before, this.deck()]); this.history!.stopCapturing(); }
     return told;
+  }
+  /// Takes back what was done here last, or does it again. In the document something moved is another copy of it, and
+  /// with that copy would go what others wrote in it since.
+  step(way: "undo" | "redo"): boolean {
+    const { history } = this;
+    const now = this.deck();
+    const done = history?.[way]();
+    if (!history || !done) return false;
+    const moved = done.meta.get(MOVED) as [Deck, Deck] | undefined;
+    if (!moved) return true;
+    (way === "undo" ? history.redoStack : history.undoStack).at(-1)?.meta.set(MOVED, moved);
+    const [from, to] = way === "undo" ? [moved[1], moved[0]] : moved;
+    const { deck } = carry(from, to, now, true);
+    if (!same(deck, this.deck())) this.doc.transact(() => writeDeck(this.doc, deck), MENDED);
+    return true;
   }
 
   // ── the room ──
