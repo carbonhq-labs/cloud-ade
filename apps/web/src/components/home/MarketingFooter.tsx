@@ -7,6 +7,7 @@ import styles from "./marketing-footer.module.css";
 const LINKS = [
   { label: "Home", href: "/" },
   ...NAV_LINKS,
+  { label: "Compare", href: "/compare" },
   { label: "Font", href: "/font" },
 ];
 
