@@ -165,7 +165,7 @@ export async function setOrganization(store, w, uid, data) {
       w.id, logo, Number(privateWork), size);
   }
   if (data.prefix !== undefined) {
-    // Not through setWorkflow: the prefix moves no issue between states, and hosted Cloud has no shared_items to check.
+    // Not through setWorkflow: the prefix moves no issue between states, so there is nothing to check.
     const prefix = data.prefix === "" ? initialWorkflow.prefix : field(data.prefix, "issue prefix", 8).toUpperCase();
     requireThat(/^[A-Z]{1,8}$/.test(prefix), "Use up to eight letters.");
     const { changes } = await store.run("UPDATE workflow SET prefix=? WHERE workspace=?", prefix, w.id);

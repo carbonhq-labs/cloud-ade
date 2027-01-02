@@ -92,7 +92,7 @@ test("host and path checks never dispatch ambiguous URLs, workers.dev, unknown r
     assert.equal((await send(path)).status, 400);
   }
   for (const path of ["/", "/api/auth/sign-up/email", "/api/auth/get-session", "/api/v1/task", "/api/v1/tasks/abc/replies",
-    "/api/v1/requests/abc", "/api/v1/usage?k=v", "/api/v1/tasks/" + id + "/history", "/workflows/unknown", "/team/invite",
+    "/api/v1/requests/abc", "/api/v1/usage?k=v", "/api/v1/tasks/" + id + "/history", "/workflows/unknown", "/team/invite", "/canvasSave", "/canvasAgent", "/sharedOther",
     "/desktop/other", "/onboarding/admin", "/fixture/checkout", "/_carbon/redeem", "/github/events", "/automation-events/" + id,
     "/polar/", "/polar?extra", "/provision?extra", handoff + "?extra", handoff.slice(0, -1), handoff + "a", "/plans/"]) {
     assert.equal((await send(path, { method: "POST" })).status, 404, path);
@@ -111,7 +111,7 @@ test("the hosted desktop and task API use exact methods, the original URL and pe
     ["GET", "API_LIMIT", ["/plans", "/health", "/return", "/return?status=ok&token=a%2Fb", "/api/v1/usage",
       `/api/v1/tasks/${id}/events`, `/api/v1/requests/${id}`]],
     ["POST", "AUTH_LIMIT", [login, "/api/auth/sign-out", "/onboarding/start", "/onboarding/finish", "/onboarding/workspace", "/onboarding/setup"]],
-    ["POST", "API_LIMIT", ["/apiKeyList", "/apiKeyCreate", "/apiKeyRevoke", "/checkout", "/portal", "/overview", "/usage", "/activity", "/team/revoke",
+    ["POST", "API_LIMIT", ["/apiKeyList", "/apiKeyCreate", "/apiKeyRevoke", "/sharedList", "/sharedRead", "/sharedWrite", "/sharedDelete", "/checkout", "/portal", "/overview", "/usage", "/activity", "/team/revoke",
       "/members/invite", "/members/inspect", "/members/join", "/members/revoke", "/members/role", "/members/remove", "/members/limit",
       "/desktop/read", "/desktop/create", "/desktop/reply", "/desktop/receipt", "/workflows/submit", "/workflows/receipt",
       "/api/v1/tasks", `/api/v1/tasks/${id}/replies`]],

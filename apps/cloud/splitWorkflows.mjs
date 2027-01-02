@@ -4,7 +4,7 @@ import { automationQueue } from "./automationQueue.mjs";
 import { credential } from "./artifactPolicy.mjs";
 import { now, requireThat } from "./plans.mjs";
 import { reviews } from "./reviews.mjs";
-import { recordActivity, setGitDefaults, setInstructions, setOrganization } from "./settings.mjs";
+import { recordActivity, setGitDefaults, setInstructions, setOrganization, setWorkflow } from "./settings.mjs";
 import { domainLookup, domains, recheckDomains } from "./domains.mjs";
 import { hash } from "./store.mjs";
 import { hostedDelivery } from "./splitDelivery.mjs";
@@ -15,7 +15,7 @@ import { memberLimit, requireTime } from "./memberLimits.mjs";
 const commands = new Set(["scheduleList", "scheduleCreate", "scheduleRun", "scheduleEnable", "schedulePause",
   "scheduleDelete", "reviewSettings", "reviewRules"]);
 // These need no machine, so the API saves them itself, whether or not the worker runs.
-const settings = new Set(["instructions", "organization", "gitDefaults", "domainAdd", "domainVerify", "domainRemove"]);
+const settings = new Set(["instructions", "organization", "workflow", "gitDefaults", "domainAdd", "domainVerify", "domainRemove"]);
 const taskCommands = new Set(["deliveryStatus", "deliveryDiff", "deliveryPublish", "deliveryHold", "deliveryReply", "deliveryMerge",
   "previewList", "previewCreate", "previewOpen", "previewShare", "previewRevoke", "teamGrant", "teamReply", "taskStop", "taskResume", "taskDelete"]);
 const delegated = new Set(["teamReply", "previewList", "previewOpen"]);
@@ -81,6 +81,7 @@ export async function workflowApi(app, models, catalog, { url, resolveTxt }) {
       const { w } = await authorize(app, workspace, member, session);
       const result = action === "instructions" ? await setInstructions(store, w, member, data)
         : action === "organization" ? await setOrganization(store, w, member, data)
+        : action === "workflow" ? await setWorkflow(store, w, data)
         // `authorize` admits the owner alone, who is always an admin.
         : action === "gitDefaults" ? await setGitDefaults(store, { ...w, admin: true }, data)
         : await domains(store, w, member, action, data, resolveTxt, looked);

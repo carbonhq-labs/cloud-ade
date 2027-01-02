@@ -203,6 +203,8 @@ Members run private threads of their own, with an optional monthly limit in `mem
 
 To go back, restore the backup with the older code after reconciling machines and usage.
 
+One stop and one `migrate` can cover this and [workspace issues](cloudflare/README.md#workspace-issues) together.
+
 The API answers a start or wake over the limit with 402 and the reset date. The worker checks again while it holds the workspace lock, so two starts cannot pass together. Renewals skip the limit, and an idle machine over it sleeps. Automations, reviews, Atoms, sharing and workspace settings remain the owner's. Test with `node --test memberThreads.test.mjs` on a disposable Postgres instance.
 
 ### Mac connections on private machines
