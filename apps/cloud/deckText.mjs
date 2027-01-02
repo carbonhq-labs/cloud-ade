@@ -1,8 +1,14 @@
 import { hunksOf, mergeTyped, pick } from "./documentMerge.mjs";
-import { diff, joinLatest, same, stamp } from "./jsonPatch.mjs";
+import { diff, joinLatest, same, stamp, timesIn } from "./jsonPatch.mjs";
 
 /** Slides and what is on them, whose ids no two of a deck may share: the editor refuses every edit of a deck where they do. */
 export const NAMED = new Set(["slides", "blocks", "shapes"]);
+const LISTS = ["blocks", "shapes"];
+const COLUMNS = "start\\+center\\+end|start\\+center|center\\+end|start|center|end";
+const ROWS = "top\\+middle\\+bottom|top\\+middle|middle\\+bottom|top|middle|bottom";
+const REGION = new RegExp(`^(?:(${ROWS})(?::(${COLUMNS}))?|(${COLUMNS}))$`);
+/** A slide can hold a block by where it stands, in place of a list of them. */
+export const isRegion = (outer, key) => outer === "slides" && REGION.test(key);
 /** What names something else by its id, and the list that is in. Anything else that reads like an id is no pointer. */
 export const POINTERS = { from: "", to: "", block: "", cite: "references", organizationId: "organization" };
 const listOf = key => NAMED.has(key) ? "" : key;
@@ -11,7 +17,7 @@ export const WORDS = new Set(["alt", "attribution", "beat", "bio", "body", "bull
   "label", "name", "notes", "outcome", "point", "quote", "rows", "subtitle", "summary", "tagline", "takeaway", "text", "title", "what", "when"]);
 /** Under these a word is a choice or a reference, whatever it goes by: a colour scheme calls one of its colours `text`. */
 const CHOICES = new Set(["design", "catalogs"]);
-export const wordsIn = (outer, key) => CHOICES.has(outer) ? outer : key;
+export const wordsIn = (outer, key) => CHOICES.has(outer) ? outer : isRegion(outer, key) ? "blocks" : key;
 const keyAt = path => path.find(key => CHOICES.has(key)) ?? path.at(-1);
 /** What only reads as a whole: half of a picture's background with half of a gradient's is neither. */
 export const WHOLE = new Set(["background", "fill"]);
@@ -58,23 +64,33 @@ export const namer = used => {
     return `${like}-${number}`;
   };
 };
+/** Whether every slide, block and shape of a deck has an id of its own. */
+function named(deck) {
+  const seen = new Set();
+  const own = item => typeof item.id === "string" && !seen.has(item.id) && !!seen.add(item.id);
+  const walk = (value, key) => Array.isArray(value) ? value.every(one => (!NAMED.has(key) || (plain(one) && own(one))) && walk(one, key))
+    : !plain(value) || Object.entries(value).every(([inner, one]) => (!(isRegion(key, inner) && plain(one)) || own(one)) && walk(one, wordsIn(key, inner)));
+  return walk(deck?.slides, "slides");
+}
 /** The deck with every slide, block and shape told apart, by none of the ids in `taken`. The same deck always gets the same ids. */
-export function withIds(deck, taken = []) {
+export function withIds(deck, taken = new Set()) {
   const made = whole(deck);
+  if (!taken.size && named(made)) return made;
   const used = idsIn(made.slides);
   for (const id of taken) used.add(id);
   const another = namer(used);
   const seen = new Set();
-  const named = (item, kind) => {
+  const give = (item, kind) => {
     let { id } = item;
     if (typeof id !== "string") id = another(kind, 1);
     else if (seen.has(id)) id = another(id);
     seen.add(id);
-    return { ...inside(item), id };
+    return { ...inside(item, kind), id };
   };
-  const inside = item => Object.fromEntries(Object.entries(item).map(([key, value]) => [key, walk(value, key)]));
+  const inside = (item, kind) => Object.fromEntries(Object.entries(item).map(([key, value]) =>
+    [key, kind === "slide" && isRegion("slides", key) && plain(value) ? give(value, "block") : walk(value, key)]));
   const walk = (value, key) => Array.isArray(value)
-    ? NAMED.has(key) && value.every(plain) ? value.map(item => named(item, key.slice(0, -1))) : value.map(item => walk(item, key))
+    ? NAMED.has(key) && value.every(plain) ? value.map(item => give(item, key.slice(0, -1))) : value.map(item => walk(item, key))
     : plain(value) ? inside(value) : value;
   return { ...made, slides: walk(made.slides, "slides") };
 }
@@ -117,24 +133,30 @@ function queues() {
   };
 }
 
-/** What was made of `base`, where a slide that came without an id goes by the one it has in `named`, which is `base` with ids. */
-function withIdsOf(base, named, next) {
+/** What was made of `base`, where a slide that came without an id goes by the one it has in `known`, which is `base` with ids. */
+function withIdsOf(base, known, next) {
+  if (named(next)) return whole(next);
   const taken = idsIn(next);
+  const same = (known, now, made) => {
+    if (typeof now.id === "string" || taken.has(known.id)) return made;
+    taken.add(known.id);
+    return { ...made, id: known.id };
+  };
   const walk = (was, known, now, key) => {
-    if (plain(was) && plain(now)) return Object.fromEntries(Object.entries(now).map(([inner, value]) => [inner, Object.hasOwn(was, inner) ? walk(was[inner], known[inner], value, inner) : value]));
+    if (plain(was) && plain(now)) return Object.fromEntries(Object.entries(now).map(([inner, value]) => {
+      if (!Object.hasOwn(was, inner)) return [inner, value];
+      const made = walk(was[inner], known[inner], value, inner);
+      return [inner, isRegion(key, inner) && plain(was[inner]) && plain(value) ? same(known[inner], value, made) : made];
+    }));
     if (!NAMED.has(key) || ![was, now].every(list => Array.isArray(list) && list.every(plain))) return now;
     const from = matched(was, now);
     const at = new Map(known.map(({ id }, index) => [id, index]));
     return now.map((item, index) => {
       const one = typeof item.id === "string" ? at.get(item.id) : from[index];
-      if (one === undefined) return item;
-      const made = walk(was[one], known[one], item);
-      if (typeof item.id === "string" || taken.has(known[one].id)) return made;
-      taken.add(known[one].id);
-      return { ...made, id: known[one].id };
+      return one === undefined ? item : same(known[one], item, walk(was[one], known[one], item, key));
     });
   };
-  return withIds(walk(base, named, whole(next)), idsIn(named));
+  return withIds(walk(base, known, whole(next)), idsIn(known));
 }
 
 /** Every item with an id, under what tells it apart: slides and what is on them by that alone, any other by the list it is in. */
@@ -142,11 +164,17 @@ function itemsIn(deck) {
   const found = new Map();
   const look = (value, key, place, within) => {
     if (Array.isArray(value)) for (const one of value) {
-      const known = plain(one) && typeof one.id === "string";
+      // No real place is this long, and every item in one has a copy of it.
+      const known = plain(one) && typeof one.id === "string" && (NAMED.has(key) || place.length + one.id.length < 1000);
       const at = known ? NAMED.has(key) ? `${OURS}${one.id}` : `${place}/${one.id}` : place;
       if (known) found.set(at, { id: one.id, item: one, list: listOf(key), within });
-      look(one, key, at, known ? at : within);
-    } else if (plain(value)) for (const [inner, one] of Object.entries(value)) look(one, inner, `${place}/${inner}`, within);
+      look(one, key, known && NAMED.has(key) ? at + OURS : at, known ? at : within);
+    } else if (plain(value)) for (const [inner, one] of Object.entries(value)) {
+      const known = isRegion(key, inner) && plain(one) && typeof one.id === "string";
+      const at = known ? `${OURS}${one.id}` : `${place}/${inner}`;
+      if (known) found.set(at, { id: one.id, item: one, list: "", within });
+      look(one, known ? "blocks" : inner, known ? at + OURS : at, known ? at : within);
+    }
   };
   look(deck, "", "");
   return found;
@@ -170,42 +198,155 @@ export function renamed(deck, names) {
   point(made, "");
   return made;
 }
-/** Two people who each add something at once get the same next id for it, so mine goes by another. */
+/** The id in what tells an item apart, where that is all there is to it or it stands in a list of the deck itself. */
+const idIn = key => key.startsWith(OURS) ? key.includes(OURS, 1) ? null : key.slice(1) : /^\/[^/]*\//.test(key) ? key.slice(key.indexOf("/", 1) + 1) : null;
+/**
+ * What an open editor calls things, beside what the deck does. It numbers what it adds and goes by that from then on,
+ * so it keeps its own ids as long as it is open.
+ */
+export function aliases() {
+  const [inEditor, inDeck] = [new Map(), new Map()];
+  const pair = (key, id, shown) => {
+    const place = key.slice(0, key.length - idIn(key).length);
+    inEditor.set(place + id, shown);
+    inDeck.set(place + shown, id);
+  };
+  return {
+    /** Takes in `names` from `carry`: what was new in the editor, and its id in the deck. */
+    add(names) {
+      for (const [key, id] of names) {
+        if (idIn(key) === null) continue;
+        const shown = inEditor.get(key) ?? idIn(key);
+        inEditor.delete(key);
+        pair(key, id, shown);
+      }
+    },
+    toDeck: deck => renamed(deck, inDeck),
+    toEditor(deck) {
+      if (!inDeck.size) return deck;
+      let another;
+      for (const [key, { id }] of itemsIn(deck)) if (!inEditor.has(key) && inDeck.has(key) && idIn(key) !== null) {
+        another ??= namer(idsIn([deck, [...inEditor.values()].map(id => ({ id }))]));
+        pair(key, id, another(id));
+      }
+      return renamed(deck, inEditor);
+    },
+  };
+}
+/**
+ * An id nobody else can be giving something at this moment. An editor numbers what it adds, so two people who add
+ * something at once would both call theirs the same.
+ */
+const coined = id => `${id.replace(/(?:-x[0-9a-f]{8}(?:-\d+)?)+$/, "").slice(0, 60)}-x${crypto.randomUUID().slice(0, 8)}`;
+/** What the things I added go by from now on. With `alike`, those that both added are one thing. */
 function apart(base, mine, theirs, alike) {
   const [was, other] = [base, theirs].map(itemsIn);
   const another = namer(idsIn([mine, theirs]));
   const names = new Map();
-  for (const [key, { id, item, within }] of itemsIn(mine)) {
-    if (was.has(key) || !other.has(key)) continue;
-    // Both may have taken in the same change. What only looks alike inside two different things is still two.
-    if (!alike || names.has(within) || !same(item, other.get(key).item)) names.set(key, another(id));
+  for (const [key, { id, item, list, within }] of itemsIn(mine)) {
+    if (was.has(key)) continue;
+    const theirs = other.get(key);
+    if (!alike && !list) names.set(key, coined(id));
+    // What only looks alike in two different places is still two.
+    else if (theirs && (!alike || names.has(within) || within !== theirs.within || !same(item, theirs.item))) names.set(key, another(id));
   }
   return names;
 }
 
 const some = list => Array.isArray(list) ? list.filter(plain) : [];
+/** The slides with each thing on them once: two people can move one to different places. `seen` is every id there is. */
+function once(slides) {
+  const seen = new Set();
+  const first = item => !plain(item) || typeof item.id !== "string" || (!seen.has(item.id) && !!seen.add(item.id));
+  const inside = (item, slide) => {
+    if (!plain(item)) return item;
+    const made = { ...item };
+    for (const key of LISTS) if (Array.isArray(item[key])) {
+      made[key] = item[key].filter(first).map(one => inside(one));
+      if (slide && !made[key].length && item[key].length) delete made[key];
+    }
+    if (slide) for (const key of Object.keys(item)) if (REGION.test(key)) {
+      if (first(item[key])) made[key] = inside(item[key]); else delete made[key];
+    }
+    return made;
+  };
+  return { slides: slides.filter(first).map(one => inside(one, true)), seen };
+}
+/** What goes with each kind of content. */
+const IMAGE = ["fit", "focus", "aspectRatio", "adjust", "stroke", "opacity", "recolor", "overlay", "placement", "portrait"];
+const SHAPE = ["fill", "style", "rotate", "flip", "anchor", "padding", "textDirection", "alt", "decorative", "link"];
+const PARTS = { shape: ["shape", "path", "text", ...SHAPE, "aspectRatio", "adjust", "stroke", "opacity"], text: ["text", "bullets"], list: ["items", "numbering"], image: ["image", "shape", ...IMAGE],
+  ...Object.fromEntries(["video", "chart", "table", "code", "metric", "quote", "timeline", "diagram"].map(kind => [kind, [kind]])) };
+const CAPTIONED = new Set(["image", "chart", "table", "video", "diagram"]);
+/** The kinds of content a slide holds by itself. */
+function kindsOn(slide) {
+  const has = key => Object.hasOwn(slide, key);
+  const shape = !has("image") && (has("shape") || has("path"));
+  return Object.keys(PARTS).filter(kind => kind === "shape" ? shape : kind === "text" ? has("bullets") || (has("text") && !shape) : has(PARTS[kind][0]));
+}
+const covers = key => {
+  const [, rows = ROWS, columns = "", alone = ""] = REGION.exec(key);
+  const spans = (alone ? "top+middle+bottom" : rows).split("+");
+  return spans.flatMap(row => (columns || alone || "start+center+end").split("+").map(column => `${row} ${column}`));
+};
+/** A slide holds content by itself, or by region, or as a list of blocks. Of two people each can pick another: then all of it is in the list. */
+function arranged(slide, seen) {
+  const regions = Object.keys(slide).filter(key => REGION.test(key) && plain(slide[key]));
+  const kinds = kindsOn(slide);
+  const listed = Array.isArray(slide.blocks);
+  const taken = regions.flatMap(covers);
+  const captioned = !Object.hasOwn(slide, "caption") || !kinds.length || (kinds.length === 1 && CAPTIONED.has(kinds[0]));
+  let made = { ...slide };
+  const drop = keys => { for (const key of keys) delete made[key]; };
+  const ways = (kinds.length ? 1 : 0) + (regions.length ? 1 : 0) + (listed && slide.blocks.length ? 1 : 0);
+  if (ways > 1 || new Set(taken).size < taken.length || !captioned) {
+    const left = { ...slide };
+    const block = (kind, keys) => {
+      let id = `${slide.id}-${kind}`;
+      while (seen.has(id)) id += "-2";
+      seen.add(id);
+      const own = { id };
+      for (const key of keys) if (Object.hasOwn(left, key)) { own[key] = left[key]; delete left[key]; }
+      return own;
+    };
+    const own = kinds.map(kind => block(kind, CAPTIONED.has(kind) ? [...PARTS[kind], "caption"] : PARTS[kind]));
+    if (kinds.length && Object.hasOwn(left, "caption")) own.push({ ...block("caption", []), text: left.caption });
+    made.blocks = [...own, ...regions.map(key => slide[key]), ...(listed ? slide.blocks : [])];
+    drop([...regions, ...kinds.flatMap(kind => PARTS[kind]), ...(kinds.length ? ["caption"] : []), "type"]);
+    made = held(made);
+  } else if (listed && ways && !slide.blocks.length) drop(["blocks"]);
+  const now = kindsOn(made);
+  if (typeof made.type === "string" && made.type !== (Array.isArray(made.blocks) ? "group" : now.length === 1 ? now[0] : "")) drop(["type"]);
+  if (now.length === 1) drop([...IMAGE, ...SHAPE].filter(key => !PARTS[now[0]].includes(key)));
+  return made;
+}
 /** The slide without lines and shapes held by something no longer on it, and without groups of nothing. */
 function held(slide) {
-  let { blocks, shapes } = slide;
-  const groups = list => list.map(one => plain(one) && Array.isArray(one.blocks) ? { ...one, blocks: groups(one.blocks) } : one)
-    .filter(one => !(plain(one) && Array.isArray(one.blocks) && !one.blocks.length));
-  if (some(blocks).some(one => Array.isArray(one.blocks))) blocks = groups(blocks);
-  if (Array.isArray(shapes)) {
-    const on = new Set();
-    const look = list => { for (const one of some(list)) { on.add(one.id); look(one.blocks); } };
-    look(blocks);
-    const inPlace = new Set(on);
-    const gone = (ends, id) => typeof id === "string" && !ends.has(id);
-    shapes = shapes.filter(one => !gone(inPlace, one?.at?.block));
-    for (const one of some(shapes)) if (!one.connector) on.add(one.id);
-    shapes = shapes.filter(one => !gone(on, one?.connector?.from) && !gone(on, one?.connector?.to));
-  }
   const made = { ...slide };
-  for (const [key, list] of [["blocks", blocks], ["shapes", shapes]]) {
-    if (!Array.isArray(list)) continue;
-    if (!list.length && slide[key].length) delete made[key];
-    else made[key] = list;
+  const edges = new Set();
+  const placed = (block, top) => {
+    const edge = plain(block) && block.placement?.edge;
+    if (!edge || (top && !edges.has(edge) && edges.add(edge))) return block;
+    const { placement: _, ...rest } = block;
+    return rest;
+  };
+  const empty = one => plain(one) && Array.isArray(one.blocks) && !one.blocks.length;
+  const group = one => plain(one) && Array.isArray(one.blocks) ? { ...one, blocks: groups(one.blocks) } : one;
+  const groups = (list, top) => list.map(one => group(placed(one, top))).filter(one => !empty(one));
+  const keep = (key, list) => { if (list.length || !slide[key].length) made[key] = list; else delete made[key]; };
+  const on = new Set();
+  const look = one => { if (plain(one)) { on.add(one.id); some(one.blocks).forEach(look); } };
+  if (Array.isArray(slide.blocks)) keep("blocks", groups(slide.blocks, true));
+  for (const key of Object.keys(slide)) if (REGION.test(key) && plain(slide[key])) {
+    made[key] = group(placed(slide[key]));
+    if (empty(made[key])) delete made[key]; else look(made[key]);
   }
+  some(made.blocks).forEach(look);
+  if (!Array.isArray(slide.shapes)) return made;
+  const gone = (ends, id) => typeof id === "string" && !ends.has(id);
+  const stands = slide.shapes.filter(one => !gone(on, one?.at?.block));
+  const ends = new Set([...on, ...some(stands).filter(one => !one.connector).map(({ id }) => id)]);
+  keep("shapes", stands.filter(one => !gone(ends, one?.connector?.from) && !gone(ends, one?.connector?.to)));
   return made;
 }
 /**
@@ -230,10 +371,10 @@ export function sound(deck) {
     const { organizationId: _, ...rest } = one;
     return rest;
   }) } : {};
-  return { ...deck, ...speaker, slides: cited(deck.slides).map(held) };
+  const { slides, seen } = once(deck.slides);
+  return { ...deck, ...speaker, slides: cited(slides).map(slide => arranged(held(slide), seen)) };
 }
 
-const LISTS = ["blocks", "shapes"];
 /** Lists taken off a slide whole, emptied instead: what somebody else put in one meanwhile then stays. Answers where. */
 function emptied(was, decks) {
   const had = new Map(was.slides.map(one => [one.id, one]));
@@ -248,10 +389,52 @@ function emptied(was, decks) {
   return [...made, without];
 }
 
+/** Where each slide, block and shape is held, by id. */
+function homes(deck) {
+  const found = new Map();
+  const add = (item, path, holder, key, outer) => {
+    if (!plain(item) || typeof item.id !== "string") return;
+    const list = Array.isArray(holder[key]) && holder[key];
+    const one = { item, path, outer, gone: false, holder: holder.id, key,
+      put(next) { if (list) list[list.indexOf(one.item)] = next; else holder[key] = next; one.item = next; },
+      drop() { if (list) list.splice(list.indexOf(one.item), 1); else delete holder[key]; one.gone = true; } };
+    found.set(item.id, one);
+    for (const inner of LISTS) if (Array.isArray(item[inner])) for (const part of item[inner]) add(part, [...path, inner, part?.id], item, inner, one);
+    if (!outer) for (const inner of Object.keys(item)) if (REGION.test(inner)) add(item[inner], [...path, inner], item, inner, one);
+  };
+  for (const slide of deck.slides) add(slide, ["slides", slide.id], deck, "slides");
+  return found;
+}
+/** Three decks where what one person moved to another list, and another wrote in, is joined at its new place alone. */
+function rehomed(decks, [mineAt, theirsAt], join) {
+  const left = (was, now) => was.key !== now.key || was.holder !== now.holder;
+  const moved = ([was, ours, other]) => [...was].filter(([id, one]) => ours.has(id) && other.has(id) && (left(one, ours.get(id)) || left(one, other.get(id))));
+  if (!moved(decks.map(homes)).length) return decks;
+  const made = decks.map(deck => structuredClone(deck));
+  const all = made.map(homes);
+  const moves = moved(all).map(([id, was]) => {
+    const [ours, other] = [all[1].get(id), all[2].get(id)];
+    const mine = left(was, ours) && (!left(was, other) || mineAt(ours.path) >= theirsAt(other.path));
+    return { was, ours, other, to: mine ? ours : other };
+  });
+  const stands = one => { for (let at = one; at; at = at.outer) if (at.gone) return false; return true; };
+  // What is inside goes first: what holds it may be moving too.
+  for (const { was, ours, other, to } of moves.sort((a, b) => b.to.path.length - a.to.path.length)) {
+    const away = to === ours ? other : ours;
+    const [stays, leaves] = stands(to) ? [to, away] : [away, to];
+    if (!stands(stays)) continue;
+    const from = (one, time) => path => time([...one.path, ...path.slice(was.path.length)]);
+    stays.put(join(was.item, ours.item, other.item, { mine: from(ours, mineAt), theirs: from(other, theirsAt) }, was.path));
+    leaves.drop();
+    was.drop();
+  }
+  return made;
+}
+
 /**
  * Two people's changes to `base` as one deck. Where both changed one thing, `times` says whose came last, and that
  * stays. Without `times` mine does, and two who wrote in one text both keep their words. `clashed` is whether
- * anything was left out.
+ * anything was left out, and `mine` is my deck with every id as it is from now on.
  */
 function joined(base, mine, theirs, times) {
   let clashed = false;
@@ -280,20 +463,33 @@ function joined(base, mine, theirs, times) {
     const inside = (a, b, c, _, path) => settle(a, b, c, last, path.length > 2 ? wordsIn(key, keyAt(path)) : key, onBlock(path));
     return joinLatest(was.map((value, at) => ({ id: `${at}`, value })), told(ours, "mine"), theirs, { mine: {}, theirs: {} }, inside, single).value.map(({ value }) => value);
   };
-  const onBlock = path => path.at(-2) === "blocks";
+  const onBlock = path => path.at(-2) === "blocks" || (path.length === 3 && isRegion(path[0], path[2]));
   const single = (path, ours, other) => WHOLE.has(path.at(-1)) || (onBlock(path) && kindIn(ours) !== kindIn(other));
   const before = whole(base);
   const was = withIds(before);
-  const [ours, other, without] = emptied(was, [mine, theirs].map(deck => withIdsOf(before, was, deck)));
-  // Without `times` these are edits made in an open editor, which never holds the same item twice.
+  const [ours, other] = [mine, theirs].map(deck => withIdsOf(before, was, deck));
   const names = apart(was, ours, other, !!times);
-  const { value } = joinLatest(was, renamed(ours, names), other, times ?? { mine: {}, theirs: {} },
-    (was, ours, other, last, path) => settle(was, ours, other, last, keyAt(path), onBlock(path)), single);
-  return { deck: spell(sound(withIds(without(value)))), clashed, names };
+  const made = renamed(ours, names);
+  const [one, two, without] = emptied(was, [made, other]);
+  const at = [times?.mine ?? {}, times?.theirs ?? {}].map(timesIn);
+  const join = (was, ours, other, [mine, theirs], start) => joinLatest(was, ours, other, { mine, theirs },
+    (was, ours, other, last, path) => settle(was, ours, other, last, keyAt(path), onBlock(path)), single, start).value;
+  const value = join(...rehomed([was, one, two], at, (was, ours, other, { mine, theirs }, path) => join(was, ours, other, [mine, theirs], path)), at);
+  return { deck: spell(sound(whole(without(value)))), clashed, names, mine: made };
 }
 
-/** A change made to `from` in an editor that had not heard everything, put into the deck as it is now. `names` are the ids it got there. */
-export const carry = (from, to, now) => same(from, now) ? { deck: to, names: new Map() } : joined(from, to, now);
+/**
+ * A change made to `from` in an editor that had not heard everything, put into the deck as it is now. `names` are the
+ * ids that what it added got there, and `mine` is its own deck with those.
+ */
+export function carry(from, to, now) {
+  if (!same(from, now)) return joined(from, to, now);
+  const was = withIds(from);
+  const ours = withIdsOf(from, was, to);
+  const names = apart(was, ours, was);
+  const mine = renamed(ours, names);
+  return { deck: mine, names, mine };
+}
 
 /** The same for decks as JSON. Where only one side changed anything, its own text. */
 function texts(base, mine, theirs, times) {
@@ -314,7 +510,7 @@ export const deckText = {
   noteWritten(times, before, after, at) {
     if (before === after) return times;
     const was = whole(JSON.parse(before));
-    const ops = diff(withIds(was), withIdsOf(was, withIds(was), JSON.parse(after)));
+    const ops = diff(withIds(was), withIdsOf(was, withIds(was), JSON.parse(after)), [], [], true);
     if (!ops.length) return times;
     const noted = Object.entries(stamp(Object.fromEntries(times), ops, at)).sort(([, a], [, b]) => a - b);
     times.clear();

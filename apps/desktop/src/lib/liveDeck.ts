@@ -3,7 +3,7 @@ import { createEditorSession, type EditorSession } from "@openpresentation/opf-e
 import type { OpfEditor } from "@openpresentation/opf-editor/workspace";
 import type { LivePage } from "@/lib/livePage";
 import { movedCaret } from "@/lib/mergeDocument";
-import { renamed, type Deck, type Names } from "../../../cloud/deckText.mjs";
+import { aliases, type Deck } from "../../../cloud/deckText.mjs";
 import { same } from "../../../cloud/jsonPatch.mjs";
 
 const TYPING_MS = 80;
@@ -94,17 +94,18 @@ function mending(session: EditorSession): PropertyDescriptorMap {
 /// What the slide editor needs to be one of several on the same deck. Undo takes back only what was done here.
 export class SharedDeck {
   readonly session: EditorSession;
-  private editor: OpfEditor | null = null;
+  editor: OpfEditor | null = null;
   /// The deck as this editor would report it with nothing new done here, which is what its next change is measured from.
   private typed: Deck;
   private draft: Deck | null = null;
-  /// What the deck calls things this editor still has under the id it gave them, oldest first.
-  private names: Names[] = [];
+  private readonly names = aliases();
+  private told: { shown: unknown; deck: Deck } | null = null;
   /// What undo held when the open edit began.
   private began: { history: LivePage["history"]; steps: number } | null = null;
   /// The field an input method is writing in. One that closes meanwhile may never say it ended.
   private composing: Node | null = null;
   private pressed = false;
+  private dragging = false;
   private uploads = 0;
   private reading = 0;
   /// How long the last redraw with others' changes took. A long deck is drawn less often, or nothing else gets a turn.
@@ -113,7 +114,8 @@ export class SharedDeck {
   private timers: { typing?: ReturnType<typeof setTimeout>; others?: ReturnType<typeof setTimeout> } = {};
   private readonly ends: (() => void)[] = [];
 
-  constructor(private readonly live: LivePage) {
+  /// `taken` hears when this editor shows what others did.
+  constructor(private readonly live: LivePage, private readonly taken = () => {}) {
     this.typed = live.deck();
     this.session = this.ownHistory(createEditorSession(this.typed, { ...CATALOGS, rejectInvalid: true }));
     // Heard before any part of the editor, which asks at once whether there is something to undo.
@@ -144,8 +146,25 @@ export class SharedDeck {
       // The end of a press outside the window may never be heard, only that the next move has no button down.
       const pressed = event.type === "pointerdown" || (this.pressed && event.type === "pointermove" && (event as PointerEvent).buttons > 0);
       if (this.pressed && !pressed) this.soon(0);
+      if (this.dragging && (event.type === "pointerdown" || event.type === "pointermove")) this.dropped();
       this.pressed = pressed;
     });
+    // A drag of the browser's own ends the press, and no pointer moves until it is over.
+    hear(editor.root.ownerDocument ?? editor.root, ["dragstart", "dragend"], (event) => {
+      if (event.type === "dragstart") this.dragging = true;
+      else this.dropped();
+    });
+  }
+  private dropped() {
+    this.dragging = false;
+    this.soon(0);
+  }
+
+  /// The deck this editor shows, with the ids everybody has.
+  get deck(): Deck {
+    const shown = this.session.snapshot().presentation;
+    if (!this.told || this.told.shown !== shown) this.told = { shown, deck: this.names.toDeck(shown as Deck) };
+    return this.told.deck;
   }
 
   /// The editor drops an upload when the deck changed since the file was chosen.
@@ -158,7 +177,7 @@ export class SharedDeck {
   /// Whether something under way here is about the deck exactly as it is shown: a drag, a menu on a slide, a picture on its way.
   private busy() {
     const { canvas, root } = this.editor ?? {};
-    return !!this.composing?.isConnected || this.pressed || this.uploads > 0 || Date.now() < this.reading || !!canvas?.connecting || !!canvas?.cropping ||
+    return !!this.composing?.isConnected || this.pressed || this.dragging || this.uploads > 0 || Date.now() < this.reading || !!canvas?.connecting || !!canvas?.cropping ||
       [...(root?.ownerDocument?.querySelectorAll(".opf-ui [role=menu]") ?? [])].some((menu) => menu.getClientRects().length > 0);
   }
 
@@ -198,12 +217,11 @@ export class SharedDeck {
   }
 
   private put(told: Deck) {
-    let deck = this.names.reduce(renamed, told);
-    if (!same(this.typed, deck)) {
-      const names = this.live.changeDeck(this.typed, deck);
-      if (names.size) { this.names.push(names); deck = renamed(deck, names); }
-    }
-    this.typed = deck;
+    const deck = this.names.toDeck(told);
+    if (same(this.typed, deck)) return;
+    const { names, mine } = this.live.changeDeck(this.typed, deck);
+    this.names.add(names);
+    this.typed = mine;
   }
   private cancelDraft() {
     clearTimeout(this.timers.typing);
@@ -240,7 +258,7 @@ export class SharedDeck {
       this.typed = withValue(next, path, letters ?? valueAt(this.typed, path));
       shown = withValue(next, path, held);
     }
-    this.names = [];
+    shown = this.names.toEditor(shown);
     if (same(shown, this.session.presentation)) return;
     const selected = this.editor?.root.querySelector<SVGElement>("[data-canvas-selected]")?.dataset.opfPath;
     const place = selected && path === null ? placeOf(this.session.presentation, selected) : null;
@@ -248,6 +266,7 @@ export class SharedDeck {
     this.session.restoreState({ presentation: shown }, { rejectInvalid: false });
     if (place) this.reselect(selected!, pathOf(shown, place));
     this.cost = performance.now() - began;
+    this.taken();
   }
   /// The editor selects by place, where something else may stand now.
   private reselect(was: string, now: string | null) {

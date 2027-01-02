@@ -25,19 +25,19 @@ export function same(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
 
-/** What turns `from` into `to`. */
-export function diff(from, to, path = [], ops = []) {
+/** What turns `from` into `to`. With `whole`, a list of texts is one value rather than a list of ids. */
+export function diff(from, to, path = [], ops = [], whole = false) {
   if (same(from, to)) return ops;
   if (plain(from) && plain(to)) {
     for (const key of Object.keys(from)) if (!Object.hasOwn(to, key)) ops.push(["d", [...path, key]]);
     for (const key of Object.keys(to)) {
-      if (Object.hasOwn(from, key)) diff(from[key], to[key], [...path, key], ops);
+      if (Object.hasOwn(from, key)) diff(from[key], to[key], [...path, key], ops, whole);
       else ops.push(["s", [...path, key], to[key]]);
     }
     return ops;
   }
   const [before, after] = [idsOf(from), idsOf(to)];
-  if (!before || !after || (before.length && after.length && typeof from[0] !== typeof to[0])) {
+  if (!before || !after || (before.length && after.length && typeof from[0] !== typeof to[0]) || (whole && typeof (from[0] ?? to[0]) === "string")) {
     ops.push(["s", path, to]);
     return ops;
   }
@@ -50,7 +50,7 @@ export function diff(from, to, path = [], ops = []) {
   const placed = after.flatMap((id, index) => stays.has(id) ? []
     : [at.has(id) && typeof to[index] !== "string" ? [id, after[index - 1] ?? null] : [id, after[index - 1] ?? null, to[index]]]);
   if (removed.length || placed.length) ops.push(["o", path, removed, placed]);
-  after.forEach((id, index) => { if (at.has(id)) diff(from[at.get(id)], to[index], [...path, id], ops); });
+  after.forEach((id, index) => { if (at.has(id)) diff(from[at.get(id)], to[index], [...path, id], ops, whole); });
   return ops;
 }
 
@@ -139,11 +139,13 @@ export const apply = (value, ops) => ops.filter(op => change(value, op));
 const keyOf = path => path.join("\n");
 const most = 5000;
 const month = 30 * 24 * 60 * 60 * 1000;
+/** No real path is this long, and each step up one costs a copy of it. */
+const tooLong = path => path.reduce((length, key) => length + key.length + 1, 0) > 4096;
 
 /** Notes in `times`, an object, when each thing in these changes was last written. The oldest are let go. */
 export function stamp(times, ops, time, now = time) {
-  const fresh = new Set(ops.flatMap(([kind, path, removed, placed]) => kind !== "o" ? [keyOf(path)]
-    : [...removed, ...placed.filter(item => plain(item[2])).map(([id]) => id)].map(id => keyOf([...path, id]))));
+  const fresh = new Set(ops.flatMap(([kind, path, removed, placed]) => kind !== "o" ? [path]
+    : [...removed, ...placed.filter(item => plain(item[2])).map(([id]) => id)].map(id => [...path, id])).filter(path => !tooLong(path)).map(keyOf));
   for (const key of Object.keys(times)) {
     let end = key.length;
     while (end > 0 && !fresh.has(key.slice(0, end))) end = key.lastIndexOf("\n", end - 1);
@@ -156,20 +158,20 @@ export function stamp(times, ops, time, now = time) {
 }
 
 /** Answers when something at a path was last written: it, what holds it, or anything in it. */
-function timesIn(times) {
+export function timesIn(times) {
   let inside;
   return path => {
     if (!inside) {
       inside = new Map();
       for (const [key, time] of Object.entries(times)) {
-        // No path is as long as this, and each step up one costs a copy of it.
-        if (key.length > 8192) continue;
+        if (tooLong([key])) continue;
         for (let end = key.length; end > 0; end = key.lastIndexOf("\n", end - 1)) {
           const holder = key.slice(0, end);
           if (time > (inside.get(holder) ?? 0)) inside.set(holder, time);
         }
       }
     }
+    if (tooLong(path)) return 0;
     let latest = inside.get(keyOf(path)) ?? 0;
     for (let length = Math.min(path.length, 64) - 1; length > 0; length--) latest = Math.max(latest, own(times, keyOf(path.slice(0, length))) ?? 0);
     return latest;
@@ -180,11 +182,12 @@ export const timeOf = (times, path) => timesIn(times)(path);
 /**
  * Two people's changes to `base` as one document. Where both changed one thing, what was written last stays.
  * `lost` says whose work that left out. With `clash`, that settles what both changed, told whose is later and where, and a
- * list of texts is one thing rather than a list of ids. `single` says which objects are one thing too.
+ * list of texts is one thing rather than a list of ids. `single` says which objects are one thing too. `times` may also be
+ * what answers the time of a path, and `start` is where in the document these stand.
  */
-export function joinLatest(base, mine, theirs, times, clash, single) {
+export function joinLatest(base, mine, theirs, times, clash, single, start = []) {
   const lost = { mine: false, theirs: false };
-  const [mineAt, theirsAt] = [timesIn(times.mine), timesIn(times.theirs)];
+  const [mineAt, theirsAt] = [times.mine, times.theirs].map(one => typeof one === "function" ? one : timesIn(one));
   const join = (path, was, ours, other) => {
     if (same(ours, was) || same(ours, other)) return other;
     if (same(other, was)) return ours;
@@ -217,5 +220,5 @@ export function joinLatest(base, mine, theirs, times, clash, single) {
     lost[ahead ? "theirs" : "mine"] = true;
     return ahead ? ours : other;
   };
-  return { value: copy(join([], base, mine, theirs)), lost };
+  return { value: copy(join(start, base, mine, theirs)), lost };
 }

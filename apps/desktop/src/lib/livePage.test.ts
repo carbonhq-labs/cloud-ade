@@ -420,7 +420,8 @@ describe("slides open in two windows", () => {
   const textOn = (page: LivePage) => JSON.parse(page.text()) as { name: string; slides: Text[] };
   /// What the canvas does: holds one field open, says each frame what it would make of the deck, and then saves it.
   const desk = (page: LivePage) => {
-    const shared = new SharedDeck(page);
+    let taken = 0;
+    const shared = new SharedDeck(page, () => { taken++; });
     let selected: string | null = null;
     const canvas = { editingPath: null as string | null, select: (path: string) => { selected = path || null; }, reveal: (path: string) => { selected = path; return path; } };
     const root = Object.assign(new EventTarget(), { querySelector: (found: string) => (selected && found === "[data-canvas-selected]" ? { dataset: { opfPath: selected } } : null) });
@@ -443,10 +444,10 @@ describe("slides open in two windows", () => {
     };
     const enter = (path: string, value: string) => { type(path, value); session.set(path, value); canvas.editingPath = null; shared.committed(); };
     const escape = () => { canvas.editingPath = null; shared.cancelled(); };
-    return { shared, session, canvas, root, selected: () => selected, type, enter, escape, compose, field, title: (index: number) => session.get(`slides.${index}.title`) };
+    return { shared, session, canvas, root, selected: () => selected, taken: () => taken, type, enter, escape, compose, field, title: (index: number) => session.get(`slides.${index}.title`) };
   };
-  const two = async () => {
-    const made = await room(JSON.stringify(start), {}, "slides");
+  const two = async (deck: unknown = start) => {
+    const made = await room(JSON.stringify(deck), {}, "slides");
     const [a, b] = [await made.open(made.f.owner), await made.open(made.mia)];
     return { ...made, a, b, left: desk(a.page), right: desk(b.page) };
   };
@@ -572,6 +573,83 @@ describe("slides open in two windows", () => {
     left.escape();
     await until("shown", () => (left.session.presentation as typeof start).slides.length === 4 && (right.session.presentation as typeof start).slides.length === 4);
     expect(textOn(a.page).slides.map(({ title }) => title).sort()).toEqual(["Hers", "Mine", "Opening", "Results"]);
+  });
+
+  for (const first of ["left", "right"] as const) it(`keeps typing in its own new slide when both add one and the ${first} is heard first`, async () => {
+    const { a, b, left, right } = await two();
+    a.wire.delay = first === "left" ? 20 : 60;
+    b.wire.delay = first === "left" ? 60 : 20;
+    const add = (desk: typeof left, title: string) => desk.session.applyPatch([{ op: "add", path: "/slides/2", value: { id: "slide-3", title } }]);
+    add(left, "Mine");
+    add(right, "Hers");
+    for (const typed of ["Mine t", "Mine to", "Mine too"]) { left.type("slides.2.title", typed); await pause(90); }
+    left.enter("slides.2.title", "Mine too.");
+    await settled(a.page, b.page);
+    await until("shown", () => left.shared.deck.slides.length === 4 && right.shared.deck.slides.length === 4);
+    expect(textOn(b.page).slides.slice(2).map(({ title }) => title).sort()).toEqual(["Hers", "Mine too."]);
+    // Each editor still finds its own slide by the id it gave it, and both tell others the same one.
+    const named = (desk: typeof left) => (desk.session.presentation as typeof start).slides.find(({ id }) => id === "slide-3")?.title;
+    expect([named(left), named(right)]).toEqual(["Mine too.", "Hers"]);
+    for (const desk of [left, right]) expect(desk.shared.deck.slides.map(({ id }) => id)).toEqual(textOn(a.page).slides.map(({ id }) => id));
+  });
+
+  it("gives what is added after something deleted or taken back its own id", async () => {
+    const { a, b, left, right } = await two();
+    const add = (title: string) => left.session.applyPatch([{ op: "add", path: "/slides/2", value: { id: "slide-3", title, blocks: [{ id: "block-1", text: title }], shapes: [{ id: "line", connector: { from: "block-1", to: "block-1" } }] } }]);
+    add("First");
+    left.session.undo();
+    add("Second");
+    left.session.applyPatch([{ op: "remove", path: "/slides/2" }]);
+    add("Third");
+    await settled(a.page, b.page);
+    left.session.undo();
+    left.session.undo();
+    await settled(a.page, b.page);
+    await until("shown", () => right.title(2) === "Second");
+    left.session.redo();
+    left.session.redo();
+    left.enter("slides.2.blocks.0.text", "Third, written");
+    await settled(a.page, b.page);
+    const [, , last] = JSON.parse(b.page.text()).slides;
+    expect(last).toMatchObject({ title: "Third", blocks: [{ text: "Third, written" }] });
+    expect(last.shapes[0].connector).toEqual({ from: last.blocks[0].id, to: last.blocks[0].id });
+  });
+
+  describe("typing in a block", () => {
+    const blocks = ["First", "Second", "Third"].map((text, at) => ({ id: "abc"[at], text }));
+    const deck = { name: "Pilot", slides: [{ id: "one", title: "Opening", blocks }, { id: "two", title: "Two", blocks: [{ id: "q", text: "Q" }] }] };
+    type Block = (typeof blocks)[number];
+    for (const [what, patch] of Object.entries({
+      "grouped with another": ([a, b, c]: Block[]) => [{ op: "replace", path: "/slides/0/blocks", value: [{ id: "g", blocks: [a, b] }, c] }],
+      "moved to another slide": ([a]: Block[]) => [{ op: "remove", path: "/slides/0/blocks/0" }, { op: "add", path: "/slides/1/blocks/0", value: a }],
+      "put beside another by region": ([a, b, c]: Block[]) => [{ op: "remove", path: "/slides/0/blocks" }, { op: "add", path: "/slides/0/start", value: a }, { op: "add", path: "/slides/0/end", value: { id: "g", blocks: [b, c] } }],
+    })) it(`goes on while it is ${what}`, async () => {
+      const made = await two(deck);
+      made.left.type("slides.0.blocks.0.text", "First w");
+      await until("the letters", () => made.right.session.get("slides.0.blocks.0.text") === "First w");
+      made.right.session.applyPatch(patch(made.right.session.get("slides.0.blocks") as Block[]) as never);
+      await settled(made.a.page, made.b.page);
+      for (const more of ["First wo", "First wor", "First word"]) { made.left.type("slides.0.blocks.0.text", more); await pause(60); }
+      made.left.enter("slides.0.blocks.0.text", "First words.");
+      await settled(made.a.page, made.b.page);
+      await until("shown", () => JSON.stringify(made.left.shared.deck) === made.b.page.text());
+      expect(made.b.page.text().match(/First[^"]*/g)).toEqual(["First words."]);
+    });
+  });
+
+  it("holds others' edits during a drag of the browser's own, and says when it shows them", async () => {
+    const { a, b, left, right } = await two();
+    left.root.dispatchEvent(Object.assign(new Event("pointerdown"), { buttons: 1 }));
+    left.root.dispatchEvent(new Event("dragstart"));
+    left.root.dispatchEvent(Object.assign(new Event("pointercancel"), { buttons: 0 }));
+    const shown = left.taken();
+    right.session.applyPatch([{ op: "add", path: "/slides/0", value: { id: "zero", title: "Before" } }]);
+    await settled(a.page, b.page);
+    await pause(250);
+    expect([left.title(0), left.taken()]).toEqual(["Opening", shown]);
+    left.root.dispatchEvent(new Event("dragend"));
+    await until("the new slide", () => left.title(0) === "Before");
+    expect(left.taken()).toBe(shown + 1);
   });
 
   it("takes back and redoes what was done here alone", async () => {

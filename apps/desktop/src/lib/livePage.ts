@@ -3,7 +3,7 @@ import { Awareness } from "y-protocols/awareness";
 import { colorOf, nameOf, type Line, type Present, type Rec, type Said } from "@/lib/liveSpaces";
 import { pick, type Written } from "@/lib/mergeDocument";
 import { readDeck, slideOf, writeDeck } from "../../../cloud/deckForm.mjs";
-import { carry, type Deck, type Names } from "../../../cloud/deckText.mjs";
+import { carry, type Deck } from "../../../cloud/deckText.mjs";
 import { textOf } from "../../../cloud/itemText.mjs";
 import { readPage, writePage, writeText, type ItemForm } from "../../../cloud/pageFormat.mjs";
 
@@ -309,15 +309,15 @@ export class LivePage {
 
   deck(): Deck { return (this.slides ??= readDeck(this.doc)); }
   /// Puts a change made in the slide editor into the deck. `from` is what that editor held before it.
-  /// Answers what in it goes by another id now.
-  changeDeck(from: Deck, to: Deck): Names {
-    const { deck: next, names } = carry(from, to, this.deck());
+  /// Answers what it added by the ids that has now, and what that editor holds with them.
+  changeDeck(from: Deck, to: Deck) {
+    const { deck: next, ...told } = carry(from, to, this.deck());
     this.doc.transact(() => {
       writeDeck(this.doc, next);
       const name = typeof next.name === "string" ? next.name.trim() : "";
       if (from.name !== to.name && name && name !== this.title()) this.doc.getMap("meta").set("title", name);
     }, TYPED);
-    return names;
+    return told;
   }
 
   // ── the room ──

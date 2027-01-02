@@ -1,20 +1,16 @@
-import type { OpfEditor } from "@openpresentation/opf-editor/workspace";
-import { pathOf, placeOf } from "@/lib/liveDeck";
+import { pathOf, placeOf, type SharedDeck } from "@/lib/liveDeck";
 import { nameOf, type Present } from "@/lib/liveSpaces";
 import type { Person } from "./LivePeople";
 
-type Slides = { slides: { id?: string }[] };
-const deckOf = (editor: OpfEditor) => editor.session.snapshot().presentation as Slides;
-
 /// What this window shows the others: the slide it is on, and what is selected there.
-export function shownOf(editor: OpfEditor, path: string | null) {
-  const deck = deckOf(editor);
-  return { slide: deck.slides[editor.slideIndex]?.id ?? null, place: path?.startsWith(`slides.${editor.slideIndex}.`) ? placeOf(deck, path) : null };
+export function shownOf({ editor, deck }: SharedDeck, path: string | null) {
+  const at = editor?.slideIndex ?? 0;
+  return { slide: deck.slides[at]?.id ?? null, place: path?.startsWith(`slides.${at}.`) ? placeOf(deck, path) : null };
 }
 /// The slide somebody is on, or -1. They can be a moment ahead of this window.
-export const slideOfSeat = (editor: OpfEditor, seat: Present | undefined) => {
+export const slideOfSeat = ({ deck }: SharedDeck, seat: Present | undefined) => {
   const slide = seat?.state?.slide;
-  return typeof slide === "string" ? deckOf(editor).slides.findIndex(({ id }) => id === slide) : -1;
+  return typeof slide === "string" ? deck.slides.findIndex(({ id }) => id === slide) : -1;
 };
 
 const tagged = (className: string, { name, color }: { name: string; color: string }) => {
@@ -26,10 +22,10 @@ const tagged = (className: string, { name, color }: { name: string; color: strin
 };
 
 /// Puts each person on the thumbnail of the slide they are on, and a named outline around what they selected on this one.
-export function drawDeckPeople(editor: OpfEditor, rail: HTMLElement, layer: HTMLElement, people: Person[]) {
+export function drawDeckPeople(shared: SharedDeck, rail: HTMLElement, layer: HTMLElement, people: Person[]) {
   const others = people.filter(({ you }) => !you);
   rail.querySelectorAll<HTMLElement>(".opf-thumbs-slot").forEach((slot, index) => {
-    const here = others.filter(({ seats }) => seats.some((seat) => slideOfSeat(editor, seat) === index));
+    const here = others.filter(({ seats }) => seats.some((seat) => slideOfSeat(shared, seat) === index));
     const key = here.map(({ key: one, name }) => `${one} ${name}`).join("\n");
     if ((slot.dataset.people ?? "") === key) return;
     slot.dataset.people = key;
@@ -49,8 +45,8 @@ export function drawDeckPeople(editor: OpfEditor, rail: HTMLElement, layer: HTML
   const frame = layer.getBoundingClientRect();
   const targets = [...layer.parentElement!.querySelectorAll<SVGElement>(".opf-canvas-preview [data-opf-path]")];
   layer.replaceChildren(...others.flatMap(({ color, seats }) => seats.flatMap((seat) => {
-    if (slideOfSeat(editor, seat) !== editor.slideIndex) return [];
-    const path = pathOf(deckOf(editor), seat.state?.place);
+    if (slideOfSeat(shared, seat) !== shared.editor?.slideIndex) return [];
+    const path = pathOf(shared.deck, seat.state?.place);
     const target = path && targets.find((node) => node.getAttribute("data-opf-path") === path);
     if (!target) return [];
     const box = (target.querySelector(":scope > .opf-selection") ?? target).getBoundingClientRect();

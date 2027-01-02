@@ -67,6 +67,8 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const toolbar = useRef<HTMLDivElement>(null);
   const handle = useRef<OpfEditor | null>(null);
+  const desk = useRef<SharedDeck | null>(null);
+  const lead = useRef(() => {});
   const redraw = useRef<{ people(): void; images(): void } | null>(null);
   const suspended = useRef<Pick<OpfEditor, "session" | "slideIndex" | "view"> & { source: string } | null>(null);
   const currentSource = useRef(source);
@@ -130,13 +132,23 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
     let strip: ThumbnailStrip | undefined;
     let titleObserver: MutationObserver | undefined;
     let canvasPending = false;
-    const shared = live && new SharedDeck(live);
+    const shared = live && new SharedDeck(live, () => lead.current());
+    desk.current = shared ?? null;
     const layer = document.createElement("div");
     layer.className = "spaces-deck-others";
     let selected: string | null = null;
     let sized: ResizeObserver | undefined;
-    const drawPeople = () => { if (shared && !stopped && layer.isConnected) drawDeckPeople(editor, rail, layer, shownPeople.current); };
-    const tell = () => { if (live && !stopped) live.show(shownOf(editor, selected)); };
+    let fault = "";
+    const undrawn = (reason: string) => { if (!stopped) { fault = reason; setError(reason); } };
+    // Somebody else may mend the deck, so its fault goes without a Retry here.
+    const mended = shared?.session.subscribe(() => {
+      if (!fault || !shared.session.validation.valid) return;
+      const gone = fault;
+      fault = "";
+      setError((error) => (error === gone ? "" : error));
+    });
+    const drawPeople = () => { if (shared && !stopped && layer.isConnected) drawDeckPeople(shared, rail, layer, shownPeople.current); };
+    const tell = () => { if (live && shared && !stopped) live.show(shownOf(shared, selected)); };
     const finishPending = () => {
       if (readOnly || stopped || canvasPending || editor?.deckTitle?.editing || !pageDraft(target)?.pending) return;
       editPageDraft(target, { markdown: currentSource.current });
@@ -187,7 +199,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
           cancel: () => { if (shared) return shared.cancelled(); canvasPending = false; finishPending(); },
           save: () => { if (!readOnly && commitEditor(editor)) { shared?.flush(); finishPending(); void savePageDraft(target); } },
         },
-        onError: (reason) => { if (!stopped) setError(reason.message); },
+        onError: (reason) => undrawn(reason.message),
       });
       handle.current = editor;
       shared?.attach(editor);
@@ -204,7 +216,7 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
           onSelect: (index) => {
             if (index !== editor.slideIndex && !editor.setSlide(index)) strip?.setSlide(editor.slideIndex);
           },
-          onError: (reason) => { if (!stopped) setError(String(reason)); },
+          onError: (reason) => undrawn(String(reason)),
         });
         const field = editor.deckTitle;
         if (field && !readOnly) {
@@ -240,8 +252,10 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
       if (!readOnly) persistPageDraft(target);
       stopped = true;
       handle.current = null;
+      desk.current = null;
       redraw.current = null;
       sized?.disconnect();
+      mended?.();
       strip?.destroy();
       rail.remove();
       editor?.destroy();
@@ -264,14 +278,14 @@ function DeckView({ page, active, snapshot, draft, onOpenCurrent, onTitle, onFlu
   useEffect(() => { redraw.current?.people(); }, [live?.version, ready]);
   const seat = useLead(live, leader);
   const at = seat?.state?.slide;
-  useEffect(() => {
-    const editor = handle.current;
-    if (!ready || !editor) return;
-    const index = slideOfSeat(editor, seat);
-    if (index >= 0 && index !== editor.slideIndex) editor.setSlide(index);
   // The slide may only arrive after the news that they went to it.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seat?.seat, at, ready, source]);
+  lead.current = () => {
+    const editor = handle.current;
+    if (!ready || !editor || !desk.current) return;
+    const index = slideOfSeat(desk.current, seat);
+    if (index >= 0 && index !== editor.slideIndex) editor.setSlide(index);
+  };
+  useEffect(() => lead.current(), [seat?.seat, at, ready]);
   useEffect(() => {
     const studio = mount.current;
     if (!followed || !studio) return;
