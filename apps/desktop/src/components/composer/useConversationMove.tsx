@@ -57,7 +57,7 @@ export function useConversationMove({ source, harness, projects, busy, blockedLo
   const { w, overview } = useCloudAccount(true);
   const scope = w?.modelSettings && overview ? transferScope(overview.user.id, w.id) : "";
   const { automatic } = useMoveOptions(scope);
-  const target = scope && !server.startsWith("cloud-") && w?.owner && overview?.privateTasks && project
+  const target = scope && !server.startsWith("cloud-") && w?.plan && overview?.privateTasks && project
     ? w.projects.find(p => p.audience === "private" && p.creator === overview.user.id && !p.archived &&
       "github.com/" + p.repo.toLowerCase() === remoteOf(project)?.toLowerCase()) : undefined;
   const toCloud = handoffRuns(useCloudHandoff(source?.sessionId));

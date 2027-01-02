@@ -58,8 +58,8 @@ export function apiKeys(store, models, catalog, verify) {
     const subscription = desktopLogin && catalog.macLogins && personalAgent(harness, modelProvider);
     const routed = desktopLogin && catalog.modelSettings && routeProvider(modelProvider);
     // An Atom belongs to its owner and to no project.
-    project ??= { creator: member, audience: "private", setup: 0, copy: null };
-    if (subscription) requireThat(w.owner === member && project.creator === member && project.audience === "private",
+    project ??= { creator: w.owner, audience: "private", setup: 0, copy: null };
+    if (subscription) requireThat(project.creator === member && project.audience === "private",
       "Choose your own private project.", 403);
     requireThat(routed || subscription || (typeof harness === "string" && Object.hasOwn(catalog.agents, harness) &&
       catalog.agents[harness].includes(modelProvider)), "Choose a supported agent.");
@@ -152,7 +152,7 @@ export function apiKeys(store, models, catalog, verify) {
     };
   }
   async function privateCheckouts(w, member, primary, checkouts) {
-    requireThat(catalog.privateCheckouts && w.owner === member && primary.creator === member && primary.audience === "private",
+    requireThat(catalog.privateCheckouts && primary.creator === member && primary.audience === "private",
       "Choose your own private project.", 403);
     requireThat(Array.isArray(checkouts) && checkouts.length >= 1 && checkouts.length <= 5, "Choose one to five repositories.");
     const seen = new Set();
@@ -182,7 +182,7 @@ export function apiKeys(store, models, catalog, verify) {
     requireThat(expires > now(), "This sign-in has ended.", 403);
     const signIn = typeof agent === "string" && Object.hasOwn(signIns, agent) ? signIns[agent] : null;
     const p = project === null ? null : await projectFor(workspace, member, field(project, "project"));
-    requireThat(p ? p.id === project : w.owner === member, "Check project.", 403);
+    requireThat(p ? p.id === project && (!catalog.privateCheckouts || p.creator === member) : w.owner === member, "Check project.", 403);
     const key = { id: "desktop:" + digest(JSON.stringify([workspace, member, project])), project, expires, desktop: true };
     if (readOnly) return { w, member, key };
     const settings = catalog.modelSettings && await modelCatalog(store, w, member);

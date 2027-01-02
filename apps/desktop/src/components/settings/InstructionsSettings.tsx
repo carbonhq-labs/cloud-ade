@@ -59,7 +59,7 @@ export default function InstructionsSettings({ projects }: { projects: Project[]
   const [picked, setPicked] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const workspace = overview && w?.plan ? w : undefined;
-  const privateCloud = !!(overview?.hosted && overview.privateTasks && overview.macLogins && w?.owner);
+  const privateCloud = !!(overview?.hosted && overview.privateTasks && overview.macLogins && (w?.owner || w?.plan));
 
   const scopes: Scope[] = projects.filter(p => serverOfPath(p.path) === LOCAL)
     .map(p => ({ value: "local:" + p.path, label: p.name, remote: p.remote }));
@@ -81,12 +81,13 @@ export default function InstructionsSettings({ projects }: { projects: Project[]
 
   const files: File[] = [];
   if (workspace && overview) {
-    const manager = workspace.owner || !!workspace.admin;
+    // The hosted service takes shared instructions from the owner alone.
+    const manager = workspace.owner || (!overview.hosted && !!workspace.admin);
     files.push({
       id: "organization", setting: "Organization instructions", title: workspace.name, tag: "Organization", Icon: Building2,
       heading: tr("Organization instructions"), description: tr("Every thread in {{0}}", workspace.name),
       text: workspace.instructions ?? "", limit: SHARED_LIMIT, where: `Shared with ${workspace.name}`,
-      locked: sharedLock(overview, manager, "the owner and admins"),
+      locked: sharedLock(overview, manager, overview.hosted ? "the owner" : "the owner and admins"),
       save: text => saveShared(overview, workspace, { text }),
     });
     if (shared) {
@@ -95,7 +96,8 @@ export default function InstructionsSettings({ projects }: { projects: Project[]
         id: "project", setting: "Project instructions", title: name, tag: "Project", Icon: FolderGit2,
         heading: tr("Project instructions"), description: tr("Every thread in {{0}}", name),
         text: shared.instructions ?? "", limit: SHARED_LIMIT, where: `Shared with ${workspace.name}`,
-        locked: sharedLock(overview, manager || shared.creator === user, "the project’s creator, the owner and admins"),
+        locked: sharedLock(overview, manager || (!overview.hosted && shared.creator === user),
+          overview.hosted ? "the owner" : "the project’s creator, the owner and admins"),
         save: text => saveShared(overview, workspace, { text, project: shared.id }),
       });
     }

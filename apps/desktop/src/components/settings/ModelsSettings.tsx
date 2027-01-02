@@ -20,7 +20,7 @@ export default function ModelsSettings({ cwd = "" }: { cwd?: string }) {
   const { overview, w } = useCloudAccount(true);
   const hasPlan = useCloudPlan();
   const read = useAccounts(cwd);
-  const cloud = nativeMac && overview?.hosted?.setup && overview.privateTasks && overview.macLogins && w?.owner && w.plan
+  const cloud = nativeMac && overview?.hosted?.setup && overview.privateTasks && overview.macLogins && w?.plan
     ? { overview, workspace: w.id } : undefined;
   const scope = overview && JSON.stringify([overview.user.id, w?.id]);
   return <div className="settings-stack">

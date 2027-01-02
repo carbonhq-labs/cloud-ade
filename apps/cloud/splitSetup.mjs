@@ -14,8 +14,9 @@ import { read } from "./service.mjs";
 import { deployment } from "./splitDeployment.mjs";
 import { hash, secret } from "./store.mjs";
 
-async function eligible({ store, verify }, { workspace, member, session, expires, modelAccess }, lock = false) {
-  const w = await store.access(workspace, member, !modelAccess, lock);
+/** Any member sets up their own projects and logins. Everything saved is keyed by `member`, never by the workspace. */
+async function eligible({ store, verify }, { workspace, member, session, expires }, lock = false) {
+  const w = await store.access(workspace, member, false, lock);
   await verify(w, member);
   requireThat(expires > now() && await store.one(`SELECT id FROM session WHERE id=? AND "userId"=? AND "expiresAt">now()`,
     session, member), "Sign in again to finish setup.", 401);
@@ -26,11 +27,10 @@ export async function setupTicket(app, workspace, member, session, modelAccess =
   const { store } = app;
   return store.atomic(async () => {
     const expires = now() + 120;
-    await eligible(app, { workspace, member, session, expires, modelAccess }, true);
+    await eligible(app, { workspace, member, session, expires }, true);
     await store.run("DELETE FROM split_setup_tickets WHERE expires<=?", now());
-    const { count } = modelAccess
-      ? await store.one("SELECT count(*) AS count FROM split_setup_tickets WHERE workspace=? AND member=? AND digest LIKE 'models:%'", workspace, member)
-      : await store.one("SELECT count(*) AS count FROM split_setup_tickets WHERE workspace=? AND digest NOT LIKE 'models:%'", workspace);
+    const { count } = await store.one(`SELECT count(*) AS count FROM split_setup_tickets
+      WHERE workspace=? AND member=? AND digest ${modelAccess ? "" : "NOT "}LIKE 'models:%'`, workspace, member);
     requireThat(Number(count) < (modelAccess ? 80 : 10), "Wait a moment before trying setup again.", 429);
     const ticket = secret();
     await store.run("INSERT INTO split_setup_tickets(digest,workspace,member,session,expires) VALUES(?,?,?,?,?)",
@@ -118,7 +118,6 @@ export async function setupService(config, send = fetch) {
     const grant = await store.one(`UPDATE split_setup_tickets SET used=true WHERE digest=? AND NOT used AND expires>?
       RETURNING workspace,member,session,expires`, digest, now());
     requireThat(grant, "Setup expired. Try again.", 403);
-    grant.modelAccess = modelAccess;
     const w = await eligible(app, grant);
     if (modelAccess) {
       if (data.models.op === "skills") {

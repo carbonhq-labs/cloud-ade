@@ -428,9 +428,48 @@ it("requires confirmation before an admin removes a regular member", async () =>
   await openMemberMenu("Pat");
   await act(async () => menuItem("Remove from organization").click());
   expect(text()).toContain("Pat (pat@example.test) will lose access to Studio");
+  expect(text()).toContain("stops their Cloud machines");
   expect(request).not.toHaveBeenCalled();
   await click("Remove");
   expect(request).toHaveBeenCalledExactlyOnceWith("members/remove", { workspace: "org", member: "third" });
+});
+
+it("shows what each member used, and sets or clears a monthly limit within the manager’s rank", async () => {
+  const { render, request, overview, w } = fixture();
+  overview.hosted!.membership = true;
+  await render("workspaceMembers");
+  expect(text()).not.toContain("Cloud this month");
+  w.members = [{ ...w.members[0], used: 60, limit: null }, { ...w.members[1], used: 0, limit: null },
+    { id: "third", name: "Pat", email: "pat@example.test", owner: false, role: "member", used: 7201, limit: 500 }];
+  await render("workspaceMembers");
+  expect(text()).toContain("Cloud this month");
+  expect(text()).toContain("121 of 500 min");
+  await openMemberMenu("Alex");
+  expect(menuItem("Set monthly limit…").hasAttribute("data-disabled")).toBe(true);
+  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  const limit = async (value: string) => {
+    await openMemberMenu("Pat");
+    await act(async () => menuItem("Set monthly limit…").click());
+    const field = document.querySelector<HTMLInputElement>('input[placeholder="No limit"]')!;
+    expect(field.value).toBe("500");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Save");
+  };
+  await limit("12.5");
+  expect(text()).toContain("Enter a limit from 1 to 1,000,000 minutes.");
+  expect(request).not.toHaveBeenCalled();
+  await click("Cancel");
+  await limit("1200");
+  expect(request).toHaveBeenLastCalledWith("members/limit", { workspace: "org", member: "third", minutes: 1200 });
+  await limit("");
+  expect(request).toHaveBeenLastCalledWith("members/limit", { workspace: "org", member: "third", minutes: null });
+  w.owner = false;
+  await render("workspaceMembers");
+  await openMemberMenu("Lin");
+  expect(menuItem("Set monthly limit…").hasAttribute("data-disabled")).toBe(true);
 });
 
 it("separates used and reserved minutes and opens this workspace’s members", async () => {

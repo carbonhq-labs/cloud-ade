@@ -6,6 +6,7 @@ import { artifactSchema, revokeArtifacts } from "./artifacts.mjs";
 import { installActivity, taskActivitySchema, revokeTaskAccess } from "./taskActivity.mjs";
 import { apiKeySchema, revokeProjectKeys } from "./apiKeys.mjs";
 import { gitDefaults, installProfile, profile, recordActivity, settingsSchema, workflow } from "./settings.mjs";
+import { memberLimit, memberLimitSchema, memberTime } from "./memberLimits.mjs";
 import { database } from "./database.mjs";
 import { domainList, domainSchema } from "./domains.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -74,6 +75,7 @@ export function open(file, databaseUrl) {
     ${boardSchema(postgres)}
     ${spacesSchema}
     ${settingsSchema}
+    ${memberLimitSchema}
     ${appearanceSchema}
     ${domainSchema}
     ${artifactSchema}
@@ -230,6 +232,9 @@ export function open(file, databaseUrl) {
       const plan = active(w);
       const manager = owner || await admin(w.id, uid);
       const defaults = await all("SELECT member,audience FROM sharing_defaults WHERE workspace=? AND member IN ('',?)", w.id, uid);
+      // A manager sees what each member used. Anyone else sees their own limit alone.
+      const time = manager && plan ? await memberTime(connection, w) : null;
+      const limits = new Map(time && (await all("SELECT member,minutes FROM member_limits WHERE workspace=?", w.id)).map(r => [r.member, r.minutes]));
       const sharing = member => defaults.find(row => row.member === member)?.audience;
       return {
         sources: plan ? await all("SELECT tracker,id,name FROM issue_sources WHERE workspace=?", w.id) : [],
@@ -240,10 +245,11 @@ export function open(file, databaseUrl) {
         ...manager && plan && { domains: await domainList(connection, w.id) },
         invites: manager && plan ? await all("SELECT i.token AS id,i.expires,t.email FROM invites i LEFT JOIN invite_targets t ON i.token=t.token WHERE i.workspace=? AND i.expires>? ORDER BY i.expires", w.id, now()) : [],
         id: w.id, name: w.name, owner, plan: plan?.id ?? null, expires: w.expires,
-        ...plan && { period: w.period, capacity: await capacity(w, now()) },
+        ...plan && { period: w.period, capacity: await capacity(w, now()), limit: await memberLimit(connection, w, uid) },
         billing: owner && Boolean(w.subscription), ...(owner && w.customer && { portalAvailable: true }), ...await allowance(w),
         members: plan ? (await all(`SELECT u.id,u.name,u.email,u.id=? AS owner,d.joined,d.role FROM "user" u JOIN members m ON u.id=m."user"
-          LEFT JOIN member_details d ON d.member=u.id AND d.workspace=m.workspace WHERE m.workspace=?`, w.owner, w.id)).map(m => ({ ...m, owner: !!m.owner })) : [],
+          LEFT JOIN member_details d ON d.member=u.id AND d.workspace=m.workspace WHERE m.workspace=?`, w.owner, w.id)).map(m => ({ ...m, owner: !!m.owner,
+            ...time && { used: time.get(m.id)?.used ?? 0, limit: limits.get(m.id) ?? null } })) : [],
         ...plan ? await resources(w.id, uid, needsKey) : { projects: [], machines: [] },
       };
     }));

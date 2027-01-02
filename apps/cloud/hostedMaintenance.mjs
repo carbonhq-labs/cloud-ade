@@ -48,18 +48,24 @@ export async function lockHostedTables(store) {
 
 export async function verifyDeletionPaths(store) {
   // Older databases can lack any of these groups. Partial upgrades must still fail closed.
-  const { reviews, appearance, board, spaces, tokens } = await store.one(`SELECT
+  const { reviews, appearance, board, spaces, tokens, limits } = await store.one(`SELECT
     count(*) FILTER (WHERE tablename IN ('review_people','review_statuses'))=2 AS reviews,
     count(*) FILTER (WHERE tablename IN ('appearance','wallpapers'))=2 AS appearance,
     count(*) FILTER (WHERE tablename IN ('boards','board_channels','board_posts','board_reads','board_reactions'))=5 AS board,
     count(*) FILTER (WHERE tablename IN (${spaceTables.map(name => `'${name}'`).join(",")}))=${spaceTables.length} AS spaces,
-    count(*) FILTER (WHERE tablename='agent_tokens')=1 AS tokens
+    count(*) FILTER (WHERE tablename='agent_tokens')=1 AS tokens,
+    count(*) FILTER (WHERE tablename='member_limits')=1 AS limits
     FROM pg_tables WHERE schemaname='public'`);
   const allowed = [...tables], expected = [...edges];
   if (tokens) {
     await store.run("LOCK TABLE public.agent_tokens IN ACCESS EXCLUSIVE MODE NOWAIT");
     allowed.push("agent_tokens");
     expected.push({ table: "agent_tokens", definition: "FOREIGN KEY (owner, provider) REFERENCES provider_connections(owner, provider) ON DELETE CASCADE" });
+  }
+  if (limits) {
+    await store.run("LOCK TABLE public.member_limits IN ACCESS EXCLUSIVE MODE NOWAIT");
+    allowed.push("member_limits");
+    expected.push({ table: "member_limits", definition: 'FOREIGN KEY (workspace, member) REFERENCES members(workspace, "user") ON DELETE CASCADE' });
   }
   if (reviews) {
     await store.run("LOCK TABLE public.review_people, public.review_statuses IN ACCESS EXCLUSIVE MODE NOWAIT");

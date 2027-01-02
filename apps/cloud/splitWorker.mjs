@@ -54,10 +54,10 @@ export async function cleanupBoatMachine(config, { teamId, workspace, machine, p
       "Verify cancellation and the workspace owner's request.", 403);
     requireThat(await store.one("SELECT 1 FROM dispatch_lock WHERE id=1 FOR UPDATE"), "Dispatch unavailable.", 503);
     const m = await store.one(`SELECT session,(SELECT max(id) FROM usage WHERE machine=m.id) AS reservation
-      FROM machines m WHERE m.id=? AND m.workspace=? AND m.creator=?
+      FROM machines m WHERE m.id=? AND m.workspace=?
       AND m.kind IN ('task','atom') AND m.audience='private' AND m.provider=? AND m.state='stopped' AND m.deadline IS NULL
       AND NOT EXISTS (SELECT 1 FROM machines WHERE provider=m.provider AND id<>m.id) FOR UPDATE`,
-    machine, workspace, w.owner, provider);
+    machine, workspace, provider);
     requireThat(m?.reservation, "Check the stopped private machine and unique disk.", 409);
     requireThat(!await store.one(`SELECT 1 FROM dispatch_jobs WHERE workspace=? AND
       (finished IS NULL OR state IN ('queued','claimed') OR lease IS NOT NULL OR "leaseUntil" IS NOT NULL OR payload IS NOT NULL)`,

@@ -109,7 +109,11 @@ export type Workspace = {
   machineSize?: string | null;
   invites: { email?: string; id: string; expires: number }[];
   period?: number; capacity?: { running: number; starts: number };
-  expires: number | null; used: number; reserved: number; members: (Person & { role?: string; joined?: number; email: string; owner: boolean })[]; projects: Project[]; machines: Machine[];
+  /// The reader's own monthly Cloud limit, or null without one. `used` and `reserved` are seconds.
+  limit?: { minutes: number; used: number; reserved: number } | null;
+  /// A member's `used` seconds and `limit` minutes are sent to owners and admins alone.
+  expires: number | null; used: number; reserved: number;
+  members: (Person & { role?: string; joined?: number; email: string; owner: boolean; used?: number; limit?: number | null })[]; projects: Project[]; machines: Machine[];
 };
 export type Overview = Catalog & { versions: Partial<Record<ModelProvider, string>>; mac?: Provider[]; connections: Provider[]; user: Person; workspaces: Workspace[] };
 export function hasPrivateWorkflows(overview?: Overview) {
@@ -125,7 +129,8 @@ export function isCloudConversation(m: Machine, overview?: Overview, workspace?:
   const eligible = m.kind === "task" || (hasPrivateWorkflows(overview) && m.kind === "atom");
   if (!hasHostedDelivery(overview)) return own && eligible;
   const w = workspace ?? overview.workspaces.find(w => w.machines.some(item => item.id === m.id));
-  if (own) return w?.owner === true && eligible;
+  // A member runs their own threads. An Atom's machine stays with the owner.
+  if (own) return eligible && (w?.owner === true || (!!w?.plan && m.kind === "task"));
   return w?.owner === false && (w.verifiedUntil ?? 0) * 1000 > Date.now() && m.kind === "task" && !!m.handoff?.grant &&
     w.projects.some(p => p.id === m.project && p.audience === "private");
 }
@@ -406,7 +411,7 @@ export function hostedHandoff(url: string) {
 export function canProvision(overview: Overview, workspace: string, repo?: string) {
   const latest = account.overview;
   const w = currentWorkspace(account, true);
-  return latest?.hosted?.setup && latest.user.id === overview.user.id && w?.id === workspace && w.owner && !!w.plan &&
+  return latest?.hosted?.setup && latest.user.id === overview.user.id && w?.id === workspace && !!w.plan &&
     latest.versions.anthropic === overview.versions.anthropic && latest.versions.github === overview.versions.github &&
     (repo === undefined ? !w.projects.some(p => !p.archived) :
       !!latest.privateTasks && !!latest.macLogins && !!latest.versions.github &&

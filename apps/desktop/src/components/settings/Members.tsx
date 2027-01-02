@@ -25,10 +25,11 @@ const filters = ["All roles", ...roles].map(label => ({ label, value: label }));
 const columns = ["Name", "Email", "Status", "Joined"] as const;
 type Column = typeof columns[number];
 const roleOf = (m: Member) => m.owner ? "Owner" : m.role === "admin" ? "Admin" : "Member";
+const minutes = (m: Member) => Math.ceil((m.used ?? 0) / 60).toLocaleString(displayLocale("en-US"));
 const month = dateFormatter("en-US", { month: "short", year: "numeric" });
 
-function MemberMenu({ member, owner, canEdit, onRole, onRemove }: {
-  member: Member; owner: boolean; canEdit: boolean; onRole: (role: string) => void; onRemove: () => void;
+function MemberMenu({ member, owner, canEdit, onRole, onLimit, onRemove }: {
+  member: Member; owner: boolean; canEdit: boolean; onRole: (role: string) => void; onLimit: () => void; onRemove: () => void;
 }) {
   const tr = useTranslate();
   const role = roleOf(member);
@@ -49,12 +50,71 @@ function MemberMenu({ member, owner, canEdit, onRole, onRemove }: {
           </DropdownMenuRadioGroup>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
+      {member.used !== undefined && <DropdownMenuItem className="h-7 px-2 text-ui" disabled={!canEdit} onSelect={onLimit}>
+        {tr("Set monthly limit…")}
+      </DropdownMenuItem>}
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" className="min-h-7 px-2 text-ui" disabled={!canEdit} onSelect={onRemove}>
         {tr("Remove from organization")}
       </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
+}
+
+/// What a member used of their Cloud limit this month, for the owner and admins.
+function CloudTime({ member }: { member: Member }) {
+  const tr = useTranslate();
+  const used = minutes(member);
+  return <>{member.limit ? tr("{{0}} of {{1}} min", used, member.limit.toLocaleString(displayLocale("en-US"))) : tr("{{0}} min", used)}</>;
+}
+
+function LimitDialog({ member, hosted, workspace, refresh, close }: {
+  member: Member; hosted: boolean; workspace: string; refresh: () => Promise<void>; close: () => void;
+}) {
+  const tr = useTranslate();
+  const [value, setValue] = useState(member.limit ? String(member.limit) : "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const name = member.name || member.email;
+  async function submit() {
+    if (busy) return;
+    const text = value.trim();
+    const limit = text ? Number(text) : null;
+    if (limit !== null && !(Number.isSafeInteger(limit) && limit >= 1 && limit <= 1_000_000)) {
+      return setError(tr("Enter a limit from 1 to 1,000,000 minutes."));
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await request(hosted ? "members/limit" : "memberLimit", { workspace, member: member.id, minutes: limit });
+      await refresh();
+      close();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : tr("Couldn’t set the limit."));
+      setBusy(false);
+    }
+  }
+  return <Dialog open onOpenChange={show => { if (!show && !busy) close(); }}>
+    <DialogContent className="w-[calc(100%-32px)] max-w-sm rounded-xl pb-4 motion-reduce:animate-none" dismissible={!busy} showClose={!busy}>
+      <DialogHeader className="gap-2">
+        <DialogTitle className="pr-6 text-sm">{tr("Monthly Cloud limit")}</DialogTitle>
+        <DialogDescription className="leading-tight wrap-anywhere">
+          {tr("{{0}} has used {{1}} machine minutes this month. Leave this empty for no limit.", name, minutes(member))}
+        </DialogDescription>
+      </DialogHeader>
+      <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <label className="grid gap-1.5 text-ui leading-[18px]">{tr("Minutes per month")}
+          <Input autoFocus inputMode="numeric" disabled={busy} placeholder={tr("No limit")} value={value}
+            onChange={event => { setValue(event.target.value); setError(""); }} />
+        </label>
+        {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" className="text-xs text-muted-foreground" variant="ghost" size="sm" disabled={busy} onClick={close}>{tr("Cancel")}</Button>
+          <Button type="submit" className="text-xs" size="sm" disabled={busy}>{busy ? tr("Saving…") : tr("Save")}</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }
 
 type Code = { email: string; code: string };
@@ -140,9 +200,12 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
   const [sort, setSort] = useState<Column>("Status");
   const [descending, setDescending] = useState(false);
   const [remove, setRemove] = useState<Member>();
+  const [limiting, setLimiting] = useState<Member>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const admin = w.owner || w.admin;
+  const timed = w.members.some(m => m.used !== undefined);
+  const width = timed ? 6 : 5;
   const readOnly = !!overview.sandbox || (!!overview.hosted && (!overview.hosted.membership || !w.plan));
   const search = query.trim().toLowerCase();
   const matches = (name: string) => name.toLowerCase().includes(search);
@@ -192,7 +255,7 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
       tr("An active plan is required to manage members.") : tr("Membership and roles are read-only in this beta.")}</p>}
     {error && <p role="alert" className="mb-3 text-destructive">{error}</p>}
     <DropdownMenuClass.Provider value={undefined}>
-      <table className="member-table w-full table-fixed text-left text-xs text-muted-foreground" aria-label={tr("Members")}>
+      <table data-timed={timed || undefined} className="member-table w-full table-fixed text-left text-xs text-muted-foreground" aria-label={tr("Members")}>
         <thead><tr>
           {columns.map(column => <th key={column} scope="col" aria-sort={sort === column ? descending ? "descending" : "ascending" : undefined}>
             <button type="button" className="flex h-8 cursor-pointer items-center gap-0.5 hover:text-foreground" onClick={() => {
@@ -200,10 +263,11 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
               setSort(column);
             }}>{column}{sort === column && (descending ? <ArrowDown className="size-3 text-foreground" /> : <ArrowUp className="size-3 text-foreground" />)}</button>
           </th>)}
+          {timed && <th scope="col">{tr("Cloud this month")}</th>}
           <th aria-label={tr("Actions")} />
         </tr></thead>
         {!!people.length && <tbody>
-          <tr><th colSpan={5} scope="rowgroup"><div className="member-band">{tr("Active")} <span>{people.length}</span></div></th></tr>
+          <tr><th colSpan={width} scope="rowgroup"><div className="member-band">{tr("Active")} <span>{people.length}</span></div></th></tr>
           {people.map(m => <tr key={m.id} className="member-row">
             <td><div className="flex items-center gap-2.5 text-ui text-foreground">
               <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md text-white"
@@ -213,14 +277,15 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
             <td className="truncate select-text" title={m.email}>{m.email}</td>
             <td><span className="member-role" data-role={roleOf(m)}>{roleOf(m)}</span></td>
             <td>{m.joined ? <time dateTime={new Date(m.joined * 1000).toISOString()}>{month(m.joined * 1000)}</time> : "—"}</td>
+            {timed && <td className="tabular-nums"><CloudTime member={m} /></td>}
             <td>{admin && <MemberMenu member={m} owner={w.owner}
               canEdit={!readOnly && !m.owner && m.id !== overview.user.id && (w.owner || m.role !== "admin")}
-              onRole={role => change("role", { member: m.id, role })} onRemove={() => setRemove(m)} />}</td>
+              onRole={role => change("role", { member: m.id, role })} onLimit={() => setLimiting(m)} onRemove={() => setRemove(m)} />}</td>
           </tr>)}
         </tbody>}
         {!!invites.length && <tbody>
-          <tr><th colSpan={5} scope="rowgroup"><div className="member-band">{tr("Invited")} <span>{invites.length}</span></div></th></tr>
-          {invites.map(i => <tr key={i.id}><td colSpan={5}>
+          <tr><th colSpan={width} scope="rowgroup"><div className="member-band">{tr("Invited")} <span>{invites.length}</span></div></th></tr>
+          {invites.map(i => <tr key={i.id}><td colSpan={width}>
             <div className="flex min-h-12 flex-wrap items-center gap-2">
               <span className="mr-auto truncate text-ui text-foreground">{i.email || tr("Invitation link")}</span>
               <span>{tr("Expires")} {new Date(i.expires * 1000).toLocaleString(displayLocale())}</span>
@@ -232,12 +297,13 @@ export default function Members({ w, overview, embedded = false }: { w: Workspac
     </DropdownMenuClass.Provider>
     {!people.length && !invites.length && <p className="py-3 text-muted-foreground" role="status">{w.members.length || search ?
       tr("No matching members.") : tr("The member directory is unavailable for this workspace.")}</p>}
+    {limiting && <LimitDialog member={limiting} hosted={!!overview.hosted} workspace={w.id} refresh={refresh} close={() => setLimiting(undefined)} />}
     <AlertDialog open={!!remove} onOpenChange={open => { if (!open) setRemove(undefined); }}>
       <AlertDialogContent className="wrap-anywhere">
         <AlertDialogTitle>{tr("Remove from organization?")}</AlertDialogTitle>
         <AlertDialogDescription>
           {remove?.name} ({remove?.email}{tr(") will lose access to")} {w.name}.
-          {overview.hosted && tr(" This also deletes their API keys, model settings and thread checkpoints for this organization.")}
+          {overview.hosted && tr(" This also stops their Cloud machines and deletes their API keys, model settings and thread checkpoints for this organization.")}
         </AlertDialogDescription>
         <AlertDialogFooter>
           <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>

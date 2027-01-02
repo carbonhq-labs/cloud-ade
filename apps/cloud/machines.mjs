@@ -99,7 +99,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
     const modelProvider = data.modelProvider ?? agents[harness]?.[0];
     requireThat(typeof harness === "string" && (Object.hasOwn(agents, harness) || personalAgent(harness, modelProvider)) && (!driver.simulated || harness === "claude_code"), "Choose an agent.");
     const subscription = workerGuard && personalAgent(harness, modelProvider) &&
-      data.audience === "private" && w.owner === uid;
+      data.audience === "private" && (w.owner === uid || (kind === "task" && data.project));
     const routed = models.gateway && (kind === "task" || !data.project) && data.audience === "private" && agentFor[routeProvider(modelProvider)] === harness;
     requireThat(routed || subscription || agents[harness]?.includes(modelProvider), "Choose a supported provider.");
     const size = (driver.sizes ?? sizes).find(s => s.id === data.size);
@@ -545,7 +545,7 @@ export function machines(store, driver, models, configApi, { checkout, authSecre
       return;
     }
     if (pending && lost) l.activity = at;
-    return lease.heartbeat(m, l, pulse, job, pending);
+    return lease.heartbeat(w, m, l, pulse, job, pending);
   }
   async function maintain(id, shutdown) {
     const m = await one("SELECT * FROM machines WHERE id=?", id);

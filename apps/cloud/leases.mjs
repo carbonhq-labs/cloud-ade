@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { limitMessage, memberLimit, requireTime, spent } from "./memberLimits.mjs";
 import { canRun, field, now, requireThat, sizes } from "./plans.mjs";
 
 export const leaseSchema = `
@@ -17,6 +18,8 @@ export const leaseSchema = `
 const windowSeconds = 1800;
 const idleSeconds = 120;
 const renewBefore = 180;
+// Long enough for a reply just sent to show as a running turn.
+const settleSeconds = 15;
 const hour = 3600;
 
 export function leases(store, driver, authSecret, clock = now, workerGuard) {
@@ -63,7 +66,8 @@ export function leases(store, driver, authSecret, clock = now, workerGuard) {
   }
   async function reserve(w, m) {
     const at = clock();
-    const duration = Math.min(windowSeconds, limit(w) - at, await available(w, m));
+    const own = requireTime(w, await memberLimit(store, w, m.creator), m.weight);
+    const duration = Math.min(windowSeconds, limit(w) - at, own, await available(w, m));
     requireThat(duration >= 60, "Less than one minute available. Stop another machine or wait for renewal.", 402);
     if (workerGuard || driver.meteredStarts) {
       requireThat(await store.startCapacity(w, at), "Workspace start limit reached. Wait or stop another machine.", 429);
@@ -168,7 +172,7 @@ export function leases(store, driver, authSecret, clock = now, workerGuard) {
       await run("UPDATE pending_prompts SET state='queued' WHERE machine=? AND queued=? AND state='interrupted'", m.id, q.id);
     }
   }
-  async function heartbeat(m, l, pulse, job, pendingCompletion) {
+  async function heartbeat(w, m, l, pulse, job, pendingCompletion) {
     const at = clock();
     const active = !!pulse.working || !!pulse.waiting;
     const since = active ? l.active_since ?? at : null;
@@ -187,6 +191,11 @@ export function leases(store, driver, authSecret, clock = now, workerGuard) {
       if (!pendingCompletion) return "Asleep after two minutes of inactivity.";
       if (at - activity >= 300) return "Cloud could not record the result. Check the conversation before retrying.";
     }
+    if (!active && !job && !pendingCompletion && !pulse.queued?.length && at - activity >= settleSeconds) {
+      const own = await memberLimit(store, w, m.creator);
+      if (spent(own)) return "Asleep. " + limitMessage(w, own);
+    }
+    // A renewal is never held to the member's limit, or a running turn would be cut short.
     if (driver.renew && m.deadline - at <= renewBefore) await renew(m);
   }
   return { read, token, annotate, available, confirm, reserve, renew, release, touch, keepAwake, journal, accepted, pending, dismiss, restoreQueue, heartbeat };

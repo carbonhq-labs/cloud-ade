@@ -44,7 +44,10 @@ function Allowances({ w, plan }: { w: Workspace; plan: Plan }) {
   const end = w.expires && w.expires * 1000;
   const left = end && Math.max(0, Math.ceil((end - Date.now()) / 86400000));
   const reserved = Math.ceil(w.reserved / 60);
+  const own = w.limit && Math.ceil(w.limit.reserved / 60);
   const cards = [
+    ...w.limit ? [{ label: tr("Your monthly limit"), used: own!, limit: w.limit.minutes,
+      note: number(own! - Math.ceil(w.limit.used / 60)) + " reserved · " + number(Math.max(0, w.limit.minutes - own!)) + " available" }] : [],
     { label: tr("Machine minutes"), used: reserved, limit: plan.minutes,
       note: number(reserved - Math.ceil(w.used / 60)) + " reserved · " + number(Math.max(0, plan.minutes - reserved)) + " available" },
     { label: tr("Concurrent machines"), used: w.capacity?.running, limit: plan.concurrentSandboxes, note: "Freed when machines stop" },

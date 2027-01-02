@@ -84,7 +84,8 @@ test("hosted invitations are verified, single use and scoped to the current memb
     assert.equal(await lastRan(), 20);
     assert.deepEqual((await admin.post("overview")).workspaces[0].machines, []);
     await admin.post("desktop/read", { workspace, project: "project", id: "task" }, 403);
-    await admin.post("onboarding/setup", { workspace }, 403);
+    assert((await admin.post("onboarding/setup", { workspace })).ticket);
+    await member.post("onboarding/setup", { workspace }, 403);
     await admin.action("role", { member: owner.id, role: "member" }, 403);
     await admin.action("remove", { member: owner.id }, 403);
     await admin.action("invite", { emails: member.email });

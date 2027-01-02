@@ -7,6 +7,7 @@ import { apiKeys } from "./apiKeys.mjs";
 import { credential } from "./artifactPolicy.mjs";
 import { canRun, field, now, Refusal, requireThat } from "./plans.mjs";
 import { recordActivity } from "./settings.mjs";
+import { memberLimit, requireTime } from "./memberLimits.mjs";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const unavailable = "Task unavailable.";
@@ -74,6 +75,7 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
     const user = await one(`SELECT id,name FROM "user" WHERE id=?`, member);
     requireThat(user, "Account unavailable.", 403);
     const atom = workflows && key.desktop && claim?.job.desktop?.kind === "atom";
+    requireThat(!atom || w.owner === member, unavailable, 403);
     const options = key.desktop && !id && !atom ? taskOptions(policy.harness, claim.job.desktop) : undefined;
     // Omit absent settings so pending requests keep their pre-upgrade fingerprints.
     const hosted = atom && key.project === null;
@@ -179,6 +181,9 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
   async function enqueue(context, id, data, desktop) {
     const { key, w, member } = context;
     if (id) await target(context, id, true);
+    else if (!await split.queue.known({ ...data, workspace: w.id, member })) {
+      requireTime(w, await memberLimit(store, w, member), context.policy.consent.weight);
+    }
     const job = await split.queue.enqueue({ ...data, workspace: w.id, member, keyId: key.id,
       expires: Math.min(w.expires, key.expires, context.verifiedUntil ?? Infinity),
       action: id ? "reply" : "create", machine: id ?? null, desktop });
@@ -209,6 +214,7 @@ export function taskApi(store, fleet, models, catalog, authSecret, split) {
         const input = message(data, reply);
         if (kind === "atom") field(input.prompt, "Atom name");
         const context = await desktop(workspace, member, { session, project, size, consent, agent, model, checkouts, startingTask: !reply && !kind }, true);
+        requireThat(!kind || context.w.owner === member, "Only the workspace owner can keep an Atom on Carbon Cloud.", 403);
         requireThat(!kind || !project || !routeProvider(agent), "Choose a task for this model.");
         const options = reply ? undefined : taskOptions(context.policy.harness, { model, effort, agent });
         return enqueue(context, id, input, { session, project, size, consent: context.policy.consent, kind, agent, ...options, move, checkouts: context.policy.checkouts });

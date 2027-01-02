@@ -38,7 +38,7 @@ export function NewWorkerTask({ w, overview, setupOnly, atom }: { w: Workspace; 
   const pending = readLocalStorage<Pending | null>(storage(overview, w.id, atom ? "new-atom" : undefined), null);
   const title = atom ? tr("New private Atom") : tr("New private task");
   const setup = overview.hosted && (setupOnly || !pending) && !w.projects.some(p => !p.archived);
-  const available = overview.hosted?.setup && w.owner && w.plan;
+  const available = overview.hosted?.setup && w.plan;
   if (setupOnly && !setup) return null;
   return <Dialog open={open} onOpenChange={setOpen}>
     {setupOnly ? <Button onClick={() => setOpen(true)}>{tr("Set up private project")}</Button> :
@@ -51,7 +51,7 @@ export function NewWorkerTask({ w, overview, setupOnly, atom }: { w: Workspace; 
         <DialogDescription>{w.name} · {overview.hosted ? overview.user.email ?? overview.user.name : tr("Sandbox worker. Test agent only, no real charges.")}</DialogDescription>
       </div>
       {setup ? available ? open && <PrivateProjectSetup workspace={w.id} overview={overview} /> :
-        <p>{w.owner ? tr("Private project setup is unavailable.") : tr("Ask the workspace owner to set up a private project.")}</p>
+        <p>{tr("Private project setup is unavailable.")}</p>
         : <WorkerComposer workspace={w.id} overview={overview} atom={atom} />}
     </DialogContent>
   </Dialog>;
@@ -64,9 +64,12 @@ type ComposerProps = {
 
 export function WorkerComposer(props: ComposerProps) {
   const { overview, workspace, machine } = props;
-  if (hasHostedDelivery(overview) && !overview.workspaces.find(w => w.id === workspace)?.owner) {
-    return machine?.handoff?.grant && machine.creator !== overview.user.id
-      ? <TeamReply {...props} machine={machine} grant={machine.handoff.grant} /> : null;
+  const w = overview.workspaces.find(w => w.id === workspace);
+  if (hasHostedDelivery(overview) && !w?.owner) {
+    if (machine && machine.creator !== overview.user.id) {
+      return machine.handoff?.grant ? <TeamReply {...props} machine={machine} grant={machine.handoff.grant} /> : null;
+    }
+    if (!w?.plan || props.atom) return null;
   }
   return <OwnerComposer {...props} />;
 }

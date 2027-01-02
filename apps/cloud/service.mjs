@@ -1,3 +1,4 @@
+import { setMemberLimit } from "./memberLimits.mjs";
 import { organizationBoard, person as boardPerson } from "./board.mjs";
 import { appearance, uploadLimit } from "./appearance.mjs";
 import { reviews } from "./reviews.mjs";
@@ -192,7 +193,7 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
     const w = await store.access(id, uid, ["checkout", "portal", "sync", "role", "rename", "sharingDefault", "deleteWorkspace", "issueSource", "workflow"].includes(action));
     w.admin = w.owner === uid || await store.admin(id, uid);
     if (["apiKeyList","apiKeyCreate","apiKeyRevoke"].includes(action)) return api.manage(action, id, uid, data);
-    if (["invite", "revoke", "remove", "activity"].includes(action)) requireThat(w.admin, "Only workspace admins can do that.", 403);
+    if (["invite", "revoke", "remove", "memberLimit", "activity"].includes(action)) requireThat(w.admin, "Only workspace admins can do that.", 403);
     if (action === "checkout") return billingApi.checkout(id, data.plan);
     if (action === "sync") {
       await billingApi.sync(id);
@@ -248,6 +249,10 @@ export async function service({ url, origins, file, databaseUrl, authSecret, pol
         await store.run("INSERT INTO member_details VALUES(?,?,?,NULL) ON CONFLICT(workspace,member) DO UPDATE SET role=excluded.role", id, member, data.role);
       });
     }
+    if (action === "memberLimit") return store.atomic(async () => {
+      await store.access(id, uid, false, true);
+      await setMemberLimit(store, w, uid, data);
+    });
     if (action === "instructions") return store.atomic(async () => {
       await store.access(id, uid, false, true);
       await setInstructions(store, w, uid, data);

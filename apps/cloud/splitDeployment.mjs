@@ -25,6 +25,7 @@ import { checkPreviewDomain, previewGrantSchema } from "./splitPreviews.mjs";
 import { installActivity } from "./taskActivity.mjs";
 import { gitDefaultsSchema, installProfile, instructionSchema, profileSchema, subjectSchema } from "./settings.mjs";
 import { domainSchema } from "./domains.mjs";
+import { memberLimitSchema } from "./memberLimits.mjs";
 import { ruleSchema } from "./reviewRules.mjs";
 import { guideSchema } from "./reviewGuides.mjs";
 
@@ -204,7 +205,7 @@ export async function deployment(config) {
     // Settings tables can arrive within a version. Existing deployments also need their grants.
     const settingsTables = ["boards", "board_channels", "board_posts", "board_reads", "board_reactions", ...spaceTables,
       "workspace_instructions", "git_defaults", "workspace_profile", "workspace_log_subjects", "workspace_domains", "domain_joins", "local_activity", "appearance", "wallpapers",
-      "review_rules", "review_guides"];
+      "review_rules", "review_guides", "member_limits"];
     const addSettings = store.initializeSchema && installed === version && !(await store.one(store.postgres
       ? `SELECT ${settingsTables.map(name => `to_regclass('public.${name}') IS NOT NULL`).join(" AND ")} AS ready`
       : `SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
@@ -227,7 +228,7 @@ export async function deployment(config) {
       }
       await installActivity(store);
       await store.exec([boardSchema(store.postgres), spacesSchema, splitBillingSchema, dispatchSchema, onboardingSchema, instructionSchema, gitDefaultsSchema, profileSchema, subjectSchema, domainSchema, appearanceSchema,
-        ruleSchema, guideSchema].join("\n"));
+        ruleSchema, guideSchema, memberLimitSchema].join("\n"));
       await installProfile(store);
       if (isolated) {
         await store.exec(checkoutSchema);
