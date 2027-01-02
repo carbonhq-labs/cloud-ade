@@ -48,7 +48,7 @@ function failure(r: Receipt<unknown>) {
 
 /// Saves a setting on hosted Cloud, which answers at once: these need no machine, so nothing is queued.
 export async function saveSetting<T>(workspace: string,
-  action: "instructions" | "organization" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove", data: object) {
+  action: "instructions" | "organization" | "workflow" | "gitDefaults" | "domainAdd" | "domainVerify" | "domainRemove", data: object) {
   const r = await request<Receipt<T>>("workflows/submit", { workspace, requestId: crypto.randomUUID(), action, data });
   if (r.state !== "succeeded" || !r.result) throw new Error(tr("Couldn’t confirm the change. Refresh and try again."));
   return r.result;

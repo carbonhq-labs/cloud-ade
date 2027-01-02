@@ -1,4 +1,4 @@
-import { workflow } from "./settings.mjs";
+import { issueBody, issues } from "./issues.mjs";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as same } from "node:util";
 import { setTimeout as wait } from "node:timers/promises";
@@ -66,13 +66,8 @@ function canvas(value) {
 }
 
 export async function shared(store, fleet) {
-  const { exec, one, all, run } = store;
-  if (store.initializeSchema) await exec(`CREATE TABLE IF NOT EXISTS shared_items(
-    id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
-    creator TEXT NOT NULL, kind TEXT NOT NULL, parent TEXT, title TEXT NOT NULL,
-    body TEXT NOT NULL, state TEXT, assignee TEXT, revision INTEGER NOT NULL, updated INTEGER NOT NULL${store.postgres ? ", rowid BIGSERIAL" : ""}
-  );
-  CREATE INDEX IF NOT EXISTS shared_listing ON shared_items(workspace,kind);`);
+  const { one, all, run } = store;
+  const issue = issues(store);
   async function item(w, id) {
     const row = await one("SELECT * FROM shared_items WHERE workspace=? AND id=?", w.id, field(id, "item"));
     requireThat(row, "This item is no longer available.", 404);
@@ -146,57 +141,40 @@ export async function shared(store, fleet) {
         ? await all(`SELECT id,creator,kind,parent,title,state,assignee,revision,updated
           FROM shared_items WHERE workspace=? ORDER BY updated DESC,rowid DESC`, w.id)
         : [await item(w, data.id)];
-      if (rows.some(row => row.kind === "issue")) {
-        const details = new Map((await all("SELECT * FROM issue_details WHERE workspace=?", w.id)).map(d => [d.issue, d]));
-        for (const row of rows) {
-          const info = details.get(row.id);
-          if (info) Object.assign(row, { number: info.number, labels: JSON.parse(info.labels) });
-        }
-      }
+      if (rows.some(row => row.kind === "issue")) await issue.labelled(w, rows);
       return action === "sharedList" ? rows : rows[0];
     }
     if (action === "canvasSave") return save(w, data.id, data.previous, data.content);
     if (action === "canvasAgent") return agent(w, user, data);
     if (action === "sharedDelete") {
       const row = await item(w, data.id);
+      if (row.kind === "issue") return issue.remove(w, user, data);
       requireThat(row.creator === user.id || w.owner === user.id, "Only the creator or owner can remove this.", 403);
       requireThat(!await one("SELECT id FROM shared_items WHERE parent=?", row.id), "Remove the contents first.", 409);
       requireThat(row.revision === data.revision, "This item has changed. Refresh first.", 409);
-      if (row.kind === "issue") await run("UPDATE issue_details SET labels='[]' WHERE issue=?", row.id);
       await run("DELETE FROM shared_items WHERE id=?", row.id);
       return;
     }
     requireThat(action === "sharedWrite", "Unknown operation.");
     const old = data.id ? await item(w, data.id) : null;
-    requireThat(!old || old.revision === data.revision, "Someone edited this item. Reload before saving.", 409);
     const kind = old?.kind ?? data.kind;
-    requireThat(["space","page","folder","canvas","issue"].includes(kind), "Choose a workspace item.");
+    if (kind === "issue") return issue.write(w, user, data);
+    requireThat(!old || old.revision === data.revision, "Someone edited this item. Reload before saving.", 409);
+    requireThat(["space","page","folder","canvas"].includes(kind), "Choose a workspace item.");
     const title = field(data.title, "title", 200);
     const parent = old?.parent ?? data.parent ?? null;
     if (parent !== null) {
       const group = await item(w, parent);
       requireThat((kind === "canvas" && group.kind === "folder") || (kind === "page" && group.kind === "space"), "Invalid folder.");
     }
-    const assignee = kind === "issue" && data.assignee ? field(data.assignee, "assignee") : null;
-    if (assignee) await store.access(w.id, assignee);
-    const flow = kind === "issue" ? await workflow(store, w.id) : null;
-    const state = flow ? data.state ?? old?.state ?? flow.states[0] : null;
-    if (flow) requireThat(flow.states.includes(state), "Invalid issue status.");
     let body = data.body ?? "";
     if (kind === "canvas") {
       body = old?.body ?? (joined(body) ? body : canvasContent(canvas(body || '{"version":1,"elements":[]}')));
     }
-    requireThat(typeof body === "string" && Buffer.byteLength(body) <= (kind === "canvas" ? 8 * 1024 * 1024 : 256 * 1024), "Document too large.");
+    requireThat(typeof body === "string" && Buffer.byteLength(body) <= (kind === "canvas" ? 8 * 1024 * 1024 : issueBody), "Document too large.");
     const id = old?.id ?? randomUUID();
-    if (old) await run("UPDATE shared_items SET title=?,body=?,state=?,assignee=?,revision=revision+1,updated=? WHERE id=?", title, body, state, assignee, now(), id);
-    else await run("INSERT INTO shared_items VALUES(?,?,?,?,?,?,?,?,?,1,?)", id, w.id, user.id, kind, parent, title, body, state, assignee, now());
-    if (flow) {
-      const prev = await one("SELECT number,labels FROM issue_details WHERE issue=?", id);
-      const labels = data.labels ?? JSON.parse(prev?.labels ?? "[]");
-      requireThat(Array.isArray(labels) && labels.length <= 50 && labels.every(v => flow.labels.includes(v)), "Invalid issue labels.");
-      const number = prev?.number ?? (await one("SELECT COALESCE(MAX(number),0)+1 AS n FROM issue_details WHERE workspace=?", w.id)).n;
-      await run("INSERT INTO issue_details VALUES(?,?,?,?) ON CONFLICT(issue) DO UPDATE SET labels=excluded.labels", w.id, id, number, JSON.stringify([...new Set(labels)]));
-    }
+    if (old) await run("UPDATE shared_items SET title=?,body=?,revision=revision+1,updated=? WHERE id=?", title, body, now(), id);
+    else await run("INSERT INTO shared_items VALUES(?,?,?,?,?,?,?,NULL,NULL,1,?)", id, w.id, user.id, kind, parent, title, body, now());
     return { id };
   }
   return (action, w, user, data) => {

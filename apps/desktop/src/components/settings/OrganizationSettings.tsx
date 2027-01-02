@@ -20,6 +20,7 @@ import Activity from "./activity/Activity";
 import IdentitySettings from "./IdentitySettings";
 import { initials, rasterLogo } from "./organizationLogo";
 import SettingRow from "./SettingRow";
+import { Workflow } from "./CloudPreferences";
 import { defaultSize, sizeAllowed } from "@/lib/taskOptions";
 
 type Section = "workspace" | "workspaceIdentity" | "workspaceIssues" | "workspaceMembers" | "workspaceBilling"
@@ -81,7 +82,11 @@ function Page({ section, w, overview }: Props & { section: Section }) {
     {identity && <IdentitySettings w={w} overview={overview}>
       {w.owner && hasHostedDelivery(overview) && <Grants w={w} run={run} />}
     </IdentitySettings>}
-    {section === "workspaceIssues" && <Issues w={w} />}
+    {section === "workspaceIssues" && (w.owner && w.workflow && overview.issues && hasPrivateWorkflows(overview)
+      ? <Workflow key={JSON.stringify(w.workflow)} w={w} change={(_, data) => run(async () => {
+        await saveSetting(w.id, "workflow", data);
+        await loadOverview();
+      })} /> : <Issues w={w} />)}
     {section === "workspaceBilling" && <InactiveBilling w={w} overview={overview} />}
     {section === "workspaceDocks" && <Group title="Docks">
       <div className={row}>
