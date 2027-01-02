@@ -1,9 +1,14 @@
 import type { SessionIndexItem, SessionStatus } from "@/types/events";
 
+/// Whether a thread wants the reader: it is waiting on an answer, or it finished and nobody has looked.
+/// The sidebar's mark, the dock badge and the Inbox all turn on this.
+export function wantsReader(asking: boolean, status: SessionStatus | undefined): boolean {
+  return asking || status === "completed";
+}
+
 /// How many sessions want the reader — the count the dock badge carries.
 ///
-/// Deliberately the same predicate the sidebar rail draws a mark from
-/// (`asking || status === "completed"`), so the badge is a promise about what
+/// Deliberately the same predicate the sidebar rail draws a mark from, so the badge is a promise about what
 /// opening the window shows: this many marked rows. A second definition would
 /// let the dock and the list disagree about how much is waiting.
 ///
@@ -27,8 +32,7 @@ export function attentionCount(
   let count = 0;
   for (const id of ids) {
     const asking = (asksBySession[id]?.length ?? 0) > 0;
-    const unread = (statusBySession[id] ?? persisted.get(id)) === "completed";
-    if (asking || unread) count += 1;
+    if (wantsReader(asking, statusBySession[id] ?? persisted.get(id))) count += 1;
   }
   return count;
 }

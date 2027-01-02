@@ -71,6 +71,8 @@ export type Catalog = {
   organizationBoard?: boolean;
   /// The workspace keeps Pages, slides, images, videos and canvases for everyone in it.
   spaces?: boolean;
+  /// The service keeps what teammates sent each member.
+  inbox?: boolean;
   boardHandle?: string;
   artifacts?: boolean; artifactCapture?: boolean;
   inspection?: boolean; portPreviews?: boolean; handoff?: boolean; delegation?: boolean;

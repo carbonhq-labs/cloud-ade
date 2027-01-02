@@ -77,6 +77,7 @@ import { burstConfetti } from "@/lib/confetti";
 import { crewAvatarState } from "@/lib/crewAvatars";
 import type { ManualCheck } from "@/hooks/useUpdater";
 import { startSessionDrag, type DropTarget } from "@/lib/dragSession";
+import { wantsReader } from "@/lib/attention";
 import { isToday, relativeTime } from "@/lib/format";
 import { groupName, type SplitGroup } from "@/lib/groups";
 import { sessionBranch } from "@/lib/pr";
@@ -1535,7 +1536,7 @@ function SessionRowImpl({
             just because its agent finished. A fixed height rather than the row's
             own, so the rail reads the same length whatever the row grows to. */}
         <span className="flex w-2 shrink-0 items-center self-stretch">
-          {(asking || status === "completed") && (
+          {wantsReader(asking, status) && (
             <span
               role="img"
               aria-label={asking ? tr("Waiting for you") : tr("Unread")}

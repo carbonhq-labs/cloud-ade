@@ -18,6 +18,8 @@ export type TaskPreferences = {
   inApp: boolean;
   completed: boolean;
   asking: boolean;
+  /// A mention, a comment, a share or an issue update from someone else in the workspace.
+  teammates: boolean;
   local: boolean;
   remote: boolean;
   preview: boolean;
@@ -39,7 +41,7 @@ export const defaults: TaskPreferences = {
   prLinks: "pane", previewLinks: "pane", externalLinks: "pane", engine: "Google",
   menuBar: false, menuWorkspace: "", menuItem: "icon",
   hiddenPages: [], enter: "steer", queueKey: "queue", altEnter: "newline", desktop: true, inApp: true,
-  completed: true, asking: true, local: true, remote: true, preview: true, sound: true,
+  completed: true, asking: true, teammates: true, local: true, remote: true, preview: true, sound: true,
 };
 let current = { ...defaults, ...readLocalStorage<Partial<TaskPreferences>>(key, {}) };
 const changes = channel<void>();

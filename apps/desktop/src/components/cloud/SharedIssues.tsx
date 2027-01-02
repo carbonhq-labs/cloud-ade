@@ -5,6 +5,7 @@ import { Cloud, FileText, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { openSharedIssue, useAskedIssue } from "@/lib/sharedIssue";
 import { request, useCloudAccount, type Workspace } from "@/lib/workspaceCloud";
 
 type Item = { labels?: string[]; number?: number; id: string; kind: string; title: string; revision: number; creator: string; state: string; assignee: string | null };
@@ -16,6 +17,8 @@ export function SharedIssues({ inline = false, search = "" }: { inline?: boolean
   const tr = useTranslate();
   const { w, overview } = useCloudAccount();
   const [open, setOpen] = useState(false);
+  const asked = useAskedIssue();
+  useEffect(() => { if (asked) setOpen(true); }, [asked]);
   if (!w?.plan || !overview) return null;
   const content = <Library key={w.id} w={w} user={overview.user.id} search={search} />;
   if (inline) return <section className={`my-3 rounded-xl border border-border p-3 ${styles}`}>
@@ -62,7 +65,15 @@ function Library({ w, user, search }: { w: Workspace; user: string; search: stri
   };
   const issueKey = (row: Item) => row.number ? (w.workflow?.prefix ?? "ISS") + "-" + row.number : "";
   const rows = items.filter(row => row.kind === "issue" && [row.title, issueKey(row), ...row.labels ?? []].join(" ").toLowerCase().includes(search.toLowerCase()));
-  const edit = (row: Item) => run(async () => setDraft(await request<Draft>("sharedRead", { workspace, id: row.id })));
+  const edit = (id: string) => run(async () => setDraft(await request<Draft>("sharedRead", { workspace, id })));
+  const asked = useAskedIssue();
+  useEffect(() => {
+    if (asked?.workspace !== workspace) return;
+    openSharedIssue(null);
+    void edit(asked.id);
+    // Taken once; `edit` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, workspace]);
   return <>
     {error && <p role="alert" className="my-2 text-destructive">{error}</p>}
     {deleting && <Dialog open onOpenChange={open => { if (!open) setDeleting(undefined); }}>
@@ -81,7 +92,7 @@ function Library({ w, user, search }: { w: Workspace; user: string; search: stri
       </DialogContent>
     </Dialog>}
     <fieldset disabled={busy} className="min-w-0">
-      {draft ? <form className="grid gap-3" onSubmit={event => {
+      {draft ? <form key={draft.id} className="grid gap-3" onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const values = Object.fromEntries(form);
@@ -118,7 +129,7 @@ function Library({ w, user, search }: { w: Workspace; user: string; search: stri
         <div className="max-h-[48dvh] divide-y divide-border overflow-y-auto">
           {!rows.length && <p className="py-4 text-center text-muted-foreground">{tr("No shared issues here.")}</p>}
           {rows.map(row => <div key={row.id} className="flex items-center gap-2 py-1">
-            <Button className="min-w-0 flex-1 justify-start font-normal" variant="ghost" onClick={() => edit(row)}>
+            <Button className="min-w-0 flex-1 justify-start font-normal" variant="ghost" onClick={() => edit(row.id)}>
               <FileText />
               <span className="truncate">{row.title}</span>
             </Button>
