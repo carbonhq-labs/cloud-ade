@@ -55,7 +55,7 @@ export function MiniHome() {
                 <AppleGlyph className="-mt-0.5 size-4" />
                 Download for macOS
               </span>
-              <span className="text-[14px] leading-5 tracking-[-0.01em] text-white/30 light:text-black/40">Free and open source</span>
+              <span className="text-[14px] leading-5 tracking-[-0.01em] text-white/30 light:text-black/40">Free to download</span>
             </div>
           </div>
 

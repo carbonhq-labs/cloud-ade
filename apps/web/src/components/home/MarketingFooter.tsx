@@ -53,7 +53,7 @@ export function MarketingFooter() {
           <a href="/llms.txt">llms.txt</a>
         </span>
         <span>build what&apos;s next</span>
-        <span>Free and open source</span>
+        <span>Free to download</span>
       </div>
     </footer>
   );

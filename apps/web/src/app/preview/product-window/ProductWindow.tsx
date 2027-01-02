@@ -89,7 +89,7 @@ const pages = [
   { title: "Spaces launch plan", project: "Carbon", modified: "Today", favorite: true, description: "Plan the release of Spaces, gather the launch assets, and check the final walkthrough." },
   { title: "Release checklist", project: "Carbon", modified: "Today", favorite: false, description: "Check the desktop builds, confirm the release notes, and verify the download." },
   { title: "Homepage interview notes", project: "Website", modified: "Yesterday", favorite: false, description: "Visitors want to see how coding, design, and project work fit into one window." },
-  { title: "Pricing page copy", project: "Website", modified: "Yesterday", favorite: false, description: "Explain that Carbon is free and open source and works with the agent subscriptions you already have." },
+  { title: "Pricing page copy", project: "Website", modified: "Yesterday", favorite: false, description: "Explain that Carbon is free to download and works with the agent subscriptions you already have." },
   { title: "Your guide to Pages", project: "Carbon", modified: "Nov 25", favorite: true, description: "Pages keep specs, notes, and decisions beside the conversations that use them." },
 ];
 

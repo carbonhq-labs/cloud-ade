@@ -1,6 +1,6 @@
 # Carbon
 
-> Carbon is a free, open-source macOS workspace for coding agents. Run Claude Code, Codex, pi, fx, Grok Build, or an Agent Client Protocol agent on your Mac or a connected server. Work in parallel Git worktrees and review code, issues, browser previews, and designs beside the conversation.
+> Carbon is a macOS workspace for coding agents, free to download. Run Claude Code, Codex, pi, fx, Grok Build, or an Agent Client Protocol agent on your Mac or a connected server. Work in parallel Git worktrees and review code, issues, browser previews, and designs beside the conversation.
 
 ### Installation and accounts
 
@@ -64,7 +64,7 @@
 - [Carbon vs T3 Code](https://carbonhq.sh/compare/t3-code): Licence, platforms, Git hosts and design.
 - [Carbon vs Orca](https://carbonhq.sh/compare/orca): Terminal or chat, bots, trackers and design.
 - [Carbon vs Emdash](https://carbonhq.sh/compare/emdash): Emdash Classic, Emdash 2.0 and Carbon.
-- [Open-source repository](https://github.com/matthieu-pm/carbonhq): Project source, build instructions, and contribution history.
+- [Open-source repository](https://github.com/matthieu-pm/carbonhq): Source, build instructions, and contribution history for the open-source edition, which is separate from the app you download.
 - [GitHub releases](https://github.com/carbonhq-labs/cloud-ade/releases): App and CLI releases and artifacts.
 - [GitHub issues](https://github.com/carbonhq-labs/cloud-ade/issues): Project bug reports and feature requests.
 - [Apache License 2.0](https://github.com/matthieu-pm/carbonhq/blob/main/LICENSE): License for the open-source edition.

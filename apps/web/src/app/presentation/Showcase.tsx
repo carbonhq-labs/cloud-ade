@@ -106,7 +106,7 @@ function Instagram({ onOpen }: { onOpen: (chapter: Playable) => void }) {
         <p>
           <strong>carbonhq</strong>
           <span>The building block of design and code.</span>
-          <span>Free, open-source workspace for coding agents. Mac.</span>
+          <span>Workspace for coding agents, free to download. Mac.</span>
         </p>
       </div>
       <ul className={styles.grid}>

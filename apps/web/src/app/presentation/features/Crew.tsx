@@ -23,7 +23,7 @@ const MEMBERS: Member[] = [
   { id: "cards", title: "Build the new pricing cards", shape: "square", color: "#4ea7fc", branch: "worktree-calm-owl",
     reply: "The three cards are in, with the yearly toggle. Screenshots are in the PR." },
   { id: "copy", title: "Rewrite the plan descriptions", shape: "circle", color: "#4cb782", branch: "worktree-brisk-jade",
-    ask: "Keep “Free forever” on the first card, or say “Free and open source”?", reply: "Rewrote all three descriptions; each fits on two lines now." },
+    ask: "Keep “Free forever” on the first card, or say “Free to download”?", reply: "Rewrote all three descriptions; each fits on two lines now." },
   { id: "tests", title: "Add visual tests for the pricing page", shape: "drop", color: "#f2c94c", branch: "worktree-quiet-fen",
     reply: "Four snapshot tests, light and dark. All pass." },
 ];
@@ -96,7 +96,7 @@ export function CrewFeature({ onNavigate, active }: { onNavigate: Navigate; acti
                     <div className="rounded-xl border border-accent-command/40 bg-card px-4 py-3 text-chat">
                       <p className="mb-2">{member.ask}</p>
                       <div className="flex gap-2">
-                        {["Free and open source", "Free forever"].map((label) => (
+                        {["Free to download", "Free forever"].map((label) => (
                           <button key={label} type="button" onClick={() => setAnswered(true)} className="rounded-lg border border-border px-3 py-1.5 text-ui hover:bg-accent">{label}</button>
                         ))}
                       </div>
