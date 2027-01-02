@@ -16,7 +16,7 @@ const carousels = {
       { title: "Start from your DESIGN.md", line: "Your project’s colours and type, on the canvas from the start." },
       { title: "Every size, one board", line: "Watch to poster, each frame at its real size." },
       { title: "Design to code in one click", line: "The canvas sits in your project, beside the code." },
-      { title: "Carbon is design.", line: "Free and open source." },
+      { title: "Carbon is design.", line: "Free to download." },
     ],
   },
   developers: {
@@ -27,7 +27,7 @@ const carousels = {
       { title: "A worktree each", line: "Every session gets its own Git worktree." },
       { title: "Review in place", line: "Files, diffs, pull requests and issues, next to the chat." },
       { title: "See it running", line: "Browser previews without leaving the app." },
-      { title: "Carbon is code.", line: "Free and open source." },
+      { title: "Carbon is code.", line: "Free to download." },
     ],
   },
 } as const;

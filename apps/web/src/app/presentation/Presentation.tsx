@@ -20,7 +20,7 @@ import styles from "./presentation.module.css";
 
 const chapters = [
   { id: "opening", name: "Intro", title: "Meet Carbon.",
-    description: "The building block of design and code. A free, open-source workspace for coding agents.", focus: "window" },
+    description: "The building block of design and code. A workspace for coding agents, free to download.", focus: "window" },
   { id: "lucas", name: "Presentation", title: "Lucas presents Carbon.",
     description: "Lucas walks carbonhq.sh top to bottom, from Carbon is code to Build what’s next. Turn the sound on.", focus: "window", showcase: true },
   { id: "agents", name: "Agents", title: "Bring your own agent.",
@@ -78,7 +78,7 @@ const chapters = [
   { id: "coming", name: "Coming", title: "Coming next.",
     description: "Share your Atoms, and bring new features to your Carbon.", focus: "window", showcase: true },
   { id: "outro", name: "Outro", title: "Build what’s next.",
-    description: "Free and open source. Bring your agents, open a project, start building.", focus: "window" },
+    description: "Free to download. Bring your agents, open a project, start building.", focus: "window" },
 ] as const;
 
 type Chapter = (typeof chapters)[number];

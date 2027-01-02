@@ -279,7 +279,7 @@ function Closing({ annotate }: { annotate: boolean }) {
           You get this because you signed up at carbonhq.sh. One email per release train, never more than two a
           month. <a className="text-white underline decoration-white/40 underline-offset-2">Unsubscribe</a>
         </p>
-        <p className={label}>© 2026 Carbon · Free and open source</p>
+        <p className={label}>© 2026 Carbon · Free to download</p>
       </footer>
     </section>
     </div>

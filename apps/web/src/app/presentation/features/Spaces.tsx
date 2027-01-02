@@ -24,7 +24,7 @@ const DOCS: Doc[] = [
   { id: "walkthrough", title: "Spaces walkthrough", kind: "video", source: "carbon", activity: "2d", favorite: false, recent: false,
     body: ["A 40-second recording from the session browser, trimmed in Spaces."] },
   { id: "pricing", title: "Pricing page copy", kind: "page", source: "site", activity: "Nov 10", favorite: false, recent: false,
-    body: ["Carbon is free and open source, and works with the agent subscriptions you already have."] },
+    body: ["Carbon is free to download, and works with the agent subscriptions you already have."] },
   { id: "hero", title: "Hero artwork", kind: "image", source: "site", activity: "Nov 9", favorite: false, recent: false,
     body: ["The carbon molecule, in halftone, at 2x for the homepage."] },
 ];

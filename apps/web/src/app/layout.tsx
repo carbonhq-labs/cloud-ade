@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({
 
 const title = "Carbon - Run every coding agent in one app.";
 const description =
-  "Supports Claude Code, Codex, Grok, pi and fx. Free and open source, runs on the subscriptions you already have.";
+  "Supports Claude Code, Codex, Grok, pi and fx. Free to download, runs on the subscriptions you already have.";
 
 // Share images must use the public domain, even on a Vercel deployment URL.
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || SITE;

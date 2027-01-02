@@ -1,6 +1,6 @@
 # Carbon
 
-> Carbon is a free, open-source macOS workspace for coding agents. Run Claude Code, Codex, pi, fx, Grok Build, or an Agent Client Protocol agent on your Mac or a connected server. Work in parallel Git worktrees and review code, issues, browser previews, and designs beside the conversation.
+> Carbon is a macOS workspace for coding agents, free to download. Run Claude Code, Codex, pi, fx, Grok Build, or an Agent Client Protocol agent on your Mac or a connected server. Work in parallel Git worktrees and review code, issues, browser previews, and designs beside the conversation.
 
 ### Installation and accounts
 
@@ -56,7 +56,15 @@
 - [Server and CLI installer](https://carbonhq.sh/install.sh): Shell installer for the standalone CLI and Linux server.
 - [Changelog](https://carbonhq.sh/changelog): Published changes by release.
 - [Roadmap](https://carbonhq.sh/roadmap): Shipped and planned work by area.
-- [Open-source repository](https://github.com/matthieu-pm/carbonhq): Project source, build instructions, and contribution history.
+- [Compare Carbon](https://carbonhq.sh/compare): How Carbon differs from other coding agent apps, with sources and the date each was checked.
+- [Carbon vs Conductor](https://carbonhq.sh/compare/conductor): Local and cloud sessions, platforms and review after Conductor joined Meta.
+- [Carbon vs Claude Code desktop](https://carbonhq.sh/compare/claude-code-desktop): One Claude plan in Anthropic's app or beside other agents.
+- [Carbon vs the Codex app](https://carbonhq.sh/compare/codex-app): Codex in ChatGPT desktop or in Carbon.
+- [Carbon vs Grok Build, formerly Cursor](https://carbonhq.sh/compare/grok-build): A code editor or a workspace for agents.
+- [Carbon vs T3 Code](https://carbonhq.sh/compare/t3-code): Licence, platforms, Git hosts and design.
+- [Carbon vs Orca](https://carbonhq.sh/compare/orca): Terminal or chat, bots, trackers and design.
+- [Carbon vs Emdash](https://carbonhq.sh/compare/emdash): Emdash Classic, Emdash 2.0 and Carbon.
+- [Open-source repository](https://github.com/matthieu-pm/carbonhq): Source, build instructions, and contribution history for the open-source edition, which is separate from the app you download.
 - [GitHub releases](https://github.com/carbonhq-labs/cloud-ade/releases): App and CLI releases and artifacts.
 - [GitHub issues](https://github.com/carbonhq-labs/cloud-ade/issues): Project bug reports and feature requests.
 - [Apache License 2.0](https://github.com/matthieu-pm/carbonhq/blob/main/LICENSE): License for the open-source edition.

@@ -28,7 +28,7 @@ export default async function Download() {
               Download Carbon.
             </h1>
             <p className="mt-3 text-[16px] leading-6 text-white/60 light:text-black/55">
-              Free and open source. Pick your platform.
+              Free to download. Pick your platform.
             </p>
             <PlatformDownloads macos={url} intelMac={INTEL_MAC_DOWNLOAD} linux={linux} windows={windows} />
           </div>

@@ -1,5 +1,6 @@
 import { globSync } from "node:fs";
 import type { MetadataRoute } from "next";
+import { COMPARISONS } from "@/app/compare/comparisons";
 import { SITE } from "@/lib/links";
 
 export const dynamic = "force-static";
@@ -10,7 +11,8 @@ const nonPageSegment = /^[\[(_@]/;
 
 export default function sitemap(): MetadataRoute.Sitemap {
   // The homepage serves HTML from route.ts. Other public pages use page files.
-  const paths = new Set(["/"]);
+  // Comparisons share one dynamic route, which the walk below skips.
+  const paths = new Set(["/", ...COMPARISONS.map(({ slug }) => `/compare/${slug}`)]);
 
   for (const file of globSync("**/page.{js,jsx,ts,tsx}", { cwd: "src/app" })) {
     const route = file.split("/").slice(0, -1).filter((segment) => !routeGroup.test(segment));
